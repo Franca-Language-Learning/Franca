@@ -118,5 +118,5 @@ def test_caddy_has_a_tailscale_name_even_before_the_installer_sets_one(compose: 
     name = compose["services"]["caddy"]["environment"]["FRANCA_TAILSCALE_NAME"]
     match = re.fullmatch(r"\$\{FRANCA_TAILSCALE_NAME:-(.+)\}", name)
     assert match, name
-    # A .ts.net name is never sent to a public certificate authority by Caddy: it asks tailscaled for it.
+    # Tailscale gives certificates for .ts.net names, the kind of name that the installer writes.
     assert match.group(1).endswith(".ts.net")

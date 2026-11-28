@@ -1,13 +1,24 @@
 # Caddy configuration for the bundle (stories E01-005 and E01-009).
 #
 # Port 8443: HTTPS on the PC's Tailscale name (FRANCA_TAILSCALE_NAME). The tailscale container passes connections to
-# port 443 on that name here, still encrypted. For a name that ends in .ts.net, Caddy gets the certificate from
-# tailscaled through tailscaled's socket, and does not ask a certificate authority itself.
+# port 443 on that name here, still encrypted. Caddy gets the certificate from tailscaled through tailscaled's socket.
+# Caddy does not ask a public certificate authority (Let's Encrypt or ZeroSSL) for one, so that a missing certificate is
+# an error in Caddy's log and there are no requests from Caddy to the internet. This is checked by
+# infra/tests/caddy_tls.py in the Container bundle job.
 # Port 8080: plain HTTP for checks on the PC itself. It is published on the PC's loopback only.
 {
 	admin off
 	# There is no port 80 to redirect from, and the container runs as non-root and cannot listen on ports below 1024.
-	auto_https disable_redirects
+	# Caddy does not get or renew certificates for the sites itself. The certificate for the Tailscale name comes from
+	# tailscaled (the tls block of that site).
+	auto_https disable_redirects disable_certs
+	# Caddy gets the certificate from tailscaled at the TLS handshake. When tailscaled has none for the name, Caddy 2.11.9
+	# asks Let's Encrypt next, even with no issuer in the tls block, but first it asks this address for permission.
+	# Nothing listens on port 9 in the container, so permission is never given. Caddy logs the error "failed to get
+	# permission for on-demand certificate" with the name, and the handshake fails.
+	on_demand_tls {
+		ask http://127.0.0.1:9/no-public-certificates
+	}
 
 	servers :8443 {
 		listener_wrappers {
@@ -49,6 +60,9 @@
 }
 
 https://{$FRANCA_TAILSCALE_NAME}:8443 {
+	tls {
+		get_certificate tailscale
+	}
 	header Strict-Transport-Security "max-age=31536000"
 	import franca
 }

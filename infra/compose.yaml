@@ -68,7 +68,8 @@ services:
 
   # The private network (story E01-009). The PC joins the owner's tailnet as a device named franca, and connections
   # to port 443 on that name are passed to Caddy on port 8443, still encrypted. Caddy serves HTTPS there with the
-  # certificate for the Tailscale name, which tailscaled gets from Let's Encrypt. No port is opened on the PC.
+  # certificate for the Tailscale name, which tailscaled gets from Let's Encrypt. Caddy asks no certificate authority
+  # itself (infra/caddy/Caddyfile). No port is opened on the PC.
   tailscale:
     <<: *hardening
     build:

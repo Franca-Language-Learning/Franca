@@ -149,23 +149,6 @@ def test_environment_lines_are_a_yaml_mapping_at_the_given_indent() -> None:
     assert yaml.safe_load("environment:\n" + lines) == {"environment": {"A": "true", "B": "--x=http://h:1"}}
 
 
-def test_the_rehearsal_caddyfile_has_no_public_certificate_authority_and_is_otherwise_the_bundles() -> None:
-    bundle = (rehearsal.ROOT / "infra" / "caddy" / "Caddyfile").read_text(encoding="utf-8")
-    rehearsed = rehearsal.rehearsal_caddyfile()
-
-    assert "{\n\tskip_install_trust\n" in rehearsed
-    assert "https://{$FRANCA_TAILSCALE_NAME}:8443 {\n\ttls {\n\t\tget_certificate tailscale\n\t\tissuer internal\n\t}\n" in rehearsed
-    assert rehearsed.replace(rehearsal.CADDY_REHEARSAL_TLS, "").replace(rehearsal.CADDY_REHEARSAL_GLOBAL_OPTIONS, "") == bundle
-    assert "issuer internal" not in bundle
-
-
-def test_a_rehearsal_caddyfile_is_written_for_every_user_to_read(tmp_path: Path) -> None:
-    path = rehearsal.write_rehearsal_caddyfile(tmp_path / "caddy")
-
-    assert path.read_text(encoding="utf-8") == rehearsal.rehearsal_caddyfile()
-    assert stat.S_IMODE(path.stat().st_mode) == 0o644
-
-
 def test_a_service_counts_as_healthy_only_when_it_is_running_and_its_health_check_passes() -> None:
     listed = ["app running healthy", "caddy running healthy", "socket-proxy running", "backup running unhealthy", "updater exited"]
 

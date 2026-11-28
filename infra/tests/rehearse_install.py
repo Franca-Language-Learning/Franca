@@ -40,7 +40,6 @@ from rehearsal import (
     services_not_healthy,
     sh,
     tear_down,
-    write_rehearsal_caddyfile,
 )
 
 PROJECT = f"franca-install-rehearsal-{os.getpid()}"
@@ -52,20 +51,17 @@ PING_URL = "https://hc-ping.com/{}-{}-{}-{}-{}".format(*(os.urandom(n).hex() for
 IMAGES = {service: f"franca/{service}:rehearsal-install" for service in ("app", "caddy", "updater", "backup", "tailscale", "status")}
 
 
-def override(caddyfile: Path) -> str:
+def override() -> str:
     """The rehearsal's additions to the bundle. The bundle's tailscale container is pointed at Headscale, which runs
-    outside the bundle on its own network, and Caddy reads the rehearsal's Caddyfile from the given path."""
+    outside the bundle on its own network."""
     return f"""\
 services:
-  caddy:
-    volumes:
-      - {caddyfile}:/etc/caddy/Caddyfile:ro
   tailscale:
     environment:
       TS_EXTRA_ARGS: --login-server=http://headscale:8080
 {environment_lines(TAILSCALE_REHEARSAL_ENVIRONMENT, 6)}    networks: [internal, rehearsal]
-  # The HTTPS check fails, because the certificate is from Caddy's local authority, which the status container does not
-  # trust. Its alerts go to a closed port, not to ntfy.sh.
+  # The HTTPS check fails, because Headscale issues no certificate, so Caddy has none for the Tailscale name. The status
+  # container's alerts go to a closed port, not to ntfy.sh.
   status:
     environment:
       FRANCA_NTFY_URL: http://127.0.0.1:9
@@ -124,7 +120,7 @@ def main() -> int:
         disk = work / "disk-j"
         disk.mkdir()
         bundle.mkdir()
-        (bundle / "compose.override.yaml").write_text(override(write_rehearsal_caddyfile(work / "caddy")), encoding="utf-8")
+        (bundle / "compose.override.yaml").write_text(override(), encoding="utf-8")
         (work / "headscale").mkdir()
         (work / "headscale" / "config.yaml").write_text(headscale_config(base_domain="rehearsal.ts.net"), encoding="utf-8")
         release = work / "release.json"
