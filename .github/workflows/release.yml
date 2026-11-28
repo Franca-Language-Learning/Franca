@@ -8,6 +8,16 @@
 # Harden-Runner is in audit mode in these jobs, because the workflow has not run yet and the hosts it connects to are
 # not known. After the first release (v0.1.0), the endpoints will be taken from its logs and the jobs switched to block
 # mode, as in ci.yml. Until then, audit mode in this file is accepted by tools/check_harden_runner.py.
+#
+# Hosts to allow when the jobs are switched to block mode, to be checked against the logs of v0.1.0:
+#   gpl-source: deb.debian.org:443 and snapshot.debian.org:443 (Debian source packages), gitlab.alpinelinux.org:443
+#   (APKBUILDs and patches from aports), distfiles.alpinelinux.org:443 (Alpine source archives), and ghcr.io:443 and
+#   pkg-containers.githubusercontent.com:443 (the image, whose shell reads the APKBUILDs). An Alpine source archive
+#   that is not on distfiles.alpinelinux.org is downloaded from its own address, which is in the job's log and in
+#   the manifest; that host is needed too.
+#
+# The source of the GPL and LGPL packages in each image is attached to the release (owner's decision of 28 November
+# 2026; docs/verifying-releases.md, "Source of the GPL and LGPL packages").
 name: Release
 
 on:
@@ -118,11 +128,64 @@ jobs:
           path: digest-${{ matrix.image }}.txt
           retention-days: 7
 
-  release:
-    name: GitHub release
+  # The source of the GPL and LGPL packages in each image, from the image's SBOM (tools/gpl-source-bundle.sh). The job
+  # downloads from Debian's and Alpine's servers, so it has read permissions only, and the APKBUILDs are run by the
+  # image's shell in a container with no network. The script stops when the exact source of a package is not found,
+  # and the release is then not published.
+  gpl-source:
+    name: GPL source ${{ matrix.image }}
     needs: images
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [app, caddy, updater, backup, tailscale, status]
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-${{ matrix.image }}.spdx.json
+          path: inputs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-${{ matrix.image }}
+          path: inputs
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the source of the GPL and LGPL packages
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+        run: |
+          reference="$(cat "inputs/digest-$IMAGE_NAME.txt")"
+          tools/gpl-source-bundle.sh "inputs/sbom-$IMAGE_NAME.spdx.json" "$IMAGE_NAME" "$VERSION" gpl-source "$reference"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpl-source-${{ matrix.image }}
+          path: gpl-source/
+          retention-days: 7
+          # The archives are mostly compressed files already.
+          compression-level: 0
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: [images, gpl-source]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     environment: release
     permissions:
       contents: write
@@ -153,7 +216,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: assets/franca-installer.zip
-      - name: Publish the release with the image digests and SBOMs
+      - name: Publish the release with the image digests, SBOMs and GPL source
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -163,5 +226,8 @@ jobs:
             echo "Images (signed with cosign; see docs/verifying-releases.md):"
             echo
             sed 's/^/    /' assets/digest-*.txt
+            echo
+            echo "The franca-<image>-$VERSION-gpl-source.tar files have the source of the GPL and LGPL packages in each image,"
+            echo "and the .manifest.tsv files list those files with their licences and SHA-256 checksums."
           } > notes.md
           gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file notes.md assets/*

@@ -1,0 +1,449 @@
+"""Downloads the exact source of the GPL and LGPL packages that tools/list_gpl_packages.py lists for an image.
+
+The source is attached to each Franca release (docs/verifying-releases.md, "Source of the GPL and LGPL packages").
+
+Debian: the .dsc file of the source package at the listed version, and the files named in it, from the pool of
+deb.debian.org (the main archive, then the security archive). A version that is no longer there is downloaded from
+snapshot.debian.org, whose files are checked against the SHA-1 that snapshot.debian.org names them by. The .dsc must
+name the same source package and version, and each file is checked against its size and SHA-256 in the .dsc.
+
+Alpine: the APKBUILD of the origin at the listed version, from the aports repository on gitlab.alpinelinux.org. The
+APKBUILD is looked up in the history of the Alpine branch (for example 3.23-stable), in the main repository and then
+in the community repository, and the newest commit whose pkgver and pkgrel give the listed version is used. The
+local files in its source list (mostly patches) are downloaded from the same commit. The remote files are downloaded
+from distfiles.alpinelinux.org, in the folder of the Alpine branch, or from their own address when distfiles does not
+have them. Each file is checked against its SHA-512 in the APKBUILD's sha512sums.
+
+An APKBUILD is a shell script, so its variables are expanded by running it in a shell, given with --apkbuild-shell.
+The shell reads the script on standard input. The release workflow runs the image's own shell in a container with no
+network (docker run --rm -i --network none --entrypoint sh <image> -s), so the APKBUILD is not run on the runner.
+Only the assignments at the top of the APKBUILD are run; its functions are defined and not called.
+
+The script stops with exit code 1 and a message naming the package when the exact source of a package cannot be
+found, or when a file does not match its checksum. A file of another version is never used in its place.
+
+  python3 -I tools/fetch_gpl_sources.py gpl-packages.json --out DIR --manifest MANIFEST.tsv --title "franca-app v0.1.0"
+
+DIR has a folder for each source package: debian/<source>_<version>/ or alpine/<origin>-<version>/. The manifest is
+a tab-separated list of the files, with the package, version, licence, size, SHA-256 and the address that each file
+was downloaded from. Only the Python standard library is needed, and the code is kept to syntax that Python 3.10
+reads, so the runner's own Python can run it.
+
+A download that fails with a connection error, a timeout, HTTP 429 or HTTP 5xx is tried up to three times. HTTP 404
+and 410 count as "not there", and the next address is tried.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, urlsplit
+
+# Downloads one address to a file. Returns False when the address does not exist (HTTP 404 or 410).
+Download = Callable[[str, Path], bool]
+
+DEBIAN_ARCHIVES = ("https://deb.debian.org/debian/pool/main", "https://deb.debian.org/debian-security/pool/updates/main")
+SNAPSHOT = "https://snapshot.debian.org"
+GITLAB = "https://gitlab.alpinelinux.org"
+APORTS_API = f"{GITLAB}/api/v4/projects/alpine%2Faports/repository/commits"
+APORTS_RAW = f"{GITLAB}/alpine/aports/-/raw"
+APORTS_REPOSITORIES = ("main", "community")
+DISTFILES = "https://distfiles.alpinelinux.org/distfiles"
+# A file name from a .dsc or an APKBUILD: no folders, and not . or ..
+FILE_NAME = re.compile(r"^(?!\.\.?$)[A-Za-z0-9._+~@=,-]+$")
+REMOTE_SCHEMES = ("http", "https", "ftp")
+DOWNLOAD_TIMEOUT_SECONDS = 120
+SHELL_TIMEOUT_SECONDS = 60
+TRIES = 3
+USER_AGENT = "franca-gpl-source (+https://github.com/Franca-Language-Learning/Franca)"
+MARKER = "@@franca-apkbuild:"
+# The variables printed after an APKBUILD is run, in this order.
+APKBUILD_VARIABLES = ("pkgname", "pkgver", "pkgrel", "source", "sha512sums")
+MANIFEST_COLUMNS = ("distribution", "release", "package", "version", "licence", "file", "bytes", "sha256", "downloaded from")
+
+
+class SourceNotFound(Exception):
+    """The exact source of a package could not be found, or a file did not match its checksum."""
+
+
+@dataclass(frozen=True)
+class Dsc:
+    source: str
+    version: str
+    # (file name, size, SHA-256) of each file of the source package, apart from the .dsc itself.
+    files: list[tuple[str, int, str]]
+
+
+@dataclass(frozen=True)
+class Apkbuild:
+    pkgver: str
+    pkgrel: str
+    # (file name, address) of each source file. The address is None for a file in the aports folder.
+    sources: list[tuple[str, str | None]]
+    sha512: dict[str, str]
+
+
+@dataclass(frozen=True)
+class ManifestRow:
+    distribution: str
+    release: str
+    package: str
+    version: str
+    licence: str
+    file: str
+    bytes: int
+    sha256: str
+    address: str
+
+
+def _download_once(address: str, target: Path) -> bool:
+    request = urllib.request.Request(address, headers={"User-Agent": USER_AGENT})  # noqa: S310 # the schemes are checked by the callers
+    try:
+        with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, target.open("wb") as file:  # noqa: S310
+            shutil.copyfileobj(response, file, length=1 << 20)
+    except urllib.error.HTTPError as error:
+        if error.code in (404, 410):
+            return False
+        raise
+    return True
+
+
+def download(address: str, target: Path, sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Downloads an address to a file, with up to three tries for a connection error, a timeout, HTTP 429 or 5xx."""
+    for attempt in range(1, TRIES + 1):
+        try:
+            return _download_once(address, target)
+        except urllib.error.HTTPError as error:
+            if (error.code != 429 and error.code < 500) or attempt == TRIES:
+                raise
+        except urllib.error.URLError, TimeoutError, ConnectionError:
+            if attempt == TRIES:
+                raise
+        sleep(5 * attempt)
+    return False
+
+
+def _hash(path: Path, algorithm: str) -> str:
+    digest = hashlib.new(algorithm, usedforsecurity=False) if algorithm == "sha1" else hashlib.new(algorithm)
+    with path.open("rb") as file:
+        for block in iter(lambda: file.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _check_name(name: str, package: str) -> str:
+    if not FILE_NAME.match(name):
+        raise SourceNotFound(f"{package}: the file name {name!r} is not a plain file name, so it is not downloaded.")
+    return name
+
+
+def _label(package: dict[str, Any]) -> str:
+    return f"{package['distribution']} {package['release']} source package {package['source']} {package['version']}"
+
+
+# Debian
+
+
+def pool_prefix(source: str) -> str:
+    """The pool folder of a source package: lib and the next letter for libraries, otherwise the first letter."""
+    return source[:4] if source.startswith("lib") and len(source) > 3 else source[0]
+
+
+def parse_dsc(text: str) -> Dsc:
+    """Reads the Source, Version and Checksums-Sha256 fields of a .dsc file, clearsigned or not."""
+    if text.startswith("-----BEGIN PGP SIGNED MESSAGE-----"):
+        text = text.split("\n\n", 1)[1].split("\n-----BEGIN PGP SIGNATURE-----", 1)[0]
+    fields: dict[str, list[str]] = {}
+    current = ""
+    for line in text.splitlines():
+        if line[:1] in (" ", "\t") and current:
+            fields[current].append(line.strip())
+        elif ":" in line:
+            current, _, value = line.partition(":")
+            fields[current] = [value.strip()] if value.strip() else []
+    files = []
+    for entry in fields.get("Checksums-Sha256", []):
+        sha256, size, name = entry.split()
+        files.append((name, int(size), sha256))
+    return Dsc(" ".join(fields.get("Source", [])), " ".join(fields.get("Version", [])), files)
+
+
+def _fetch_dsc_files(
+    package: dict[str, Any], folder: Path, download: Download, locate: Callable[[str], Iterator[str]]
+) -> list[tuple[str, str]] | None:
+    """Downloads the .dsc and its files, trying the addresses that locate gives for each file name. Returns
+    (file name, address) for each file, or None when the .dsc is not found at any of the addresses."""
+    source, version = package["source"], package["version"]
+    dsc_name = _check_name(f"{source}_{version.split(':', 1)[-1]}.dsc", _label(package))
+    dsc_address = _first_found(locate(dsc_name), folder / dsc_name, download)
+    if dsc_address is None:
+        return None
+    dsc = parse_dsc((folder / dsc_name).read_text(encoding="utf-8", errors="replace"))
+    if (dsc.source, dsc.version) != (source, version):
+        raise SourceNotFound(f"{_label(package)}: {dsc_address} is for {dsc.source} {dsc.version}, not for the version in the image.")
+    if not dsc.files:
+        raise SourceNotFound(f"{_label(package)}: {dsc_address} lists no files.")
+    found = [(dsc_name, dsc_address)]
+    for name, size, sha256 in dsc.files:
+        _check_name(name, _label(package))
+        target = folder / name
+        address = _first_found(locate(name), target, download)
+        if address is None:
+            raise SourceNotFound(f"{_label(package)}: {name}, named in {dsc_name}, was not found.")
+        if target.stat().st_size != size or _hash(target, "sha256") != sha256:
+            raise SourceNotFound(f"{_label(package)}: {name} from {address} does not match the size and SHA-256 in {dsc_name}.")
+        found.append((name, address))
+    return found
+
+
+def _first_found(addresses: Iterator[str], target: Path, download: Download) -> str | None:
+    for address in addresses:
+        if download(address, target):
+            return address
+    return None
+
+
+def _snapshot_files(package: dict[str, Any], folder: Path, download: Download) -> dict[str, str]:
+    """The snapshot.debian.org address of each file of the source package, by file name, or {} when the version is
+    not there."""
+    listing = folder / ".snapshot.json"
+    address = f"{SNAPSHOT}/mr/package/{quote(package['source'], safe='')}/{quote(package['version'], safe='')}/srcfiles?fileinfo=1"
+    if not download(address, listing):
+        return {}
+    info = json.loads(listing.read_text(encoding="utf-8"))
+    listing.unlink()
+    by_name = {}
+    for sha1, entries in (info.get("fileinfo") or {}).items():
+        for entry in entries:
+            by_name[str(entry["name"])] = f"{SNAPSHOT}/file/{sha1}"
+    return by_name
+
+
+def fetch_debian(package: dict[str, Any], folder: Path, download: Download) -> list[tuple[str, str]]:
+    """Downloads a Debian source package into the folder, and returns (file name, address) for each file."""
+    prefix = pool_prefix(package["source"])
+
+    def in_archives(name: str) -> Iterator[str]:
+        for archive in DEBIAN_ARCHIVES:
+            yield f"{archive}/{prefix}/{package['source']}/{name}"
+
+    found = _fetch_dsc_files(package, folder, download, in_archives)
+    if found is not None:
+        return found
+    snapshot = _snapshot_files(package, folder, download)
+
+    def in_snapshot(name: str) -> Iterator[str]:
+        if name in snapshot:
+            yield snapshot[name]
+
+    found = _fetch_dsc_files(package, folder, download, in_snapshot)
+    if found is None:
+        raise SourceNotFound(f"{_label(package)}: the source package is not on deb.debian.org or snapshot.debian.org.")
+    for name, address in found:
+        sha1 = address.rsplit("/", 1)[1]
+        if _hash(folder / name, "sha1") != sha1:
+            raise SourceNotFound(f"{_label(package)}: {name} from {address} does not match its SHA-1 on snapshot.debian.org.")
+    return found
+
+
+# Alpine
+
+
+def evaluate_apkbuild(text: str, shell: Sequence[str], arch: str) -> Apkbuild:
+    """Runs the top of an APKBUILD in the given shell, which reads the script on standard input, and reads its
+    pkgver, pkgrel, source list and SHA-512 checksums."""
+    host = f"{arch}-alpine-linux-musl"
+    prologue = f"CARCH='{arch}' CBUILD='{host}' CHOST='{host}' CTARGET='{host}' srcdir=/nonexistent/src startdir=/nonexistent\n"
+    epilogue = "".join(f'\nprintf "%s\\n" "{MARKER}{name}" "${name}"' for name in APKBUILD_VARIABLES)
+    environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/nonexistent", "LC_ALL": "C"}
+    result = subprocess.run(  # noqa: S603 # the shell command is given by the workflow
+        list(shell),
+        input=prologue + text + "\n" + epilogue + "\n",
+        capture_output=True,
+        text=True,
+        timeout=SHELL_TIMEOUT_SECONDS,
+        env=environment,
+        check=False,
+    )
+    values: dict[str, list[str]] = {}
+    current = None
+    for line in result.stdout.splitlines():
+        if line.startswith(MARKER):
+            current = line[len(MARKER) :]
+            values[current] = []
+        elif current is not None:
+            values[current].append(line)
+    if set(values) != set(APKBUILD_VARIABLES):
+        raise ValueError(f"the APKBUILD could not be read by {' '.join(shell)}: {result.stderr.strip()[:500]}")
+    sources: list[tuple[str, str | None]] = []
+    for entry in " ".join(values["source"]).split():
+        name, separator, address = entry.partition("::")
+        if not separator:
+            name, address = "", entry
+        if "://" in address:
+            sources.append((name or address.rstrip("/").rsplit("/", 1)[-1], address))
+        else:
+            sources.append((name or address.rsplit("/", 1)[-1], None))
+    sha512 = {}
+    for line in values["sha512sums"]:
+        parts = line.split()
+        if len(parts) == 2:
+            sha512[parts[1]] = parts[0]
+    return Apkbuild(" ".join(values["pkgver"]).strip(), " ".join(values["pkgrel"]).strip(), sources, sha512)
+
+
+def _literal(text: str, variable: str) -> str | None:
+    """The value of a plain assignment such as pkgrel=19 at the start of a line, or None when it uses a variable."""
+    match = re.search(rf"^{variable}=([^\s$`\"']+)\s*$", text, re.MULTILINE)
+    return match.group(1) if match else None
+
+
+def _find_apkbuild(package: dict[str, Any], folder: Path, download: Download, shell: Sequence[str]) -> tuple[str, str, Apkbuild]:
+    """The aports repository, the commit and the APKBUILD of the listed version. The APKBUILD is saved in the folder."""
+    pkgver, _, pkgrel = package["version"].rpartition("-r")
+    origin, branch = package["source"], f"{package['release']}-stable"
+    for repository in APORTS_REPOSITORIES:
+        path = quote(f"{repository}/{origin}/APKBUILD", safe="")
+        listing = folder / ".commits.json"
+        if not download(f"{APORTS_API}?ref_name={branch}&path={path}&per_page=100", listing):
+            continue
+        commits = [str(commit["id"]) for commit in json.loads(listing.read_text(encoding="utf-8"))]
+        listing.unlink()
+        for commit in commits:
+            target = folder / "APKBUILD"
+            if not download(f"{APORTS_RAW}/{commit}/{repository}/{origin}/APKBUILD", target):
+                continue
+            text = target.read_text(encoding="utf-8", errors="replace")
+            if _literal(text, "pkgrel") not in (None, pkgrel) or _literal(text, "pkgver") not in (None, pkgver):
+                continue
+            try:
+                parsed = evaluate_apkbuild(text, shell, package["arch"])
+            except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+                raise SourceNotFound(f"{_label(package)}: {error}") from error
+            if (parsed.pkgver, parsed.pkgrel) == (pkgver, pkgrel):
+                return repository, commit, parsed
+    raise SourceNotFound(
+        f"{_label(package)}: no APKBUILD for this version was found in the history of {branch} in aports "
+        f"({' or '.join(APORTS_REPOSITORIES)})."
+    )
+
+
+def fetch_alpine(package: dict[str, Any], folder: Path, download: Download, shell: Sequence[str]) -> list[tuple[str, str]]:
+    """Downloads the APKBUILD, patches and source archives of an Alpine origin into the folder, and returns
+    (file name, address) for each file."""
+    repository, commit, apkbuild = _find_apkbuild(package, folder, download, shell)
+    aports_folder = f"{APORTS_RAW}/{commit}/{repository}/{package['source']}"
+    found = [("APKBUILD", f"{aports_folder}/APKBUILD")]
+    for name, address in apkbuild.sources:
+        _check_name(name, _label(package))
+        expected = apkbuild.sha512.get(name)
+        if expected is None:
+            raise SourceNotFound(f"{_label(package)}: {name} has no SHA-512 in the APKBUILD's sha512sums.")
+        if address is None:
+            addresses = [f"{aports_folder}/{name}"]
+        else:
+            if urlsplit(address).scheme not in REMOTE_SCHEMES:
+                raise SourceNotFound(f"{_label(package)}: {name} has the address {address}, which is not http, https or ftp.")
+            addresses = [f"{DISTFILES}/v{package['release']}/{name}", address]
+        target = folder / name
+        used = None
+        for candidate in addresses:
+            if download(candidate, target) and _hash(target, "sha512") == expected:
+                used = candidate
+                break
+        if used is None:
+            raise SourceNotFound(
+                f"{_label(package)}: {name} was not found with the SHA-512 in the APKBUILD (tried {', '.join(addresses)})."
+            )
+        found.append((name, used))
+    return found
+
+
+# Bundle
+
+
+def fetch_sources(packages: list[dict[str, Any]], out: Path, download: Download, shell: Sequence[str]) -> list[ManifestRow]:
+    """Downloads the source of each package into out, and returns the manifest rows."""
+    rows = []
+    for package in packages:
+        distribution, source, version = package["distribution"], package["source"], package["version"]
+        if distribution == "debian":
+            relative = f"debian/{source}_{version.split(':', 1)[-1]}"
+        elif distribution == "alpine":
+            relative = f"alpine/{source}-{version}"
+        else:
+            raise SourceNotFound(f"{_label(package)}: the distribution {distribution} is not known.")
+        _check_name(relative.split("/", 1)[1], _label(package))
+        folder = out / relative
+        folder.mkdir(parents=True, exist_ok=True)
+        print(f"Downloading the source of {_label(package)}", flush=True)
+        if distribution == "debian":
+            found = fetch_debian(package, folder, download)
+        else:
+            found = fetch_alpine(package, folder, download, shell)
+        for name, address in found:
+            path = folder / name
+            rows.append(
+                ManifestRow(
+                    distribution,
+                    package["release"],
+                    source,
+                    version,
+                    "; ".join(package["licences"]),
+                    f"{relative}/{name}",
+                    path.stat().st_size,
+                    _hash(path, "sha256"),
+                    address,
+                )
+            )
+    return rows
+
+
+def write_manifest(rows: list[ManifestRow], path: Path, title: str) -> None:
+    lines = [
+        f"# Source of the GPL and LGPL packages in {title}. The files are in the folders named in the file column.",
+        "\t".join(MANIFEST_COLUMNS),
+    ]
+    for row in rows:
+        values = (row.distribution, row.release, row.package, row.version, row.licence, row.file, str(row.bytes), row.sha256, row.address)
+        lines.append("\t".join(value.replace("\t", " ") for value in values))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Download the exact source of the GPL and LGPL packages in an image.")
+    parser.add_argument("packages", type=Path, help="the JSON file written by tools/list_gpl_packages.py --json")
+    parser.add_argument("--out", type=Path, required=True, help="the folder for the source files")
+    parser.add_argument("--manifest", type=Path, required=True, help="the manifest to write (tab-separated)")
+    parser.add_argument("--title", required=True, help="the image and version, for the first line of the manifest")
+    parser.add_argument("--apkbuild-shell", default="sh -s", help="the shell command that runs an APKBUILD read on standard input")
+    options = parser.parse_args(arguments)
+    packages = json.loads(options.packages.read_text(encoding="utf-8"))["packages"]
+    options.out.mkdir(parents=True, exist_ok=True)
+    try:
+        rows = fetch_sources(packages, options.out, download, shlex.split(options.apkbuild_shell))
+    except SourceNotFound as error:
+        print(f"The source could not be downloaded. {error}", file=sys.stderr)
+        return 1
+    write_manifest(rows, options.manifest, options.title)
+    total = sum(row.bytes for row in rows)
+    print(f"Downloaded {len(rows)} files of {len(packages)} source packages, {total / 1_000_000:.1f} MB.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

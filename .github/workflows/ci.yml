@@ -173,26 +173,31 @@ jobs:
   container-bundle:
     name: Container bundle
     runs-on: ubuntu-24.04
-    # The job takes 22 to 25 minutes, of which the image builds take 6 to 10, depending on the runner.
-    timeout-minutes: 30
+    # The job takes 22 to 25 minutes, of which the image builds take 6 to 10, depending on the runner. The download of
+    # the GPL source, on pull requests that change it, takes longer.
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
       # The hosts are for the image builds (Docker Hub, ghcr.io, lscr.io, Debian, Alpine, PyPI, npm, and Go's module
-      # proxy, whose downloads come from storage.googleapis.com) and for the downloads of uv, cosign and Grype. Grype's
-      # database is on anchore.io. Apart from the image pulls and builds, no host on the internet is needed by the
-      # rehearsals.
+      # proxy, whose downloads come from storage.googleapis.com) and for the downloads of uv, cosign, Grype and Syft.
+      # Grype's database is on anchore.io. Apart from the image pulls and builds, no host on the internet is needed by
+      # the rehearsals. The GPL source step downloads from deb.debian.org, snapshot.debian.org, gitlab.alpinelinux.org
+      # and distfiles.alpinelinux.org.
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
             auth.docker.io:443
+            deb.debian.org:443
             deb.debian.org:80
+            distfiles.alpinelinux.org:443
             dl-cdn.alpinelinux.org:443
             docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
             files.pythonhosted.org:443
             ghcr.io:443
             github.com:443
+            gitlab.alpinelinux.org:443
             grype.anchore.io:443
             lscr.io:443
             pkg-containers.githubusercontent.com:443
@@ -202,11 +207,14 @@ jobs:
             registry.npmjs.org:443
             release-assets.githubusercontent.com:443
             releases.astral.sh:443
+            snapshot.debian.org:443
             storage.googleapis.com:443
             sum.golang.org:443
             toolbox-data.anchore.io:443
+      # Two commits, so that the files changed by a pull request can be read from the merge commit and its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       # The same check is run with the server's tests. In this job the registries can be reached, so the digest of an
       # image that has none is printed in the log.
@@ -246,6 +254,35 @@ jobs:
             "$grype" "docker:franca/$image:0.1.0-dev" --fail-on high --only-fixed --output table || status=1
           done
           exit "$status"
+      # The release attaches the source of the GPL and LGPL packages in each image (docs/verifying-releases.md). On a pull
+      # request that changes the scripts, the workflows or the images, the same script is run here on the images built
+      # above, so that a package whose exact source cannot be found is seen before a release. Nothing is attached, and
+      # the archives are deleted after their size is printed.
+      - name: Check whether the GPL source needs to be tried
+        id: gpl-source-changes
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^(tools/(list_gpl_packages\.py|fetch_gpl_sources\.py|gpl-source-bundle\.sh)|\.github/workflows/(ci|release)\.yml|infra/images/)'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download the source of the GPL and LGPL packages in each image (nothing is attached)
+        if: steps.gpl-source-changes.outputs.changed == 'true'
+        run: |
+          syft="$(python3 -I tools/install_program.py syft)"
+          "$syft" version
+          for image in app caddy updater backup tailscale status; do
+            echo "::group::franca/$image:0.1.0-dev"
+            "$syft" scan "docker:franca/$image:0.1.0-dev" --quiet --output "spdx-json=sbom-$image.spdx.json"
+            tools/gpl-source-bundle.sh "sbom-$image.spdx.json" "$image" 0.1.0-dev gpl-source "franca/$image:0.1.0-dev"
+            echo "::endgroup::"
+          done
+          ls -l gpl-source
+          du -ch gpl-source/*.tar | tail -n 1
+          for image in app caddy updater backup tailscale status; do
+            echo "== franca-$image manifest"
+            cut -f3,4,5 "gpl-source/franca-$image-0.1.0-dev-gpl-source.manifest.tsv" | tail -n +3 | sort -u
+          done
+          rm -f gpl-source/*.tar
 
   api-contract:
     name: API contract changes
