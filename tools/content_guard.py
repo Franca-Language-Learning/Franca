@@ -28,6 +28,7 @@ franca-content:
 from __future__ import annotations
 
 import argparse
+import codecs
 import fnmatch
 import hashlib
 import hmac
@@ -133,6 +134,14 @@ ALLOWED_MEDIA_SIGNATURES = {".png": b"\x89PNG\r\n\x1a\n", ".ico": b"\x00\x00\x01
 # The number of bytes at the start of a file that are looked at to tell text from binary data. Git looks at the same
 # number of bytes for its own check (buffer_is_binary in Git's xdiff-interface.c).
 TEXT_CHECK_BYTES = 8000
+# The byte order marks that UTF-16 text starts with. UTF-16 text has NUL bytes, so it is told from binary data by these.
+UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+# The one text type that _magic names.
+WEBVTT = "WebVTT subtitles"
+# File names whose lines are not fingerprinted, in whatever folder they are in. Their lines change when packages are
+# updated in either repository, so a line value would refuse a later package update in franca. The whole file still
+# has a value.
+NO_LINE_VALUES_NAMES = frozenset({"uv.lock", "pyproject.toml", ".gitignore", ".gitattributes"})
 
 # Common secret formats. Each pattern needs the characters that follow the prefix, so this file does not match itself.
 SECRET_PATTERNS = {
@@ -186,7 +195,7 @@ def _magic(data: bytes) -> str | None:
         (head.startswith(b"SQLite format 3\x00"), "SQLite database"),
         (head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"), "old Office document"),
         (head.startswith((b"II*\x00", b"MM\x00*")), "TIFF picture"),
-        (head.startswith((b"WEBVTT", b"\xef\xbb\xbfWEBVTT")), "WebVTT subtitles"),
+        (head.startswith((b"WEBVTT", b"\xef\xbb\xbfWEBVTT")), WEBVTT),
     ]
     return next((name for hit, name in checks if hit), None)
 
@@ -499,11 +508,11 @@ def fingerprint_sources(root: Path, key: bytes) -> dict[str, set[str]]:
     """The fingerprint values of the files in the Git index of a checkout of the private repository, each with the
     paths it came from.
 
-    The files in NOT_FINGERPRINTED and NOT_FINGERPRINTED_NAMES are not fingerprinted. Each file that is fingerprinted
+    The files in NOT_FINGERPRINTED and NOT_FINGERPRINTED_NAMES are not fingerprinted. A file of MIN_FILE_BYTES or more
     has a value for the whole file, and a file whose content is text (see looks_like_text) has values for its lines
-    too, whatever its extension. Links are not followed. The version in the index is read, so a file that is not in the work tree
-    because of a sparse checkout, or that was deleted from it, is still fingerprinted. For a file stored with Git LFS, the
-    content is read with git lfs smudge.
+    too, whatever its extension, unless its name is in NO_LINE_VALUES_NAMES. Links are not followed. The version in the
+    index is read, so a file that is not in the work tree because of a sparse checkout, or that was deleted from it, is
+    still fingerprinted. For a file stored with Git LFS, the content is read with git lfs smudge.
     """
     entries = checkout_entries(root, "Run the command in a checkout of franca-content.")
     return _values_of(root, [e for e in entries if e.mode != SYMLINK_MODE and is_fingerprinted(e.path)], key, private=True)
@@ -540,20 +549,47 @@ def _file_contents(root: Path, entries: list[Entry], *, private: bool) -> Iterat
 
 
 def looks_like_text(data: bytes) -> bool:
-    """Whether data is text, by the rule Git uses: there is no NUL byte in the first TEXT_CHECK_BYTES bytes.
+    """Whether data is text, by its content.
 
-    The extension is not looked at, so a subtitle file or a file without an extension counts as text. Text that is not
-    UTF-8, such as subtitles in Windows-1252, counts as text too, because its lines are read as UTF-8 with replacement
-    characters here and in the check of franca.
+    Data that _magic names as media, a document, an archive or a database is binary. Data that starts with a UTF-16
+    byte order mark is text. Other data is text by the rule Git uses: there is no NUL byte in the first TEXT_CHECK_BYTES
+    bytes. The extension is not looked at, so a subtitle file or a file without an extension counts as text. Text in
+    Windows-1252 counts as text, and so does UTF-16 text with a byte order mark. UTF-16 text without one has NUL bytes
+    and counts as binary.
     """
-    return b"\0" not in data[:TEXT_CHECK_BYTES]
+    if _magic(data) not in (None, WEBVTT):
+        return False
+    return data.startswith(UTF16_BOMS) or b"\0" not in data[:TEXT_CHECK_BYTES]
 
 
-def _has_line_values(data: bytes, *, private: bool) -> bool:
+def _is_utf8(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def _text_lines(data: bytes) -> list[str]:
+    """The lines of a text file of the private repository, in each form in which a copy may be found in franca.
+
+    The check of franca reads files as UTF-8 with replacement characters, so the lines read that way are found when
+    they are copied byte for byte. A file in UTF-16 or Windows-1252 is read in its own encoding as well, so a line that
+    is saved again as UTF-8 is found too.
+    """
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if data.startswith(UTF16_BOMS):
+        lines += data.decode("utf-16", errors="replace").splitlines()
+    elif not _is_utf8(data):
+        lines += data.decode("cp1252", errors="replace").splitlines()
+    return lines
+
+
+def _has_line_values(path: str, data: bytes, *, private: bool) -> bool:
     """Whether the lines of a file are fingerprinted. For the private repository, the lines of a file are fingerprinted
-    when its content is text. For the public checkout, the lines of all files are fingerprinted, because the guard
-    checks the lines of any file in franca."""
-    return not private or looks_like_text(data)
+    when its content is text and its name is not in NO_LINE_VALUES_NAMES. For the public checkout, the lines of all
+    files are fingerprinted, because the guard checks the lines of any file in franca."""
+    return not private or (Path(path).name not in NO_LINE_VALUES_NAMES and looks_like_text(data))
 
 
 def _values_of(root: Path, entries: list[Entry], key: bytes, *, private: bool) -> dict[str, set[str]]:
@@ -561,11 +597,16 @@ def _values_of(root: Path, entries: list[Entry], key: bytes, *, private: bool) -
     prints = Fingerprints(key=key, values=frozenset())
     sources: dict[str, set[str]] = {}
     for paths, data in _file_contents(root, entries, private=private):
-        values = {prints.of_file(data)} if len(data) >= MIN_FILE_BYTES else set()
-        if _has_line_values(data, private=private):
-            values |= {v for line in data.decode("utf-8", errors="replace").splitlines() for v in prints.of_line(line)}
-        for value in values:
-            sources.setdefault(value, set()).update(paths)
+        file_values = {prints.of_file(data)} if len(data) >= MIN_FILE_BYTES else set()
+        line_values: set[str] | None = None
+        for path in paths:
+            values = set(file_values)
+            if _has_line_values(path, data, private=private):
+                if line_values is None:
+                    line_values = {v for line in _text_lines(data) for v in prints.of_line(line)}
+                values |= line_values
+            for value in values:
+                sources.setdefault(value, set()).add(path)
     return sources
 
 
@@ -593,9 +634,9 @@ def matched_lines(root: Path, values_by_path: dict[str, set[str]], key: bytes) -
     prints = Fingerprints(key=key, values=frozenset())
     result: dict[str, MatchedLines] = {}
     for paths, data in _file_contents(root, entries, private=True):
-        lines = data.decode("utf-8", errors="replace").splitlines()
+        lines = _text_lines(data)
         for path in paths:
-            if not _has_line_values(data, private=True):
+            if not _has_line_values(path, data, private=True):
                 result[path] = MatchedLines(count=0, comments_only=False)
                 continue
             wanted = values_by_path[path]
