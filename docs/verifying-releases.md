@@ -61,7 +61,7 @@ In the release workflow, `tools/gpl-source-bundle.sh` is run for each image in t
 
 Packages with no licence in the SBOM are listed in the job's log, to be checked by hand. They are not in the archive.
 
-On a pull request that changes these scripts, the workflows or the image files, the same script is run in the *Container bundle* job on the images built there. Nothing is attached, so a package whose source cannot be found is seen before a release.
+The same script is run in the *Container bundle* job on the images built there, once a week and on pull requests that change these scripts or the release workflow. Nothing is attached. A package whose source cannot be found is then seen before a release. Pull requests that update the images are not held up by this step, because the servers with the source are sometimes slow or refuse downloads for a while.
 
 ## What else is checked in the release workflow
 

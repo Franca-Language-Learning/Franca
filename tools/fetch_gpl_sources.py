@@ -10,7 +10,7 @@ name the same source package and version, and each file is checked against its s
 Alpine: the APKBUILD of the origin at the listed version, from the aports repository on gitlab.alpinelinux.org. The
 APKBUILD is looked up in the history of the Alpine branch (for example 3.23-stable), in the main repository and then
 in the community repository, and the newest commit whose pkgver and pkgrel give the listed version is used. The
-local files in its source list (mostly patches) are downloaded from the same commit. The remote files are downloaded
+local files in its source list (mostly patches) are downloaded from the same commit, through GitLab's API. The remote files are downloaded
 from distfiles.alpinelinux.org, in the folder of the Alpine branch, or from their own address when distfiles does not
 have them. Each file is checked against its SHA-512 in the APKBUILD's sha512sums.
 
@@ -29,8 +29,9 @@ a tab-separated list of the files, with the package, version, licence, size, SHA
 was downloaded from. Only the Python standard library is needed, and the code is kept to syntax that Python 3.10
 reads, so the runner's own Python can run it.
 
-A download that fails with a connection error, a timeout, HTTP 429 or HTTP 5xx is tried up to three times. HTTP 404
-and 410 count as "not there", and the next address is tried.
+A download that fails with a connection error, a timeout, HTTP 403, 418, 429 or 5xx is tried up to four times, after
+waits of 5, 15 and 45 seconds (or the server's Retry-After, up to a minute). After that, the script stops with a
+message that names the package and the address. HTTP 404 and 410 count as "not there", and the next address is tried.
 """
 
 from __future__ import annotations
@@ -60,7 +61,9 @@ DEBIAN_ARCHIVES = ("https://deb.debian.org/debian/pool/main", "https://deb.debia
 SNAPSHOT = "https://snapshot.debian.org"
 GITLAB = "https://gitlab.alpinelinux.org"
 APORTS_API = f"{GITLAB}/api/v4/projects/alpine%2Faports/repository/commits"
-APORTS_RAW = f"{GITLAB}/alpine/aports/-/raw"
+# Files in aports are read through GitLab's API, because the /-/raw/ pages are behind a check that refuses scripts
+# (HTTP 418 after a redirect).
+APORTS_FILES = f"{GITLAB}/api/v4/projects/alpine%2Faports/repository/files"
 APORTS_REPOSITORIES = ("main", "community")
 DISTFILES = "https://distfiles.alpinelinux.org/distfiles"
 # A file name from a .dsc or an APKBUILD: no folders, and not . or ..
@@ -68,7 +71,11 @@ FILE_NAME = re.compile(r"^(?!\.\.?$)[A-Za-z0-9._+~@=,-]+$")
 REMOTE_SCHEMES = ("http", "https", "ftp")
 DOWNLOAD_TIMEOUT_SECONDS = 120
 SHELL_TIMEOUT_SECONDS = 60
-TRIES = 3
+TRIES = 4
+MAX_WAIT_SECONDS = 60
+MISSING = (404, 410)
+# Answers that may be gone on a later try. 403 and 418 are given by servers that refuse scripts for a while.
+TEMPORARY = (403, 418, 429)
 USER_AGENT = "franca-gpl-source (+https://github.com/Franca-Language-Learning/Franca)"
 MARKER = "@@franca-apkbuild:"
 # The variables printed after an APKBUILD is run, in this order.
@@ -110,30 +117,54 @@ class ManifestRow:
     address: str
 
 
+class DownloadFailed(Exception):
+    """A download failed after its tries, for a reason other than a missing file."""
+
+    def __init__(self, address: str, reason: str) -> None:
+        super().__init__(f"{address}: {reason}")
+        self.address = address
+
+
 def _download_once(address: str, target: Path) -> bool:
     request = urllib.request.Request(address, headers={"User-Agent": USER_AGENT})  # noqa: S310 # the schemes are checked by the callers
     try:
         with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, target.open("wb") as file:  # noqa: S310
             shutil.copyfileobj(response, file, length=1 << 20)
     except urllib.error.HTTPError as error:
-        if error.code in (404, 410):
+        if error.code in MISSING:
             return False
         raise
     return True
 
 
+def _wait(attempt: int, error: BaseException) -> float:
+    """The wait before the next try: 5, 15 and 45 seconds, or the Retry-After of the answer, up to a minute."""
+    retry_after = ""
+    if isinstance(error, urllib.error.HTTPError) and error.headers is not None:
+        retry_after = str(error.headers.get("Retry-After", ""))
+    if retry_after.isdigit():
+        return float(min(int(retry_after), MAX_WAIT_SECONDS))
+    return float(5 * 3 ** (attempt - 1))
+
+
 def download(address: str, target: Path, sleep: Callable[[float], None] = time.sleep) -> bool:
-    """Downloads an address to a file, with up to three tries for a connection error, a timeout, HTTP 429 or 5xx."""
+    """Downloads an address to a file. Returns False for HTTP 404 or 410. A connection error, a timeout, or HTTP
+    403, 418, 429 or 5xx is tried again after a wait, up to four tries; after that, DownloadFailed is raised with the
+    address and the reason. Servers that protect themselves from scripts answer with 403 or 418 for a while."""
     for attempt in range(1, TRIES + 1):
         try:
             return _download_once(address, target)
         except urllib.error.HTTPError as error:
-            if (error.code != 429 and error.code < 500) or attempt == TRIES:
-                raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if error.code not in TEMPORARY and error.code < 500:
+                raise DownloadFailed(address, f"HTTP {error.code} {error.reason}") from error
             if attempt == TRIES:
-                raise
-        sleep(5 * attempt)
+                raise DownloadFailed(address, f"HTTP {error.code} {error.reason}, after {TRIES} tries") from error
+            sleep(_wait(attempt, error))
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            if attempt == TRIES:
+                reason = error.reason if isinstance(error, urllib.error.URLError) else error
+                raise DownloadFailed(address, f"{reason}, after {TRIES} tries") from error
+            sleep(_wait(attempt, error))
     return False
 
 
@@ -325,7 +356,7 @@ def _find_apkbuild(package: dict[str, Any], folder: Path, download: Download, sh
         listing.unlink()
         for commit in commits:
             target = folder / "APKBUILD"
-            if not download(f"{APORTS_RAW}/{commit}/{repository}/{origin}/APKBUILD", target):
+            if not download(_aports_file(commit, f"{repository}/{origin}/APKBUILD"), target):
                 continue
             text = target.read_text(encoding="utf-8", errors="replace")
             if _literal(text, "pkgrel") not in (None, pkgrel) or _literal(text, "pkgver") not in (None, pkgver):
@@ -342,33 +373,44 @@ def _find_apkbuild(package: dict[str, Any], folder: Path, download: Download, sh
     )
 
 
+def _aports_file(commit: str, path: str) -> str:
+    """The address of a file in aports at a commit, through GitLab's API."""
+    return f"{APORTS_FILES}/{quote(path, safe='')}/raw?ref={commit}"
+
+
 def fetch_alpine(package: dict[str, Any], folder: Path, download: Download, shell: Sequence[str]) -> list[tuple[str, str]]:
     """Downloads the APKBUILD, patches and source archives of an Alpine origin into the folder, and returns
     (file name, address) for each file."""
     repository, commit, apkbuild = _find_apkbuild(package, folder, download, shell)
-    aports_folder = f"{APORTS_RAW}/{commit}/{repository}/{package['source']}"
-    found = [("APKBUILD", f"{aports_folder}/APKBUILD")]
+    aports_folder = f"{repository}/{package['source']}"
+    found = [("APKBUILD", _aports_file(commit, f"{aports_folder}/APKBUILD"))]
     for name, address in apkbuild.sources:
         _check_name(name, _label(package))
         expected = apkbuild.sha512.get(name)
         if expected is None:
             raise SourceNotFound(f"{_label(package)}: {name} has no SHA-512 in the APKBUILD's sha512sums.")
         if address is None:
-            addresses = [f"{aports_folder}/{name}"]
+            addresses = [_aports_file(commit, f"{aports_folder}/{name}")]
         else:
             if urlsplit(address).scheme not in REMOTE_SCHEMES:
                 raise SourceNotFound(f"{_label(package)}: {name} has the address {address}, which is not http, https or ftp.")
             addresses = [f"{DISTFILES}/v{package['release']}/{name}", address]
         target = folder / name
         used = None
+        problems = []
         for candidate in addresses:
-            if download(candidate, target) and _hash(target, "sha512") == expected:
-                used = candidate
-                break
+            try:
+                if not download(candidate, target):
+                    problems.append(f"{candidate}: not found")
+                elif _hash(target, "sha512") != expected:
+                    problems.append(f"{candidate}: another SHA-512")
+                else:
+                    used = candidate
+                    break
+            except DownloadFailed as error:
+                problems.append(str(error))
         if used is None:
-            raise SourceNotFound(
-                f"{_label(package)}: {name} was not found with the SHA-512 in the APKBUILD (tried {', '.join(addresses)})."
-            )
+            raise SourceNotFound(f"{_label(package)}: {name} was not found with the SHA-512 in the APKBUILD ({'; '.join(problems)}).")
         found.append((name, used))
     return found
 
@@ -391,10 +433,13 @@ def fetch_sources(packages: list[dict[str, Any]], out: Path, download: Download,
         folder = out / relative
         folder.mkdir(parents=True, exist_ok=True)
         print(f"Downloading the source of {_label(package)}", flush=True)
-        if distribution == "debian":
-            found = fetch_debian(package, folder, download)
-        else:
-            found = fetch_alpine(package, folder, download, shell)
+        try:
+            if distribution == "debian":
+                found = fetch_debian(package, folder, download)
+            else:
+                found = fetch_alpine(package, folder, download, shell)
+        except DownloadFailed as error:
+            raise SourceNotFound(f"{_label(package)}: the download of {error}") from error
         for name, address in found:
             path = folder / name
             rows.append(

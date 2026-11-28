@@ -9,10 +9,14 @@ are made up, and the downloads are answered from a dictionary.
 
 from __future__ import annotations
 
+import email.message
 import hashlib
 import importlib.util
+import io
 import json
+import re
 import sys
+import urllib.error
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -217,7 +221,15 @@ TARBALL = b"made-up busybox tarball"
 PATCH = b"--- a/made-up.c\n+++ b/made-up.c\n"
 CONFIG = b"CONFIG_MADE_UP=y\n"
 COMMITS = "https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository/commits?ref_name=3.23-stable&path=main%2Fbusybox%2FAPKBUILD&per_page=100"
-RAW = "https://gitlab.alpinelinux.org/alpine/aports/-/raw/"
+FILES_API = "https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository/files/"
+
+
+def aports_file(commit: str, path: str) -> str:
+    """The address of a file in aports at a commit, through GitLab's API. The /-/raw/ pages are behind a check that
+    refuses scripts (HTTP 418)."""
+    return f"{FILES_API}{path.replace('/', '%2F')}/raw?ref={commit}"
+
+
 NEW = "a" * 40
 OLD = "b" * 40
 
@@ -254,9 +266,9 @@ def alpine_web(extra: dict[str, bytes] | None = None) -> FakeWeb:
     return FakeWeb(
         {
             COMMITS: json.dumps([{"id": NEW}, {"id": OLD}]).encode(),
-            f"{RAW}{NEW}/main/busybox/APKBUILD": apkbuild(20),
-            f"{RAW}{OLD}/main/busybox/APKBUILD": apkbuild(19),
-            f"{RAW}{OLD}/main/busybox/0001-made-up.patch": PATCH,
+            aports_file(NEW, "main/busybox/APKBUILD"): apkbuild(20),
+            aports_file(OLD, "main/busybox/APKBUILD"): apkbuild(19),
+            aports_file(OLD, "main/busybox/0001-made-up.patch"): PATCH,
             "https://distfiles.alpinelinux.org/distfiles/v3.23/busybox-1.37.0.tar.bz2": TARBALL,
             "https://example.org/config-1.37": CONFIG,
             **(extra or {}),
@@ -285,9 +297,9 @@ def test_the_apkbuild_of_the_installed_version_is_found_in_the_branch_history(tm
     assert sorted(p.name for p in folder.iterdir()) == ["0001-made-up.patch", "APKBUILD", "busybox-1.37.0.tar.bz2", "busyboxconfig"]
     assert (folder / "APKBUILD").read_bytes() == apkbuild(19)
     assert [row.address for row in rows] == [
-        f"{RAW}{OLD}/main/busybox/APKBUILD",
+        aports_file(OLD, "main/busybox/APKBUILD"),
         "https://distfiles.alpinelinux.org/distfiles/v3.23/busybox-1.37.0.tar.bz2",
-        f"{RAW}{OLD}/main/busybox/0001-made-up.patch",
+        aports_file(OLD, "main/busybox/0001-made-up.patch"),
         "https://example.org/config-1.37",
     ]
 
@@ -295,11 +307,13 @@ def test_the_apkbuild_of_the_installed_version_is_found_in_the_branch_history(tm
 def test_a_package_in_the_community_repository_is_found_there(tmp_path: Path) -> None:
     community = COMMITS.replace("main%2F", "community%2F")
     web = alpine_web({COMMITS: b"[]", community: json.dumps([{"id": OLD}]).encode()})
-    web.files = {k.replace(f"{OLD}/main/", f"{OLD}/community/"): v for k, v in web.files.items()}
+    web.files = {
+        k.replace("main%2Fbusybox%2F", "community%2Fbusybox%2F") if k.startswith(FILES_API) else k: v for k, v in web.files.items()
+    }
 
     rows = fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
 
-    assert rows[0].address == f"{RAW}{OLD}/community/busybox/APKBUILD"
+    assert rows[0].address == aports_file(OLD, "community/busybox/APKBUILD")
 
 
 def test_an_alpine_version_that_is_not_in_the_branch_history_stops_the_script(tmp_path: Path) -> None:
@@ -326,7 +340,7 @@ def test_an_archive_that_is_not_in_distfiles_is_downloaded_from_its_own_address(
 
 def test_a_source_file_with_no_checksum_in_the_apkbuild_stops_the_script(tmp_path: Path) -> None:
     text = apkbuild(19).decode().replace(f"{sha512(PATCH)}  0001-made-up.patch\n", "")
-    web = alpine_web({f"{RAW}{OLD}/main/busybox/APKBUILD": text.encode()})
+    web = alpine_web({aports_file(OLD, "main/busybox/APKBUILD"): text.encode()})
 
     with pytest.raises(fetch.SourceNotFound, match=r"0001-made-up\.patch"):
         fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
@@ -371,3 +385,95 @@ def test_the_command_exits_with_1_and_names_the_package_when_a_source_is_not_fou
     assert status == 1
     assert "bash 5.2.37-2" in capsys.readouterr().err
     assert not (tmp_path / "m.tsv").exists()
+
+
+# Download errors
+
+
+class RefusingWeb(FakeWeb):
+    """Raises the given HTTP error for one address, as urllib does, and answers the others from the dictionary."""
+
+    def __init__(self, files: dict[str, bytes], refused: str, code: int) -> None:
+        super().__init__(files)
+        self.refused = refused
+        self.code = code
+
+    def __call__(self, address: str, target: Path) -> bool:
+        if address == self.refused:
+            raise fetch.DownloadFailed(address, f"HTTP {self.code}")
+        return super().__call__(address, target)
+
+
+def test_a_refused_download_stops_the_script_with_the_package_and_the_address(tmp_path: Path) -> None:
+    patch = aports_file(OLD, "main/busybox/0001-made-up.patch")
+    web = RefusingWeb(alpine_web().files, patch, 418)
+
+    with pytest.raises(fetch.SourceNotFound, match=rf"busybox 1\.37\.0-r19.*{re.escape(patch)}.*HTTP 418"):
+        fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
+
+
+class FakeOpener:
+    """Stands in for urllib's urlopen: raises the queued errors in turn, then gives the content."""
+
+    def __init__(self, errors: list[BaseException], content: bytes = b"content") -> None:
+        self.errors = errors
+        self.content = content
+        self.calls = 0
+
+    def __call__(self, request: Any, timeout: float) -> io.BytesIO:
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return io.BytesIO(self.content)
+
+
+def http_error(code: int, retry_after: str | None = None) -> urllib.error.HTTPError:
+    headers = email.message.Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError("https://example.org/file", code, "refused", headers, io.BytesIO())
+
+
+@pytest.mark.parametrize("code", [403, 418, 429, 503])
+def test_a_temporary_refusal_is_tried_again_after_a_wait(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    opener = FakeOpener([http_error(code), http_error(code)])
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", opener)
+    waits: list[float] = []
+
+    assert fetch.download("https://example.org/file", tmp_path / "file", sleep=waits.append)
+
+    assert (tmp_path / "file").read_bytes() == b"content"
+    assert opener.calls == 3
+    assert waits == [5, 15]
+
+
+def test_the_wait_named_in_retry_after_is_used_up_to_a_minute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", FakeOpener([http_error(429, "30"), http_error(429, "3600")]))
+    waits: list[float] = []
+
+    fetch.download("https://example.org/file", tmp_path / "file", sleep=waits.append)
+
+    assert waits == [30, 60]
+
+
+def test_a_refusal_that_lasts_is_reported_with_the_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", FakeOpener([http_error(418)] * 4))
+
+    with pytest.raises(fetch.DownloadFailed, match=r"https://example\.org/file.*HTTP 418"):
+        fetch.download("https://example.org/file", tmp_path / "file", sleep=lambda _: None)
+
+
+def test_a_missing_file_is_not_tried_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    opener = FakeOpener([http_error(404)])
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", opener)
+
+    assert not fetch.download("https://example.org/file", tmp_path / "file", sleep=lambda _: None)
+    assert opener.calls == 1
+    assert not (tmp_path / "file").exists()
+
+
+def test_a_connection_error_is_reported_with_the_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", FakeOpener([urllib.error.URLError("no route")] * 4))
+
+    with pytest.raises(fetch.DownloadFailed, match=r"https://example\.org/file.*no route"):
+        fetch.download("https://example.org/file", tmp_path / "file", sleep=lambda _: None)

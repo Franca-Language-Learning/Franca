@@ -92,3 +92,18 @@ def test_the_container_bundle_job_runs_the_script_on_the_images_it_builds() -> N
     for image in IMAGES:
         assert image in steps
     assert "gh release" not in steps
+
+
+def test_the_container_bundle_job_tries_the_source_weekly_and_on_pull_requests_that_change_the_scripts() -> None:
+    ci = workflow("ci.yml")
+    # PyYAML reads the key on: as True.
+    assert "schedule" in ci[True]
+    steps = {step.get("name", ""): step for step in ci["jobs"]["container-bundle"]["steps"]}
+    changes = next(step for name, step in steps.items() if name.startswith("Check whether the GPL source"))
+    download = next(step for name, step in steps.items() if name.startswith("Download the source of the GPL"))
+    assert "github.event_name == 'schedule'" in download["if"]
+    for path in ("list_gpl_packages", "fetch_gpl_sources", "gpl-source-bundle", "release"):
+        assert path in changes["run"]
+    # Image updates from Renovate are frequent, and a slow or refusing mirror would hold them up, so they are left to
+    # the weekly run and the release.
+    assert "infra/images" not in changes["run"]
