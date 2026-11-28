@@ -143,7 +143,6 @@ CREATE INDEX identity_auth_session_passkey ON identity_auth_session (passkey_cre
 -- One row per learner. Settings that belong to one course are on study_enrolment.
 CREATE TABLE identity_preferences (
     learner_id        INTEGER PRIMARY KEY REFERENCES identity_learner ON DELETE CASCADE,
-    english_layer     INTEGER NOT NULL DEFAULT 1 @BOOL,
     line_controls     TEXT    NOT NULL DEFAULT 'on_focus' CHECK (line_controls IN ('on_focus', 'every_line')),
     font              TEXT    NOT NULL DEFAULT 'atkinson_hyperlegible' CHECK (font IN ('atkinson_hyperlegible', 'system', 'dyslexia')),
     text_scale        REAL    NOT NULL DEFAULT 1.0 CHECK (text_scale BETWEEN 0.8 AND 2.0),
@@ -155,7 +154,14 @@ CREATE TABLE identity_preferences (
     library_captions  TEXT    NOT NULL DEFAULT 'target' CHECK (library_captions IN ('target', 'english', 'both', 'none')),
     session_mode      TEXT    NOT NULL DEFAULT 'standard' CHECK (session_mode IN ('short', 'standard', 'extended')),
     break_minutes     INTEGER NOT NULL DEFAULT 45 CHECK (break_minutes BETWEEN 15 AND 120),
-    updated_at        TEXT    NOT NULL @TS
+    updated_at        TEXT    NOT NULL @TS,
+    -- Added for M1 (migration 0003), kept on the server because a learner uses more than one device (story E13-003).
+    -- Where EN marks are shown: on every element, on lesson content alone, or nowhere.
+    en_marks          TEXT    NOT NULL DEFAULT 'everywhere' CHECK (en_marks IN ('everywhere', 'content_only', 'nowhere')),
+    -- The switches in the header: English for every element, and the grammar breakdown (G) under every sentence.
+    -- english_switch took the place of english_layer, which was on by default, in migration 0003.
+    english_switch    INTEGER NOT NULL DEFAULT 0 @BOOL,
+    grammar_switch    INTEGER NOT NULL DEFAULT 0 @BOOL
 ) STRICT;
 
 -- Optional daily reminder: one row per weekday the learner chose (1 = Monday).
@@ -1243,6 +1249,11 @@ CREATE TABLE study_session (
     device_kind       TEXT    NOT NULL CHECK (device_kind IN ('desktop', 'tablet', 'phone')),
     started_at        TEXT    NOT NULL @TS,
     ended_at          TEXT    @TS,
+    -- Added for M1 (migration 0003). A lesson run is learn, redo or preview (story E06-002); other sessions have none.
+    -- The checks are on the columns because ALTER TABLE cannot add a check to the table.
+    lesson_mode       TEXT    CHECK ((kind = 'lesson' AND lesson_mode IS NOT NULL AND lesson_mode IN ('learn', 'redo', 'preview')) OR (kind <> 'lesson' AND lesson_mode IS NULL)),
+    -- How the lesson felt to the learner, given at the end of the lesson for the planner (story E14-003).
+    difficulty_rating TEXT    CHECK (difficulty_rating IS NULL OR (kind = 'lesson' AND difficulty_rating IN ('too_easy', 'about_right', 'too_hard'))),
     CHECK (ended_at IS NULL OR ended_at >= started_at)
 ) STRICT;
 CREATE INDEX study_session_enrolment ON study_session (enrolment_id, started_at);
@@ -1346,8 +1357,11 @@ CREATE INDEX study_practice_run_type_type ON study_practice_run_type (activity_t
 
 -- One answer to one item. The grade and the schedule change are in memory_review_log.
 -- If there is no review row for an attempt, the schedule was not changed (for example after
--- a correct recognition answer in a mixed run). help_rung: 0 none, 1 tip, 2 step by step,
--- 3 answer shown. activity_type and direction are kept for generated exercises too.
+-- a correct recognition answer in a mixed run). help_rung is the highest rung of the help ladder
+-- (story E07-008) shown before the answer: 0 none, 1 hint, 2 step by step, 3 answer shown.
+-- activity_type and direction are kept for generated exercises too. An answer to a lesson
+-- activity with several gaps is one attempt: response has the answers as a JSON array, item_id
+-- is the activity's first production target, and the attempt can have review rows for several cards.
 CREATE TABLE study_attempt (
     attempt_id        INTEGER PRIMARY KEY,
     uuid              TEXT    NOT NULL UNIQUE @UUID,
@@ -1380,6 +1394,16 @@ CREATE TABLE study_help_step (
     PRIMARY KEY (attempt_id, position)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX study_help_step_step ON study_help_step (step_item_id);
+
+-- Activities finished in a lesson run, including those with no answer, such as a rule card or a recording. A run that
+-- is resumed opens at the first activity that is not done (story E06-001). Added for M1 (migration 0003).
+CREATE TABLE study_activity_completion (
+    session_id        INTEGER NOT NULL REFERENCES study_session ON DELETE CASCADE,
+    activity_item_id  INTEGER NOT NULL REFERENCES catalogue_item,
+    done_at           TEXT    NOT NULL @TS,
+    PRIMARY KEY (session_id, activity_item_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX study_activity_completion_activity ON study_activity_completion (activity_item_id);
 
 -- One row per time the learner listens in the listening step, with the text that was on screen.
 CREATE TABLE study_listen (
@@ -1554,6 +1578,9 @@ CREATE TABLE checking_feedback (
     message_en        TEXT    NOT NULL,
     message_tl        TEXT,
     suggestion        TEXT,
+    -- The gap of the answer that the remark is about, from 0, so that a span can be placed in an answer with several
+    -- gaps. Added for M1 (migration 0003).
+    slot              INTEGER NOT NULL DEFAULT 0 CHECK (slot >= 0),
     PRIMARY KEY (attempt_id, position),
     CHECK ((span_start IS NULL) = (span_end IS NULL)),
     CHECK (span_end IS NULL OR span_end >= span_start)

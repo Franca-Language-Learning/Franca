@@ -2,7 +2,7 @@
 
 Generated from `schema.sql` by `gen_docs.py`. Do not edit by hand.
 
-129 tables. Tables ending in `_v` hold pack content for one pack version.
+130 tables. Tables ending in `_v` hold pack content for one pack version.
 
 ## Packs, versions, stable items, media and settings
 
@@ -912,7 +912,6 @@ One row per learner. Settings that belong to one course are on study_enrolment.
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |
 | `learner_id` | INTEGER | yes | PK FK | `identity_learner` (on delete cascade) |
-| `english_layer` | INTEGER | yes |  |  |
 | `line_controls` | TEXT | yes |  |  |
 | `font` | TEXT | yes |  |  |
 | `text_scale` | REAL | yes |  |  |
@@ -925,6 +924,9 @@ One row per learner. Settings that belong to one course are on study_enrolment.
 | `session_mode` | TEXT | yes |  |  |
 | `break_minutes` | INTEGER | yes |  |  |
 | `updated_at` | TEXT | yes |  |  |
+| `en_marks` | TEXT | yes |  |  |
+| `english_switch` | INTEGER | yes |  |  |
+| `grammar_switch` | INTEGER | yes |  |  |
 
 ### `identity_push_subscription`
 
@@ -964,9 +966,19 @@ Optional daily reminder: one row per weekday the learner chose (1 = Monday).
 
 ## Enrolments, daily plan, sessions, attempts and lookups
 
+### `study_activity_completion`
+
+Activities finished in a lesson run, including those with no answer, such as a rule card or a recording. A run that is resumed opens at the first activity that is not done (story E06-001). Added for M1 (migration 0003).
+
+| Column | Type | Required | Key | Refers to |
+| --- | --- | --- | --- | --- |
+| `session_id` | INTEGER | yes | PK FK | `study_session` (on delete cascade) |
+| `activity_item_id` | INTEGER | yes | PK FK | `catalogue_item` |
+| `done_at` | TEXT | yes |  |  |
+
 ### `study_attempt`
 
-One answer to one item. The grade and the schedule change are in memory_review_log. If there is no review row for an attempt, the schedule was not changed (for example after a correct recognition answer in a mixed run). help_rung: 0 none, 1 tip, 2 step by step, 3 answer shown. activity_type and direction are kept for generated exercises too.
+One answer to one item. The grade and the schedule change are in memory_review_log. If there is no review row for an attempt, the schedule was not changed (for example after a correct recognition answer in a mixed run). help_rung is the highest rung of the help ladder (story E07-008) shown before the answer: 0 none, 1 hint, 2 step by step, 3 answer shown. activity_type and direction are kept for generated exercises too. An answer to a lesson activity with several gaps is one attempt: response has the answers as a JSON array, item_id is the activity's first production target, and the attempt can have review rows for several cards.
 
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |
@@ -1283,6 +1295,8 @@ The guess at the start of the warm-up. option_no refers to the lesson's options 
 | `device_kind` | TEXT | yes |  |  |
 | `started_at` | TEXT | yes |  |  |
 | `ended_at` | TEXT |  |  |  |
+| `lesson_mode` | TEXT |  |  |  |
+| `difficulty_rating` | TEXT |  |  |  |
 
 ### `study_tour_part`
 
@@ -1319,6 +1333,7 @@ The guess at the start of the warm-up. option_no refers to the lesson's options 
 | `message_en` | TEXT | yes |  |  |
 | `message_tl` | TEXT |  |  |  |
 | `suggestion` | TEXT |  |  |  |
+| `slot` | INTEGER | yes |  |  |
 
 ### `mastery_estimate`
 

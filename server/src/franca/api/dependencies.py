@@ -89,5 +89,13 @@ def recently_signed_in(check: Annotated[identity.SessionCheck, Depends(current_s
     return check.learner
 
 
+def owner(learner: Annotated[identity.Learner, Depends(current_learner)]) -> identity.Learner:
+    """The learner, if they are the owner of the installation. Other learners get 403."""
+    if learner.role != "owner":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the owner can do this")
+    return learner
+
+
 SignedIn = Annotated[identity.Learner, Depends(current_learner)]
+OwnerOnly = Annotated[identity.Learner, Depends(owner)]
 RecentlySignedIn = Annotated[identity.Learner, Depends(recently_signed_in)]

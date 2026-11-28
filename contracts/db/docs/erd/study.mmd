@@ -1,4 +1,8 @@
 erDiagram
+    study_activity_completion {
+        INTEGER session_id PK,FK
+        INTEGER activity_item_id PK,FK
+    }
     study_attempt {
         INTEGER attempt_id PK
         INTEGER session_id FK
@@ -144,6 +148,8 @@ erDiagram
     memory_card {
         INTEGER card_id PK
     }
+    catalogue_item ||--o{ study_activity_completion : "activity_item_id"
+    study_session ||--o{ study_activity_completion : "session_id"
     catalogue_item ||--o{ study_attempt : "item_id"
     catalogue_activity_type ||--o{ study_attempt : "activity_type"
     catalogue_item |o--o{ study_attempt : "activity_item_id"

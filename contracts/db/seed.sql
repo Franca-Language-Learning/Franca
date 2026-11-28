@@ -83,6 +83,31 @@ INSERT INTO catalogue_ui_element (element_key, name_en, description) VALUES
     ('transcript',    'Transcript',    'Transcript panel in listening'),
     ('listen_n',      'Listen',        'Listen counter in the listening step');
 
+-- Interface element keys added for M1 (migration 0003, story E13-011): the lesson steps, the lesson player and the
+-- header switches, so that no name is written into a component.
+INSERT INTO catalogue_ui_element (element_key, name_en, description) VALUES
+    ('step_warm_up',   'Warm-up',       'Lesson step: the warm-up'),
+    ('step_input',     'Listen',        'Lesson step: watching or listening'),
+    ('step_notice',    'Notice',        'Lesson step: noticing the rule'),
+    ('step_practise',  'Practise',      'Lesson step: practice'),
+    ('step_your_turn', 'Your turn',     'Lesson step: the learner uses what the lesson taught'),
+    ('step_wrap_up',   'Wrap-up',       'Lesson step: the end of the lesson'),
+    ('up_next',        'Up next',       'The lesson to do next, on the course home'),
+    ('begin',          'Begin',         'Starts a lesson or a review'),
+    ('continue',       'Continue',      'Goes on to the next activity'),
+    ('stop',           'Stop',          'Stops the lesson. The answers given are kept'),
+    ('check',          'Check',         'Checks an answer'),
+    ('redo',           'Redo',          'Does a completed lesson again'),
+    ('preview',        'Preview',       'Looks at a lesson ahead of Up next'),
+    ('english_switch', 'English',       'Header switch: English for every element'),
+    ('grammar_switch', 'Grammar',       'Header switch (G): the grammar breakdown under every sentence'),
+    ('depth_short',    'Short',         'Rule card depth: short'),
+    ('depth_full',     'Full',          'Rule card depth: full'),
+    ('depth_technical', 'Technical',    'Rule card depth: technical'),
+    ('add_to_review',  'Add to review', 'Word card: puts the word into the next review'),
+    ('end_of_lesson',  'End of lesson', 'The summary at the end of a lesson'),
+    ('unit_overview',  'Unit',          'The unit overview with its lessons');
+
 INSERT INTO catalogue_error_type (error_type, name_en) VALUES
     ('word_order',    'Word order'),
     ('agreement',     'Agreement'),

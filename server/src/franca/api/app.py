@@ -10,8 +10,9 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import OperationalError
 from starlette.middleware.sessions import SessionMiddleware
 
-from franca.api import auth, passkeys, recovery, sessions
+from franca.api import auth, catalogue, lessons, media, passkeys, preferences, recovery, reviews, sessions
 from franca.api.anti_forgery import AntiForgeryMiddleware
+from franca.api.body_limit import BodyLimitMiddleware
 from franca.api.dependencies import API_PREFIX
 from franca.platform import Settings, load_settings, make_engine
 
@@ -33,6 +34,44 @@ def health_router(settings: Settings) -> APIRouter:
         return Health(status="ok", version=settings.version)
 
     return router
+
+
+def _subclasses(cls: type[BaseModel]) -> list[type[BaseModel]]:
+    found = []
+    for sub in cls.__subclasses__():
+        found += [sub, *_subclasses(sub)]
+    return found
+
+
+def examples_by_model() -> dict[str, list[Any]]:
+    """The examples of Franca's API models, by model name, as the models give them."""
+    found: dict[str, list[Any]] = {}
+    for model in _subclasses(BaseModel):
+        extra = model.model_config.get("json_schema_extra")
+        if not model.__module__.startswith("franca.") or not isinstance(extra, dict) or "examples" not in extra:
+            continue
+        if model.__name__ in found:
+            raise RuntimeError(f"Two API models are called {model.__name__}; the API description needs one name for each")
+        found[model.__name__] = list(extra["examples"])  # type: ignore[arg-type]
+    return found
+
+
+def keep_nulls_in_examples(app: FastAPI) -> None:
+    """FastAPI leaves out null values when it writes the API description, and that took the null fields out of the
+    examples. The client's mock API answers with the examples, so a field that the contract says is there and may be
+    null would be missing in the mock's answers. The examples are put back as the models give them."""
+    build = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            examples = examples_by_model()
+            for name, schema in build().get("components", {}).get("schemas", {}).items():
+                if name in examples and "examples" in schema:
+                    schema["examples"] = examples[name]
+        assert app.openapi_schema is not None  # noqa: S101 - build() has filled it in
+        return app.openapi_schema
+
+    app.openapi = openapi  # type: ignore[method-assign]
 
 
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -86,10 +125,19 @@ def create_app(settings: Settings | None = None, *, google_transport: Any = None
         same_site="lax",
         https_only=settings.cookies_secure,
     )
+    # Added last, so it is the outermost: a body over the limit is refused before anything else reads it.
+    app.add_middleware(BodyLimitMiddleware)
     app.add_exception_handler(OperationalError, database_busy)
     app.include_router(health_router(settings), prefix=API_PREFIX)
     app.include_router(auth.google_router(settings, google_transport), prefix=API_PREFIX)
     app.include_router(passkeys.passkey_router(settings), prefix=API_PREFIX)
     app.include_router(recovery.recovery_router(settings), prefix=API_PREFIX)
     app.include_router(sessions.session_router(), prefix=API_PREFIX)
+    # The M1 routes (decision record 0004). They answer 501 until their stories are built.
+    app.include_router(catalogue.catalogue_router(), prefix=API_PREFIX)
+    app.include_router(media.media_router(), prefix=API_PREFIX)
+    app.include_router(lessons.lesson_router(), prefix=API_PREFIX)
+    app.include_router(reviews.review_router(), prefix=API_PREFIX)
+    app.include_router(preferences.preferences_router(), prefix=API_PREFIX)
+    keep_nulls_in_examples(app)
     return app

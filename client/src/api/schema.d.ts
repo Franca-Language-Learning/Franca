@@ -106,6 +106,264 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The courses, and the learner's enrolment in each
+         * @description The courses that have an active pack version, with the learner's enrolment in each, or null where the learner
+         *     is not enrolled. Story E04-002.
+         */
+        get: operations["listCourses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/enrolment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enrols the learner in a course, or gives the enrolment they have
+         * @description Enrols the signed-in learner in the course (study_enrolment), with 201. A second call gives the enrolment
+         *     the learner has, unchanged, with 200. A variety that is not a productive variety of the pack is refused with 422.
+         *     Story E04-002.
+         */
+        post: operations["enrolInCourse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/interface-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The pack's names for interface elements, its messages and its glossary
+         * @description Interface text in the course language from the active pack version, with the English name of each element
+         *     for the EN layer. Story E13-011.
+         */
+        get: operations["getInterfaceText"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/lessons/{lessonKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A lesson and its activities
+         * @description The lesson's content from the active pack version, step by step, without the accepted answers. Stories
+         *     E04-002 and E15-001.
+         */
+        get: operations["getLesson"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/lessons/{lessonKey}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts a lesson run, or resumes the unfinished one
+         * @description Starts a run of the lesson (201), or picks up the learner's unfinished run of it (200), so that the learner
+         *     can stop at any point and go on later. An unfinished run is resumed in its own mode, whatever mode is asked
+         *     for. learn for a completed lesson, or redo for one that is not completed, is refused with 409. A start sent
+         *     again by the same learner with the same run UUID gives the same run. A run UUID that belongs to another
+         *     learner is answered with 409 and no content. Stories E06-001 and E06-002.
+         */
+        post: operations["startLessonRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/lookups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Records a looked-up word or sentence, for the next review
+         * @description Saves a lookup from an EN mark, a word card or the dictionary (study_lookup). It is put into the next review.
+         *     A lookup sent again by the same learner with the same UUID is saved once. A lookup UUID that belongs to another
+         *     learner is answered with 409 and no content. Story E15-003.
+         */
+        post: operations["addLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The review cards that are due before the end of the learner's day
+         * @description Cards of the course that are due before the end of the learner's day, oldest due first, for items in the
+         *     active pack version, and how many there are (query due_reviews in contracts/db/queries.sql, with the end of
+         *     the day as :now). The learner's day ends at day_starts_hour (04:00 by default) in their time zone
+         *     (identity_learner), as in Anki, so that a lesson done in the evening comes back the next morning. The course
+         *     home uses dueCount. Stories E05-001 and E14-006.
+         */
+        get: operations["getReviewQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/rule-cards/{grammarKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The rule card of a grammar point at its three depths
+         * @description The grammar point's explanation at the short, full and technical depths, and its rules with their steps,
+         *     examples and exceptions. Story E15-004.
+         */
+        get: operations["getRuleCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The course tree with the learner's progress
+         * @description Levels, stages, units and lessons in order, from the active pack version, with the learner's progress on
+         *     each. Stories E04-002 and E14-001.
+         */
+        get: operations["getCourseTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/units/{unitKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A unit with its lessons and how they connect
+         * @description The unit's lessons, with what each lesson teaches, builds on and where it returns. Stories E14-002 and E04-002.
+         */
+        get: operations["getUnitOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/up-next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The lesson to do next
+         * @description The lesson to do next: an unfinished run first, otherwise the first lesson not completed, in unit order.
+         *     Stories E06-002 and E14-001.
+         */
+        get: operations["getUpNext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{language}/words/{itemKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The word card: meaning, pronunciation and review state
+         * @description A word's class, features, pronunciations with recordings, senses and the learner's review state. Story E15-003.
+         */
+        get: operations["getWordCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -141,6 +399,140 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lesson-runs/{runUuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A lesson run and where the learner is in it
+         * @description The run with the state of each activity the learner has started. Stories E06-001 and E15-001.
+         */
+        get: operations["getLessonRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lesson-runs/{runUuid}/activities/{activityId}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Marks an activity done in a run
+         * @description Marks an activity done (study_activity_completion). The client calls it for an activity with no answer, such
+         *     as a rule card or a recording, and when the learner goes on from an activity without a right answer. An answer
+         *     that is right, or an answer after the answer rung, marks its activity done in submitAttempt. Marking it again
+         *     changes nothing. Story E06-001.
+         */
+        put: operations["completeActivity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lesson-runs/{runUuid}/activities/{activityId}/help/{rung}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A rung of the help ladder for a gap
+         * @description The content of one rung of the three-rung help ladder (story E07-008, which replaces the ladder of E07-003):
+         *     a hint, the steps of the rule for this exercise, or the answer with a link to the rule card. Nothing is saved
+         *     here: the device sends the rung the learner opened with the next answer (helpRung in submitAttempt).
+         */
+        get: operations["getHelp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lesson-runs/{runUuid}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Saves an answer, checks it and schedules its review cards
+         * @description Saves the answer as an attempt (study_attempt) with the help ladder rung, checks it against the accepted
+         *     answers for the learner's variety and the pack's checker rules (checking_feedback), and makes or schedules the
+         *     review cards of the activity's production targets (memory_card, memory_review_log). The help rung grades each
+         *     card of the answer. An answer that is right, or an answer after the answer rung, marks the activity done. An
+         *     answer sent again by the same learner with the same UUID gives the same result. An answer UUID that belongs to
+         *     another learner, or that was saved with different content, is answered with 409 and no content. Stories
+         *     E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003.
+         */
+        post: operations["submitAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lesson-runs/{runUuid}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ends a lesson run and gives the end-of-lesson summary
+         * @description Ends the run, marks the lesson completed (except in preview), saves the learner's difficulty rating for the
+         *     planner and their own sentence (as a notebook entry), and gives the summary. Activities that are not done do
+         *     not stop the run from ending. Finishing again gives the same summary. Story E14-003.
+         */
+        post: operations["finishLessonRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lesson-runs/{runUuid}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The end-of-lesson summary of a run
+         * @description What the lesson taught, how the answers went, when the first review is due and which lesson is next. Story
+         *     E14-003.
+         */
+        get: operations["getLessonSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -150,6 +542,100 @@ export interface paths {
         };
         /** The signed-in learner */
         get: operations["getMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The learner's display preferences
+         * @description The learner's preferences, or the defaults when the learner has not changed any. Story E13-003.
+         */
+        get: operations["getPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Changes some of the learner's display preferences
+         * @description Changes the preferences given in the body and gives all of them. The request needs the anti-forgery token,
+         *     as every change does. Story E13-003.
+         */
+        patch: operations["updatePreferences"];
+        trace?: never;
+    };
+    "/api/v1/media/{sha256}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A media file, whole or in part, through a signed link
+         * @description Serves the file with Accept-Ranges, ETag (the SHA-256) and a long cache time, and answers a Range request
+         *     with 206. The browser sends the session cookie with it, so the link works for the signed-in learner. Story
+         *     E04-004.
+         */
+        get: operations["getMediaFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /**
+         * The headers of a media file, without its content
+         * @description The headers that getMediaFile gives, with no content. Safari asks for these before it plays audio. Story
+         *     E04-004.
+         */
+        head: operations["headMediaFile"];
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/{sha256}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A new signed link to a media file
+         * @description A signed link to a media file that the learner's courses use. Lesson content has links already; this route
+         *     gives a new one when a link has expired. Story E04-004.
+         */
+        get: operations["getMediaLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/packs/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The imported pack versions and their status (owner only)
+         * @description The pack versions that were imported, newest first, with their status: importing, active, retired or
+         *     failed. Story E03-004.
+         */
+        get: operations["listPackVersions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -228,6 +714,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/review-sessions/{sessionUuid}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Saves and checks an answer to a review card, and schedules the card
+         * @description Saves the answer as an attempt, checks it, infers the grade from correctness, help and time, and schedules
+         *     the card with FSRS-6. A right answer after step by step is graded Hard, and that grade cannot be changed. An
+         *     answer sent again by the same learner with the same UUID gives the same result. A session or answer UUID that
+         *     belongs to another learner, an answer UUID saved with different content, or a session that has ended, is
+         *     answered with 409 and no content. Stories E05-002, E05-003 and E14-006.
+         */
+        post: operations["answerReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/review-sessions/{sessionUuid}/cards/{cardId}/help/{rung}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A rung of the help ladder for a review card
+         * @description The content of one rung of the help ladder for a card, as for a lesson activity (story E07-008). Nothing is
+         *     saved here: the device sends the rung the learner opened with the answer (helpRung in answerReview).
+         */
+        get: operations["getReviewHelp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/review-sessions/{sessionUuid}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ends a review session and gives its summary
+         * @description Ends the session and gives how the answers went, by item type. Finishing again gives the same summary.
+         *     Story E14-006.
+         */
+        post: operations["finishReviewSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions": {
         parameters: {
             query?: never;
@@ -283,6 +835,624 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Activity */
+        Activity: {
+            /** Content */
+            content: components["schemas"]["MediaContent"] | components["schemas"]["RuleCardContent"] | components["schemas"]["TypedContent"] | components["schemas"]["ChoiceContent"] | components["schemas"]["RetrievalContent"] | components["schemas"]["LaterContent"];
+            /**
+             * Id
+             * @description The activity's id in the lesson file, used in the lesson run paths
+             */
+            id: string;
+            /**
+             * Items
+             * @description The keys of the items the activity uses
+             */
+            items: string[];
+            /**
+             * Position
+             * @description The activity's place in the lesson, from 0
+             */
+            position: number;
+            /**
+             * Productiontargets
+             * @description The keys of the items the learner has to produce
+             */
+            productionTargets: string[];
+            /** @description The instruction for the activity */
+            prompt: components["schemas"]["Prompt"] | null;
+            /**
+             * Type
+             * @description The activity type (catalogue_activity_type in contracts/db/seed.sql)
+             * @enum {string}
+             */
+            type: "scene_video" | "graded_story" | "listen_and_do" | "rule_card" | "worked_example" | "rule_discovery" | "self_explanation" | "structured_input" | "noticing" | "retrieval_card" | "picture_card" | "cloze" | "sentence_building" | "sentence_workshop" | "dictation" | "sound_contrast" | "script_practice" | "shadowing" | "translation" | "find_and_fix" | "gender_drill" | "paradigm_practice" | "prompted_speaking" | "role_play" | "partner_task" | "guided_writing" | "information_gap" | "mediation" | "genre_task" | "talk_4_3_2" | "timed_rereading" | "review_sprint" | "speed_listening" | "crossword" | "collocation_match" | "odd_one_out" | "article_sort" | "memory_game" | "guess_the_word" | "story_game";
+        };
+        /** ActivityDone */
+        ActivityDone: {
+            /**
+             * Doneat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            doneAt: string;
+        };
+        /** ActivityState */
+        ActivityState: {
+            /** Activityid */
+            activityId: string;
+            /**
+             * Done
+             * @description Whether the learner has finished the activity in this run
+             */
+            done: boolean;
+            /**
+             * Helprung
+             * @description The highest help ladder rung shown for the last answer: 0 none, 1 hint, 2 step by step, 3 answer
+             */
+            helpRung: number;
+            /** Lastattemptuuid */
+            lastAttemptUuid: string | null;
+            /**
+             * Verdict
+             * @description The verdict of the last answer, or null when there is none
+             */
+            verdict: ("correct" | "almost" | "wrong" | "not_checked") | null;
+        };
+        /** AnswerCounts */
+        AnswerCounts: {
+            /**
+             * Rightfirsttime
+             * @description Answered right with no help
+             */
+            rightFirstTime: number;
+            /**
+             * Total
+             * @description Activities answered
+             */
+            total: number;
+            /**
+             * Withhelp
+             * @description Answered right after help
+             */
+            withHelp: number;
+        };
+        /** AnswerHelp */
+        AnswerHelp: {
+            /** Alsoaccepted */
+            alsoAccepted: string[];
+            /**
+             * Answer
+             * @description The preferred answer for the learner's variety
+             */
+            answer: string;
+            /**
+             * Grammarkey
+             * @description The grammar point whose rule card the answer links to
+             */
+            grammarKey: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "answer";
+            /** @description Why this is the answer, when the pack says */
+            note: components["schemas"]["EnglishFirst"] | null;
+            /** Rulekey */
+            ruleKey: string | null;
+        };
+        /** AnswerSlot */
+        AnswerSlot: {
+            /**
+             * Rungs
+             * @description The help ladder rungs this gap has (story E07-008): 1 hint, 2 step by step, 3 answer. Rung 3 is in the list for every gap
+             */
+            rungs: (1 | 2 | 3)[];
+            /** Slot */
+            slot: number;
+        };
+        /** AttemptIn */
+        AttemptIn: {
+            /** Activityid */
+            activityId: string;
+            /**
+             * Answeredat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            answeredAt: string;
+            /**
+             * Answers
+             * @description Typed answers, one for each gap
+             */
+            answers?: components["schemas"]["SlotAnswer"][];
+            /**
+             * Attemptuuid
+             * @description A UUID made on the device, so that a request sent twice is saved once
+             */
+            attemptUuid: string;
+            /**
+             * Choices
+             * @description The numbers of the options chosen, for a choice
+             */
+            choices?: number[];
+            /**
+             * Helprung
+             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. It grades each card of the answer: a right answer after step by step is Hard
+             */
+            helpRung: number;
+            /**
+             * Inputmode
+             * @enum {string}
+             */
+            inputMode: "typed" | "tapped" | "spoken" | "handwritten";
+            /**
+             * Startedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            startedAt: string;
+            /**
+             * Steps
+             * @description The answers given in step by step, in order
+             */
+            steps?: components["schemas"]["StepAnswer"][];
+        };
+        /**
+         * AttemptResult
+         * @example {
+         *       "attemptUuid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+         *       "choices": [],
+         *       "feedback": [
+         *         {
+         *           "errorType": "word_choice",
+         *           "layer": "pack_rule",
+         *           "message": {
+         *             "en": "Fixture feedback on the answer.",
+         *             "tl": null
+         *           },
+         *           "ruleKey": "fx:grammar:niet-geen-rule",
+         *           "slot": 0,
+         *           "span": [
+         *             0,
+         *             4
+         *           ],
+         *           "stepKey": "fx:grammar:niet-geen-rule#ng-1",
+         *           "suggestion": null
+         *         }
+         *       ],
+         *       "ladder": {
+         *         "next": 1,
+         *         "rung": 0
+         *       },
+         *       "scheduled": [
+         *         {
+         *           "direction": "recall",
+         *           "grade": 1,
+         *           "gradeChangeable": true,
+         *           "gradeSource": "auto",
+         *           "itemKey": "fx:grammar:niet-geen",
+         *           "nextDueAt": "2026-12-01T09:17:12.000Z"
+         *         }
+         *       ],
+         *       "slots": [
+         *         {
+         *           "expected": null,
+         *           "slot": 0,
+         *           "verdict": "wrong"
+         *         }
+         *       ],
+         *       "steps": [],
+         *       "verdict": "wrong"
+         *     }
+         */
+        AttemptResult: {
+            /** Attemptuuid */
+            attemptUuid: string;
+            /** Choices */
+            choices: components["schemas"]["ChoiceResult"][];
+            /** Feedback */
+            feedback: components["schemas"]["Feedback"][];
+            ladder: components["schemas"]["Ladder"];
+            /**
+             * Scheduled
+             * @description Review cards made or scheduled by this answer. Empty in preview
+             */
+            scheduled: components["schemas"]["ScheduledCard"][];
+            /** Slots */
+            slots: components["schemas"]["SlotResult"][];
+            /**
+             * Steps
+             * @description Which step by step answers were right. The first wrong one is named in the feedback
+             */
+            steps: components["schemas"]["StepResult"][];
+            /**
+             * Verdict
+             * @description For the whole answer: correct when every gap is correct or almost
+             * @enum {string}
+             */
+            verdict: "correct" | "almost" | "wrong" | "not_checked";
+        };
+        /** Bilingual */
+        Bilingual: {
+            /**
+             * En
+             * @description In English
+             */
+            en: string;
+            /**
+             * Tl
+             * @description In the course language
+             */
+            tl: string;
+        };
+        /** BuildsOn */
+        BuildsOn: {
+            item: components["schemas"]["ItemRef"];
+            /** @description The lesson where the item is taught, or null when it is from outside the course tree */
+            taughtIn: components["schemas"]["NodeRef"] | null;
+            /**
+             * Weight
+             * @enum {string}
+             */
+            weight: "core" | "support";
+        };
+        /**
+         * CanDo
+         * @description A can-do descriptor (catalogue_can_do_v).
+         */
+        CanDo: {
+            /** Key */
+            key: string;
+            text: components["schemas"]["EnglishFirst"];
+        };
+        /**
+         * ChoiceContent
+         * @description Choice, true or false, and structured input.
+         */
+        ChoiceContent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "choice";
+            /**
+             * Multiple
+             * @description Whether more than one option can be chosen
+             */
+            multiple: boolean;
+            /** Options */
+            options: components["schemas"]["ChoiceOption"][];
+            /**
+             * Rungs
+             * @description The help ladder rungs of the choice, asked for as gap 0. Rung 3 is in the list
+             */
+            rungs: (1 | 2 | 3)[];
+        };
+        /** ChoiceOption */
+        ChoiceOption: {
+            /**
+             * No
+             * @description The option's number, from 0, sent back in the answer
+             */
+            no: number;
+            text: components["schemas"]["Prompt"];
+        };
+        /** ChoiceResult */
+        ChoiceResult: {
+            /** Chosen */
+            chosen: boolean;
+            /**
+             * Correct
+             * @description Whether the option is one of the right ones
+             */
+            correct: boolean;
+            feedback: components["schemas"]["EnglishFirst"] | null;
+            /** No */
+            no: number;
+        };
+        /**
+         * CourseList
+         * @example {
+         *       "courses": [
+         *         {
+         *           "direction": "ltr",
+         *           "enrolment": {
+         *             "dailyMinutes": 30,
+         *             "language": "fx",
+         *             "ruleDepth": "full",
+         *             "startedAt": "2026-12-01T08:55:00.000Z",
+         *             "status": "active",
+         *             "variety": {
+         *               "code": "fx-north",
+         *               "nameEn": "Northern fixture",
+         *               "productive": true
+         *             }
+         *           },
+         *           "language": "fx",
+         *           "nameEn": "Fixture language",
+         *           "packVersion": "0.1.0",
+         *           "script": "Latn",
+         *           "varieties": [
+         *             {
+         *               "code": "fx-north",
+         *               "nameEn": "Northern fixture",
+         *               "productive": true
+         *             },
+         *             {
+         *               "code": "fx-south",
+         *               "nameEn": "Southern fixture",
+         *               "productive": false
+         *             }
+         *           ]
+         *         }
+         *       ]
+         *     }
+         */
+        CourseList: {
+            /**
+             * Courses
+             * @description The courses that have an active pack version, with the learner's enrolment in each
+             */
+            courses: components["schemas"]["CourseOut"][];
+        };
+        /** CourseOut */
+        CourseOut: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "ltr" | "rtl";
+            /** @description The learner's enrolment, or null when the learner is not enrolled */
+            enrolment: components["schemas"]["Enrolment"] | null;
+            /**
+             * Language
+             * @description The pack's ISO 639 code, used in the course paths
+             */
+            language: string;
+            /** Nameen */
+            nameEn: string;
+            /**
+             * Packversion
+             * @description The active version of the pack, such as 1.4.0
+             */
+            packVersion: string;
+            /**
+             * Script
+             * @description The ISO 15924 script code, such as Latn
+             */
+            script: string;
+            /** Varieties */
+            varieties: components["schemas"]["Variety"][];
+        };
+        /**
+         * CourseTree
+         * @example {
+         *       "language": "fx",
+         *       "levels": [
+         *         {
+         *           "children": [
+         *             {
+         *               "children": [
+         *                 {
+         *                   "children": [],
+         *                   "estimatedMinutes": 30,
+         *                   "key": "fx:lesson:a1-u05-l03",
+         *                   "level": "a1",
+         *                   "position": 2,
+         *                   "role": "core",
+         *                   "status": "not_started",
+         *                   "title": {
+         *                     "en": "Fixture lesson three in English",
+         *                     "tl": "Fixture lesson three"
+         *                   },
+         *                   "type": "lesson"
+         *                 }
+         *               ],
+         *               "estimatedMinutes": 240,
+         *               "key": "fx:unit:a1-u05",
+         *               "level": "a1",
+         *               "position": 4,
+         *               "role": null,
+         *               "status": "started",
+         *               "title": {
+         *                 "en": "Fixture unit five in English",
+         *                 "tl": "Fixture unit five"
+         *               },
+         *               "type": "unit"
+         *             }
+         *           ],
+         *           "estimatedMinutes": null,
+         *           "key": "fx:level:a1",
+         *           "level": "a1",
+         *           "position": 0,
+         *           "role": null,
+         *           "status": "started",
+         *           "title": {
+         *             "en": "A1",
+         *             "tl": "Fixture A1"
+         *           },
+         *           "type": "level"
+         *         }
+         *       ],
+         *       "packVersion": "0.1.0"
+         *     }
+         */
+        CourseTree: {
+            /** Language */
+            language: string;
+            /**
+             * Levels
+             * @description The top of the tree, in order, with their stages, units and lessons
+             */
+            levels: components["schemas"]["TreeNode"][];
+            /** Packversion */
+            packVersion: string;
+        };
+        /** ElementName */
+        ElementName: {
+            /**
+             * En
+             * @description The English name, used when tl is null and for the EN layer
+             */
+            en: string;
+            /**
+             * Tl
+             * @description The name in the course language, from the pack, or null when the pack has none
+             */
+            tl: string | null;
+        };
+        /**
+         * EnglishFirst
+         * @description Text that the pack gives in English, with the course language where it has it.
+         */
+        EnglishFirst: {
+            /** En */
+            en: string;
+            /**
+             * Tl
+             * @description In the course language, or null when the pack has none
+             */
+            tl: string | null;
+        };
+        /**
+         * Enrolment
+         * @description The learner's enrolment in a course (study_enrolment).
+         * @example {
+         *       "dailyMinutes": 30,
+         *       "language": "fx",
+         *       "ruleDepth": "full",
+         *       "startedAt": "2026-12-01T08:55:00.000Z",
+         *       "status": "active",
+         *       "variety": {
+         *         "code": "fx-north",
+         *         "nameEn": "Northern fixture",
+         *         "productive": true
+         *       }
+         *     }
+         */
+        Enrolment: {
+            /** Dailyminutes */
+            dailyMinutes: number;
+            /** Language */
+            language: string;
+            /**
+             * Ruledepth
+             * @description The explanation depth for rule cards in this course. full is the default
+             * @enum {string}
+             */
+            ruleDepth: "short" | "full" | "technical";
+            /**
+             * Startedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            startedAt: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused" | "ended";
+            /** @description The variety the learner chose to speak and write */
+            variety: components["schemas"]["Variety"];
+        };
+        /** EnrolmentIn */
+        EnrolmentIn: {
+            /**
+             * Dailyminutes
+             * @default 30
+             */
+            dailyMinutes: number;
+            /**
+             * Ruledepth
+             * @default full
+             * @enum {string}
+             */
+            ruleDepth: "short" | "full" | "technical";
+            /**
+             * Varietycode
+             * @description A productive variety of the pack. Without it, the pack's first productive variety
+             */
+            varietyCode?: string | null;
+        };
+        /** Explanation */
+        Explanation: {
+            /**
+             * Bodyenmd
+             * @description Markdown. The client renders it to elements, not to an HTML string
+             */
+            bodyEnMd: string;
+            /** Bodytlmd */
+            bodyTlMd: string | null;
+            /**
+             * Depth
+             * @enum {string}
+             */
+            depth: "short" | "full" | "technical";
+            /**
+             * Section
+             * @enum {string}
+             */
+            section: "concept" | "elements" | "how_it_works" | "variations" | "exceptions" | "common_errors" | "contrast_and_varieties";
+        };
+        /** ExposureOnly */
+        ExposureOnly: {
+            item: components["schemas"]["ItemRef"];
+            taughtIn: components["schemas"]["NodeRef"];
+        };
+        /**
+         * Feedback
+         * @description One remark on an answer (a row of checking_feedback).
+         */
+        Feedback: {
+            /** Errortype */
+            errorType: ("word_order" | "agreement" | "gender" | "tense" | "verb_form" | "spelling" | "word_choice" | "missing_word" | "extra_word" | "register" | "vowel" | "consonant" | "prosody") | null;
+            /**
+             * Layer
+             * @description The part of the checker that made the remark
+             * @enum {string}
+             */
+            layer: "accepted_answer" | "pack_rule" | "languagetool" | "ai";
+            message: components["schemas"]["EnglishFirst"];
+            /**
+             * Rulekey
+             * @description The rule the remark is about, for the link to the rule card
+             */
+            ruleKey: string | null;
+            /**
+             * Slot
+             * @description The gap or answer field the remark is about, from 0
+             */
+            slot: number;
+            /**
+             * Span
+             * @description Start and end of the part of the answer the remark is about, in characters
+             */
+            span: [
+                number,
+                number
+            ] | null;
+            /**
+             * Stepkey
+             * @description The rule step where the answer went wrong
+             */
+            stepKey: string | null;
+            /** Suggestion */
+            suggestion: string | null;
+        };
+        /** GlossaryTerm */
+        GlossaryTerm: {
+            /** Explanationen */
+            explanationEn: string;
+            /** Explanationtl */
+            explanationTl: string | null;
+            /** Key */
+            key: string;
+            /** Termen */
+            termEn: string;
+            /** Termtl */
+            termTl: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -300,6 +1470,130 @@ export interface components {
             status: string;
             /** Version */
             version: string;
+        };
+        /**
+         * Help
+         * @description One rung of the help ladder for one gap, in a lesson activity or a review card.
+         * @example {
+         *       "content": {
+         *         "kind": "hint",
+         *         "stepKey": "fx:grammar:niet-geen-rule#ng-1",
+         *         "text": {
+         *           "en": "Fixture hint.",
+         *           "tl": null
+         *         }
+         *       },
+         *       "rung": 1,
+         *       "slot": 0
+         *     }
+         * @example {
+         *       "content": {
+         *         "alsoAccepted": [],
+         *         "answer": "fixture answer",
+         *         "grammarKey": "fx:grammar:niet-geen",
+         *         "kind": "answer",
+         *         "note": {
+         *           "en": "Fixture note on the answer.",
+         *           "tl": null
+         *         },
+         *         "ruleKey": "fx:grammar:niet-geen-rule"
+         *       },
+         *       "rung": 3,
+         *       "slot": 0
+         *     }
+         */
+        Help: {
+            /** Content */
+            content: components["schemas"]["HintHelp"] | components["schemas"]["StepsHelp"] | components["schemas"]["AnswerHelp"];
+            /** Rung */
+            rung: number;
+            /** Slot */
+            slot: number;
+        };
+        /** HelpStep */
+        HelpStep: {
+            /**
+             * Expectedoutcomeno
+             * @description The outcome that fits this exercise, so that the client can say at once whether the choice is right
+             */
+            expectedOutcomeNo: number;
+            /** Key */
+            key: string;
+            /** Outcomes */
+            outcomes: components["schemas"]["OutcomeChoice"][];
+            question: components["schemas"]["EnglishFirst"];
+        };
+        /**
+         * HintHelp
+         * @description The first rung: a tip that names the step of the rule to think about.
+         */
+        HintHelp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "hint";
+            /**
+             * Stepkey
+             * @description The rule step the tip names: the first step on the gap's path, or null when the gap has no rule
+             */
+            stepKey: string | null;
+            text: components["schemas"]["EnglishFirst"];
+        };
+        /**
+         * InterfaceText
+         * @example {
+         *       "elementNames": {
+         *         "hint": {
+         *           "en": "Hint",
+         *           "tl": "Fixture name one"
+         *         },
+         *         "lookups": {
+         *           "en": "Looked up",
+         *           "tl": null
+         *         },
+         *         "step_by_step": {
+         *           "en": "Step by step",
+         *           "tl": "Fixture name two"
+         *         }
+         *       },
+         *       "glossary": [
+         *         {
+         *           "explanationEn": "Fixture explanation.",
+         *           "explanationTl": null,
+         *           "key": "article",
+         *           "termEn": "article",
+         *           "termTl": "Fixture term"
+         *         }
+         *       ],
+         *       "language": "fx",
+         *       "messages": {
+         *         "lesson.begin": "Fixture begin"
+         *       },
+         *       "packVersion": "0.1.0"
+         *     }
+         */
+        InterfaceText: {
+            /**
+             * Elementnames
+             * @description The name of each interface element the app has (catalogue_ui_element), by element key, from the pack's ui.yaml. Components show these names and have none written into them (story E13-011)
+             */
+            elementNames: {
+                [key: string]: components["schemas"]["ElementName"];
+            };
+            /** Glossary */
+            glossary: components["schemas"]["GlossaryTerm"][];
+            /** Language */
+            language: string;
+            /**
+             * Messages
+             * @description Interface messages in the course language (ICU MessageFormat), by message key
+             */
+            messages: {
+                [key: string]: string;
+            };
+            /** Packversion */
+            packVersion: string;
         };
         /**
          * InvitationList
@@ -348,6 +1642,671 @@ export interface components {
             email: string;
         };
         /**
+         * ItemRef
+         * @description An item with the words to show for it: for a word its lemma and gloss, for a grammar point its title.
+         */
+        ItemRef: {
+            /**
+             * Key
+             * @description The item key
+             */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "lexeme" | "sense" | "chunk" | "grammar_point" | "rule" | "rule_step" | "sound" | "sound_contrast" | "can_do" | "course_node" | "activity" | "scenario";
+            label: components["schemas"]["Bilingual"];
+        };
+        /** KindCount */
+        KindCount: {
+            /** Answered */
+            answered: number;
+            /** Correct */
+            correct: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "lexeme" | "sense" | "chunk" | "grammar_point" | "rule" | "rule_step" | "sound" | "sound_contrast" | "can_do" | "course_node" | "activity" | "scenario";
+        };
+        /**
+         * Ladder
+         * @description The state of the help ladder after the answer (story E07-008).
+         */
+        Ladder: {
+            /**
+             * Next
+             * @description The rung the learner can open next, or null when the answer is right or the answer rung was shown
+             */
+            next: number | null;
+            /**
+             * Rung
+             * @description The highest rung shown: 0 none, 1 hint, 2 step by step, 3 answer
+             */
+            rung: number;
+        };
+        /**
+         * LaterContent
+         * @description An activity type that the player does not show yet in M1, such as a role-play. The player shows that it comes
+         *     later, and the learner can go on.
+         */
+        LaterContent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "later";
+        };
+        /**
+         * Lesson
+         * @example {
+         *       "buildsOn": [],
+         *       "estimatedMinutes": 30,
+         *       "exposureOnly": [],
+         *       "key": "fx:lesson:a1-u05-l03",
+         *       "level": "a1",
+         *       "preteach": [
+         *         {
+         *           "key": "fx:lexeme:hallo",
+         *           "kind": "lexeme",
+         *           "label": {
+         *             "en": "Fixture gloss two",
+         *             "tl": "fixture word two"
+         *           }
+         *         }
+         *       ],
+         *       "recapOf": "fx:lesson:a1-u05-l02",
+         *       "returnsIn": [],
+         *       "role": "core",
+         *       "steps": [
+         *         {
+         *           "activities": [
+         *             {
+         *               "content": {
+         *                 "kind": "media",
+         *                 "media": {
+         *                   "alt": null,
+         *                   "durationMs": 1800,
+         *                   "expiresAt": "2026-12-01T10:00:00.000Z",
+         *                   "height": null,
+         *                   "mime": "audio/ogg",
+         *                   "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+         *                   "speaker": {
+         *                     "name": "Speaker one",
+         *                     "variety": "fx-north",
+         *                     "varietyName": "Northern fixture",
+         *                     "voice": "recorded"
+         *                   },
+         *                   "url": "/api/v1/media/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08?expires=1764583200&signature=fixture",
+         *                   "width": null
+         *                 },
+         *                 "photos": [],
+         *                 "speakers": [
+         *                   {
+         *                     "name": "Speaker one",
+         *                     "variety": "fx-north",
+         *                     "varietyName": "Northern fixture",
+         *                     "voice": "recorded"
+         *                   }
+         *                 ],
+         *                 "transcript": [
+         *                   {
+         *                     "en": "Fixture line one in English.",
+         *                     "endMs": 1800,
+         *                     "no": 1,
+         *                     "speaker": "A",
+         *                     "startMs": 0,
+         *                     "tl": "Fixture line one.",
+         *                     "tokens": [
+         *                       {
+         *                         "end": 7,
+         *                         "endMs": 500,
+         *                         "grammarKey": null,
+         *                         "itemKey": "fx:lexeme:hallo",
+         *                         "no": 1,
+         *                         "start": 0,
+         *                         "startMs": 0,
+         *                         "surface": "Fixture"
+         *                       }
+         *                     ]
+         *                   }
+         *                 ],
+         *                 "variant": "recording"
+         *               },
+         *               "id": "listen-fixture",
+         *               "items": [
+         *                 "fx:lexeme:hallo"
+         *               ],
+         *               "position": 0,
+         *               "productionTargets": [],
+         *               "prompt": {
+         *                 "en": "Fixture instruction in English.",
+         *                 "tl": "Fixture instruction."
+         *               },
+         *               "type": "graded_story"
+         *             }
+         *           ],
+         *           "step": "input"
+         *         },
+         *         {
+         *           "activities": [
+         *             {
+         *               "content": {
+         *                 "grammarKey": "fx:grammar:niet-geen",
+         *                 "kind": "rule_card"
+         *               },
+         *               "id": "rule-card",
+         *               "items": [
+         *                 "fx:grammar:niet-geen"
+         *               ],
+         *               "position": 1,
+         *               "productionTargets": [],
+         *               "prompt": null,
+         *               "type": "rule_card"
+         *             }
+         *           ],
+         *           "step": "notice"
+         *         },
+         *         {
+         *           "activities": [
+         *             {
+         *               "content": {
+         *                 "en": "Fixture sentence in English.",
+         *                 "kind": "typed",
+         *                 "segments": [
+         *                   {
+         *                     "slot": null,
+         *                     "text": "Fixture text before the gap "
+         *                   },
+         *                   {
+         *                     "slot": 0,
+         *                     "text": null
+         *                   },
+         *                   {
+         *                     "slot": null,
+         *                     "text": " fixture text after the gap."
+         *                   }
+         *                 ],
+         *                 "slots": [
+         *                   {
+         *                     "rungs": [
+         *                       1,
+         *                       2,
+         *                       3
+         *                     ],
+         *                     "slot": 0
+         *                   }
+         *                 ]
+         *               },
+         *               "id": "fill-gap",
+         *               "items": [
+         *                 "fx:grammar:niet-geen",
+         *                 "fx:lexeme:zakje"
+         *               ],
+         *               "position": 2,
+         *               "productionTargets": [
+         *                 "fx:grammar:niet-geen"
+         *               ],
+         *               "prompt": {
+         *                 "en": "Fixture instruction in English.",
+         *                 "tl": "Fixture instruction."
+         *               },
+         *               "type": "cloze"
+         *             },
+         *             {
+         *               "content": {
+         *                 "kind": "choice",
+         *                 "multiple": false,
+         *                 "options": [
+         *                   {
+         *                     "no": 0,
+         *                     "text": {
+         *                       "en": null,
+         *                       "tl": "Fixture option one."
+         *                     }
+         *                   },
+         *                   {
+         *                     "no": 1,
+         *                     "text": {
+         *                       "en": null,
+         *                       "tl": "Fixture option two."
+         *                     }
+         *                   }
+         *                 ],
+         *                 "rungs": [
+         *                   1,
+         *                   3
+         *                 ]
+         *               },
+         *               "id": "choose-sentence",
+         *               "items": [
+         *                 "fx:grammar:niet-geen"
+         *               ],
+         *               "position": 3,
+         *               "productionTargets": [],
+         *               "prompt": {
+         *                 "en": "Fixture choose the sentence that matches.",
+         *                 "tl": null
+         *               },
+         *               "type": "structured_input"
+         *             },
+         *             {
+         *               "content": {
+         *                 "audio": {
+         *                   "alt": null,
+         *                   "durationMs": 1800,
+         *                   "expiresAt": "2026-12-01T10:00:00.000Z",
+         *                   "height": null,
+         *                   "mime": "audio/ogg",
+         *                   "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+         *                   "speaker": {
+         *                     "name": "Speaker one",
+         *                     "variety": "fx-north",
+         *                     "varietyName": "Northern fixture",
+         *                     "voice": "recorded"
+         *                   },
+         *                   "url": "/api/v1/media/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08?expires=1764583200&signature=fixture",
+         *                   "width": null
+         *                 },
+         *                 "cue": {
+         *                   "en": "Fixture gloss",
+         *                   "tl": null
+         *                 },
+         *                 "direction": "recall",
+         *                 "itemKey": "fx:lexeme:zakje",
+         *                 "kind": "retrieval",
+         *                 "picture": {
+         *                   "alt": {
+         *                     "en": "Fixture picture description",
+         *                     "tl": "Fixture alt text"
+         *                   },
+         *                   "durationMs": null,
+         *                   "expiresAt": "2026-12-01T10:00:00.000Z",
+         *                   "height": 600,
+         *                   "mime": "image/webp",
+         *                   "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+         *                   "speaker": null,
+         *                   "url": "/api/v1/media/2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae?expires=1764583200&signature=fixture",
+         *                   "width": 800
+         *                 },
+         *                 "slots": [
+         *                   {
+         *                     "rungs": [
+         *                       1,
+         *                       3
+         *                     ],
+         *                     "slot": 0
+         *                   }
+         *                 ]
+         *               },
+         *               "id": "recall-word",
+         *               "items": [
+         *                 "fx:lexeme:zakje"
+         *               ],
+         *               "position": 4,
+         *               "productionTargets": [
+         *                 "fx:lexeme:zakje"
+         *               ],
+         *               "prompt": null,
+         *               "type": "retrieval_card"
+         *             }
+         *           ],
+         *           "step": "practise"
+         *         },
+         *         {
+         *           "activities": [
+         *             {
+         *               "content": {
+         *                 "kind": "later"
+         *               },
+         *               "id": "market-role-play",
+         *               "items": [
+         *                 "fx:chunk:nodig-hebben"
+         *               ],
+         *               "position": 5,
+         *               "productionTargets": [
+         *                 "fx:chunk:nodig-hebben"
+         *               ],
+         *               "prompt": null,
+         *               "type": "role_play"
+         *             }
+         *           ],
+         *           "step": "your-turn"
+         *         }
+         *       ],
+         *       "teaches": [
+         *         {
+         *           "key": "fx:grammar:niet-geen",
+         *           "kind": "grammar_point",
+         *           "label": {
+         *             "en": "Fixture grammar point in English",
+         *             "tl": "Fixture grammar point"
+         *           }
+         *         },
+         *         {
+         *           "key": "fx:lexeme:zakje",
+         *           "kind": "lexeme",
+         *           "label": {
+         *             "en": "Fixture gloss",
+         *             "tl": "fixture word"
+         *           }
+         *         }
+         *       ],
+         *       "title": {
+         *         "en": "Fixture lesson three in English",
+         *         "tl": "Fixture lesson three"
+         *       },
+         *       "unit": {
+         *         "key": "fx:unit:a1-u05",
+         *         "title": {
+         *           "en": "Fixture unit five in English",
+         *           "tl": "Fixture unit five"
+         *         },
+         *         "type": "unit"
+         *       }
+         *     }
+         */
+        Lesson: {
+            /** Buildson */
+            buildsOn: components["schemas"]["BuildsOn"][];
+            /** Estimatedminutes */
+            estimatedMinutes: number | null;
+            /**
+             * Exposureonly
+             * @description Items used here before they are taught. They are not asked for in this lesson
+             */
+            exposureOnly: components["schemas"]["ExposureOnly"][];
+            /** Key */
+            key: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "orientation" | "pre-a1" | "a1" | "a2" | "b1" | "b2" | "c1" | "c2" | "professional";
+            /**
+             * Preteach
+             * @description Words taught just before the input
+             */
+            preteach: components["schemas"]["ItemRef"][];
+            /**
+             * Recapof
+             * @description The lesson the warm-up reminds the learner of
+             */
+            recapOf: string | null;
+            /** Returnsin */
+            returnsIn: components["schemas"]["NodeRef"][];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "core" | "fluency" | "culture" | "capstone" | "checkpoint" | "recap";
+            /**
+             * Steps
+             * @description The lesson's steps in order, each with its activities in order
+             */
+            steps: components["schemas"]["Step"][];
+            /** Teaches */
+            teaches: components["schemas"]["ItemRef"][];
+            title: components["schemas"]["Bilingual"];
+            unit: components["schemas"]["NodeRef"];
+        };
+        /**
+         * LessonRun
+         * @example {
+         *       "activities": [
+         *         {
+         *           "activityId": "listen-fixture",
+         *           "done": true,
+         *           "helpRung": 0,
+         *           "lastAttemptUuid": null,
+         *           "verdict": null
+         *         },
+         *         {
+         *           "activityId": "rule-card",
+         *           "done": true,
+         *           "helpRung": 0,
+         *           "lastAttemptUuid": null,
+         *           "verdict": null
+         *         },
+         *         {
+         *           "activityId": "fill-gap",
+         *           "done": false,
+         *           "helpRung": 1,
+         *           "lastAttemptUuid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+         *           "verdict": "wrong"
+         *         }
+         *       ],
+         *       "currentActivityId": "fill-gap",
+         *       "endedAt": null,
+         *       "lessonKey": "fx:lesson:a1-u05-l03",
+         *       "mode": "learn",
+         *       "packVersion": "0.1.0",
+         *       "resumed": true,
+         *       "runUuid": "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60",
+         *       "startedAt": "2026-12-01T09:00:00.000Z"
+         *     }
+         */
+        LessonRun: {
+            /**
+             * Activities
+             * @description The activities the learner has started, in lesson order
+             */
+            activities: components["schemas"]["ActivityState"][];
+            /**
+             * Currentactivityid
+             * @description The first activity that is not done, where the player opens; null when all are done
+             */
+            currentActivityId: string | null;
+            /** Endedat */
+            endedAt: string | null;
+            /** Lessonkey */
+            lessonKey: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "learn" | "redo" | "preview";
+            /**
+             * Packversion
+             * @description The pack version the run uses. A run started before an update keeps its version
+             */
+            packVersion: string;
+            /**
+             * Resumed
+             * @description True when an unfinished run of the lesson was picked up again
+             */
+            resumed: boolean;
+            /** Runuuid */
+            runUuid: string;
+            /**
+             * Startedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            startedAt: string;
+        };
+        /** LessonRunFinish */
+        LessonRunFinish: {
+            /**
+             * Difficulty
+             * @description How the lesson felt to the learner. The planner uses it (story E14-003)
+             */
+            difficulty?: ("too_easy" | "about_right" | "too_hard") | null;
+            /**
+             * Endedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            endedAt: string;
+            /**
+             * Ownsentence
+             * @description A sentence the learner wrote with what the lesson taught
+             */
+            ownSentence?: string | null;
+        };
+        /** LessonRunStart */
+        LessonRunStart: {
+            /**
+             * Devicekind
+             * @enum {string}
+             */
+            deviceKind: "desktop" | "tablet" | "phone";
+            /**
+             * Mode
+             * @description learn for a lesson not completed, redo for a completed one, preview for any lesson (story E06-002). No lesson is locked. A mode that does not fit the lesson is refused with 409
+             * @enum {string}
+             */
+            mode: "learn" | "redo" | "preview";
+            /**
+             * Runuuid
+             * @description A UUID made on the device, so that a request sent twice is saved once
+             */
+            runUuid: string;
+            /**
+             * Startedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            startedAt: string;
+        };
+        /**
+         * LessonSummary
+         * @example {
+         *       "answers": {
+         *         "rightFirstTime": 2,
+         *         "total": 4,
+         *         "withHelp": 1
+         *       },
+         *       "canDos": [
+         *         {
+         *           "key": "fx:can-do:a1-shop",
+         *           "text": {
+         *             "en": "Fixture can-do in English.",
+         *             "tl": null
+         *           }
+         *         }
+         *       ],
+         *       "cardsScheduled": 3,
+         *       "difficulty": "about_right",
+         *       "endedAt": "2026-12-01T09:30:00.000Z",
+         *       "firstReviewAt": "2026-12-02T09:30:00.000Z",
+         *       "lessonKey": "fx:lesson:a1-u05-l03",
+         *       "mode": "learn",
+         *       "newItems": [
+         *         {
+         *           "key": "fx:grammar:niet-geen",
+         *           "kind": "grammar_point",
+         *           "label": {
+         *             "en": "Fixture grammar point in English",
+         *             "tl": "Fixture grammar point"
+         *           }
+         *         },
+         *         {
+         *           "key": "fx:lexeme:zakje",
+         *           "kind": "lexeme",
+         *           "label": {
+         *             "en": "Fixture gloss",
+         *             "tl": "fixture word"
+         *           }
+         *         }
+         *       ],
+         *       "next": {
+         *         "key": "fx:lesson:a1-u05-l04",
+         *         "title": {
+         *           "en": "Fixture lesson four in English",
+         *           "tl": "Fixture lesson four"
+         *         },
+         *         "type": "lesson"
+         *       },
+         *       "ownSentence": "Fixture own sentence.",
+         *       "runUuid": "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60",
+         *       "startedAt": "2026-12-01T09:00:00.000Z",
+         *       "title": {
+         *         "en": "Fixture lesson three in English",
+         *         "tl": "Fixture lesson three"
+         *       }
+         *     }
+         */
+        LessonSummary: {
+            answers: components["schemas"]["AnswerCounts"];
+            /** Candos */
+            canDos: components["schemas"]["CanDo"][];
+            /**
+             * Cardsscheduled
+             * @description Review cards made or scheduled in the run
+             */
+            cardsScheduled: number;
+            /** Difficulty */
+            difficulty: ("too_easy" | "about_right" | "too_hard") | null;
+            /** Endedat */
+            endedAt: string | null;
+            /**
+             * Firstreviewat
+             * @description When the first of those cards is due
+             */
+            firstReviewAt: string | null;
+            /** Lessonkey */
+            lessonKey: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "learn" | "redo" | "preview";
+            /**
+             * Newitems
+             * @description What the lesson taught
+             */
+            newItems: components["schemas"]["ItemRef"][];
+            /** @description The lesson that comes next in the unit order, or null at the end of the course */
+            next: components["schemas"]["NodeRef"] | null;
+            /** Ownsentence */
+            ownSentence: string | null;
+            /** Runuuid */
+            runUuid: string;
+            /**
+             * Startedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            startedAt: string;
+            title: components["schemas"]["Bilingual"];
+        };
+        /** LookupIn */
+        LookupIn: {
+            /**
+             * Itemkey
+             * @description The item looked up, when it is known
+             */
+            itemKey?: string | null;
+            /**
+             * Lookedupat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            lookedUpAt: string;
+            /**
+             * Lookupuuid
+             * @description A UUID made on the device, so that a request sent twice is saved once
+             */
+            lookupUuid: string;
+            /**
+             * Runuuid
+             * @description The learner's lesson run the lookup was made in. Another learner's run is refused with 404
+             */
+            runUuid?: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "en_mark" | "word_card" | "dictionary" | "library";
+            /**
+             * Text
+             * @description The text looked up, when there is no item for it
+             */
+            text?: string | null;
+        };
+        /**
          * Me
          * @example {
          *       "displayName": "Nik",
@@ -361,6 +2320,185 @@ export interface components {
             role: string;
         };
         /**
+         * MediaContent
+         * @description Watch or listen (scene video, graded story, listen and do), in one of the three variants of story E15-016.
+         */
+        MediaContent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "media";
+            media: components["schemas"]["MediaRef"];
+            /**
+             * Photos
+             * @description The photos shown with the audio, in order. Empty for the other variants
+             */
+            photos: components["schemas"]["MediaRef"][];
+            /**
+             * Speakers
+             * @description Who speaks, with their variety, for the label beside the player
+             */
+            speakers: components["schemas"]["Speaker"][];
+            /**
+             * Transcript
+             * @description The captions and the transcript. Captions are on by default
+             */
+            transcript: components["schemas"]["TranscriptLine"][];
+            /**
+             * Variant
+             * @description A clip from the library, audio with photos, or a recording made for the lesson
+             * @enum {string}
+             */
+            variant: "library_clip" | "audio_with_photos" | "recording";
+        };
+        /**
+         * MediaLink
+         * @example {
+         *       "byteSize": 28411,
+         *       "expiresAt": "2026-12-01T10:00:00.000Z",
+         *       "mime": "audio/ogg",
+         *       "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+         *       "url": "/api/v1/media/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08?expires=1764583200&signature=fixture"
+         *     }
+         */
+        MediaLink: {
+            /** Bytesize */
+            byteSize: number;
+            /**
+             * Expiresat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            expiresAt: string;
+            /** Mime */
+            mime: string;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Url
+             * @description The signed link. It stops working at expiresAt
+             */
+            url: string;
+        };
+        /**
+         * MediaRef
+         * @description A media file with a signed link. The link works for a short time; getMediaLink gives a new one.
+         */
+        MediaRef: {
+            /** @description The description of a picture, for screen readers */
+            alt: components["schemas"]["Prompt"] | null;
+            /**
+             * Durationms
+             * @description For audio and video
+             */
+            durationMs: number | null;
+            /**
+             * Expiresat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            expiresAt: string;
+            /**
+             * Height
+             * @description For pictures and video
+             */
+            height: number | null;
+            /** Mime */
+            mime: string;
+            /** Sha256 */
+            sha256: string;
+            /** @description Who is speaking in a recording, when the pack says */
+            speaker: components["schemas"]["Speaker"] | null;
+            /**
+             * Url
+             * @description The signed link to the file, with range requests
+             */
+            url: string;
+            /**
+             * Width
+             * @description For pictures and video
+             */
+            width: number | null;
+        };
+        /** NodeRef */
+        NodeRef: {
+            /**
+             * Key
+             * @description The key of the unit, lesson or other course node
+             */
+            key: string;
+            title: components["schemas"]["Bilingual"];
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "level" | "stage" | "unit" | "lesson" | "module";
+        };
+        /** OutcomeChoice */
+        OutcomeChoice: {
+            answer: components["schemas"]["EnglishFirst"];
+            /** No */
+            no: number;
+        };
+        /**
+         * PackVersionList
+         * @example {
+         *       "versions": [
+         *         {
+         *           "activatedAt": "2026-12-01T07:05:02.000Z",
+         *           "builtAt": "2026-12-01T07:00:00.000Z",
+         *           "distribution": "private",
+         *           "importedAt": "2026-12-01T07:05:00.000Z",
+         *           "language": "fx",
+         *           "retiredAt": null,
+         *           "status": "active",
+         *           "version": "0.1.0"
+         *         }
+         *       ]
+         *     }
+         */
+        PackVersionList: {
+            /**
+             * Versions
+             * @description Newest first
+             */
+            versions: components["schemas"]["PackVersionOut"][];
+        };
+        /** PackVersionOut */
+        PackVersionOut: {
+            /** Activatedat */
+            activatedAt: string | null;
+            /**
+             * Builtat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            builtAt: string;
+            /**
+             * Distribution
+             * @enum {string}
+             */
+            distribution: "private" | "shareable";
+            /**
+             * Importedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            importedAt: string;
+            /** Language */
+            language: string;
+            /** Retiredat */
+            retiredAt: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "importing" | "active" | "retired" | "failed";
+            /** Version */
+            version: string;
+        };
+        /**
          * PasskeyList
          * @example {
          *       "passkeys": [
@@ -368,6 +2506,7 @@ export interface components {
          *           "createdAt": "2026-12-01T09:00:00.000Z",
          *           "id": "Ab3kN0pQ2rS4tU6vW8xY0zA1bC3dE5fG7hI9jK1lM3n",
          *           "label": "Phone",
+         *           "lastUsedAt": null,
          *           "synced": true
          *         }
          *       ]
@@ -383,6 +2522,7 @@ export interface components {
          *       "createdAt": "2026-12-01T09:00:00.000Z",
          *       "id": "Ab3kN0pQ2rS4tU6vW8xY0zA1bC3dE5fG7hI9jK1lM3n",
          *       "label": "Phone",
+         *       "lastUsedAt": null,
          *       "synced": true
          *     }
          */
@@ -415,6 +2555,91 @@ export interface components {
              * @description A name the learner chooses, such as Phone
              */
             label?: string | null;
+        };
+        /**
+         * Preferences
+         * @example {
+         *       "enMarks": "everywhere",
+         *       "englishSwitch": false,
+         *       "grammarSwitch": false,
+         *       "timeZone": "Europe/Brussels",
+         *       "typoTolerance": "accents_strict"
+         *     }
+         */
+        Preferences: {
+            /**
+             * Enmarks
+             * @description EN marks on every element, on lesson content alone, or nowhere. everywhere is the default
+             * @enum {string}
+             */
+            enMarks: "everywhere" | "content_only" | "nowhere";
+            /**
+             * Englishswitch
+             * @description The header switch that shows English for every element
+             */
+            englishSwitch: boolean;
+            /**
+             * Grammarswitch
+             * @description The G switch in the header, which shows the grammar breakdown under every sentence
+             */
+            grammarSwitch: boolean;
+            /**
+             * Timezone
+             * @description The learner's IANA time zone (identity_learner.timezone). The learner's day, and so the review queue, ends at day_starts_hour in this zone, 04:00 by default
+             */
+            timeZone: string;
+            /**
+             * Typotolerance
+             * @description How the checker treats typos and accents in typed answers (story E07-001)
+             * @enum {string}
+             */
+            typoTolerance: "strict" | "accents_strict" | "lenient";
+        };
+        /**
+         * PreferencesIn
+         * @description The preferences to change. A field that is left out is not changed.
+         */
+        PreferencesIn: {
+            /** Enmarks */
+            enMarks?: ("everywhere" | "content_only" | "nowhere") | null;
+            /** Englishswitch */
+            englishSwitch?: boolean | null;
+            /** Grammarswitch */
+            grammarSwitch?: boolean | null;
+            /**
+             * Timezone
+             * @description A time zone that does not exist is refused with 422
+             */
+            timeZone?: string | null;
+            /** Typotolerance */
+            typoTolerance?: ("strict" | "accents_strict" | "lenient") | null;
+        };
+        /**
+         * Prompt
+         * @description Text that the pack may give in the course language, in English, or both.
+         */
+        Prompt: {
+            /**
+             * En
+             * @description In English, or null
+             */
+            en: string | null;
+            /**
+             * Tl
+             * @description In the course language, or null
+             */
+            tl: string | null;
+        };
+        /** Pronunciation */
+        Pronunciation: {
+            audio: components["schemas"]["MediaRef"] | null;
+            /**
+             * Ipa
+             * @description The phonemic transcription
+             */
+            ipa: string | null;
+            /** Variety */
+            variety: string;
         };
         /**
          * PublicKeyOptions
@@ -484,6 +2709,668 @@ export interface components {
             code: string;
             /** Email */
             email: string;
+        };
+        /**
+         * RetrievalContent
+         * @description A retrieval card for a word: the learner recalls the word, types it, then sees it.
+         */
+        RetrievalContent: {
+            /** @description Played after the answer */
+            audio: components["schemas"]["MediaRef"] | null;
+            cue: components["schemas"]["Prompt"];
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "recall" | "recognise";
+            /** Itemkey */
+            itemKey: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "retrieval";
+            picture: components["schemas"]["MediaRef"] | null;
+            /** Slots */
+            slots: components["schemas"]["AnswerSlot"][];
+        };
+        /** ReviewAnswerIn */
+        ReviewAnswerIn: {
+            /**
+             * Answeredat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            answeredAt: string;
+            /**
+             * Answers
+             * @description Typed answers, one for each gap
+             */
+            answers?: components["schemas"]["SlotAnswer"][];
+            /**
+             * Attemptuuid
+             * @description A UUID made on the device, so that a request sent twice is saved once
+             */
+            attemptUuid: string;
+            /** Cardid */
+            cardId: number;
+            /**
+             * Choices
+             * @description The numbers of the options chosen, for a choice
+             */
+            choices?: number[];
+            /**
+             * Devicekind
+             * @description The device, used when this answer starts the session
+             * @enum {string}
+             */
+            deviceKind: "desktop" | "tablet" | "phone";
+            /**
+             * Helprung
+             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. It grades each card of the answer: a right answer after step by step is Hard
+             */
+            helpRung: number;
+            /**
+             * Inputmode
+             * @enum {string}
+             */
+            inputMode: "typed" | "tapped" | "spoken" | "handwritten";
+            /**
+             * Startedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            startedAt: string;
+            /**
+             * Steps
+             * @description The answers given in step by step, in order
+             */
+            steps?: components["schemas"]["StepAnswer"][];
+        };
+        /** ReviewCard */
+        ReviewCard: {
+            /** Cardid */
+            cardId: number;
+            /**
+             * Content
+             * @description The exercise, in the same shape as a lesson activity, with its help rungs
+             */
+            content: components["schemas"]["TypedContent"] | components["schemas"]["ChoiceContent"] | components["schemas"]["RetrievalContent"];
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "recognise" | "recall" | "say" | "spell" | "conjugate";
+            /** Dueat */
+            dueAt: string | null;
+            /** Itemkey */
+            itemKey: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "lexeme" | "sense" | "chunk" | "grammar_point" | "rule" | "rule_step" | "sound" | "sound_contrast" | "can_do" | "course_node" | "activity" | "scenario";
+            /** @description The instruction for the card */
+            prompt: components["schemas"]["Prompt"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "new" | "learning" | "review" | "relearning";
+        };
+        /**
+         * ReviewQueue
+         * @example {
+         *       "cards": [
+         *         {
+         *           "cardId": 41,
+         *           "content": {
+         *             "audio": null,
+         *             "cue": {
+         *               "en": "Fixture gloss",
+         *               "tl": null
+         *             },
+         *             "direction": "recall",
+         *             "itemKey": "fx:lexeme:zakje",
+         *             "kind": "retrieval",
+         *             "picture": null,
+         *             "slots": [
+         *               {
+         *                 "rungs": [
+         *                   1,
+         *                   3
+         *                 ],
+         *                 "slot": 0
+         *               }
+         *             ]
+         *           },
+         *           "direction": "recall",
+         *           "dueAt": "2026-12-02T08:00:00.000Z",
+         *           "itemKey": "fx:lexeme:zakje",
+         *           "kind": "lexeme",
+         *           "prompt": null,
+         *           "state": "review"
+         *         },
+         *         {
+         *           "cardId": 42,
+         *           "content": {
+         *             "en": "Fixture sentence in English.",
+         *             "kind": "typed",
+         *             "segments": [
+         *               {
+         *                 "slot": null,
+         *                 "text": "Fixture text before the gap "
+         *               },
+         *               {
+         *                 "slot": 0,
+         *                 "text": null
+         *               },
+         *               {
+         *                 "slot": null,
+         *                 "text": " fixture text after the gap."
+         *               }
+         *             ],
+         *             "slots": [
+         *               {
+         *                 "rungs": [
+         *                   1,
+         *                   2,
+         *                   3
+         *                 ],
+         *                 "slot": 0
+         *               }
+         *             ]
+         *           },
+         *           "direction": "recall",
+         *           "dueAt": "2026-12-02T08:00:00.000Z",
+         *           "itemKey": "fx:grammar:niet-geen",
+         *           "kind": "grammar_point",
+         *           "prompt": {
+         *             "en": "Fixture instruction in English.",
+         *             "tl": "Fixture instruction."
+         *           },
+         *           "state": "learning"
+         *         }
+         *       ],
+         *       "dayEndsAt": "2026-12-03T03:00:00.000Z",
+         *       "dueCount": 12,
+         *       "nextDueAt": "2026-12-03T03:00:00.000Z"
+         *     }
+         */
+        ReviewQueue: {
+            /**
+             * Cards
+             * @description Due cards, oldest due first, with item types mixed
+             */
+            cards: components["schemas"]["ReviewCard"][];
+            /**
+             * Dayendsat
+             * Format: date-time
+             * @description The end of the learner's day: the next day_starts_hour (04:00 by default) in the learner's time zone
+             */
+            dayEndsAt: string;
+            /**
+             * Duecount
+             * @description How many cards are due before the end of the learner's day, in total
+             */
+            dueCount: number;
+            /**
+             * Nextdueat
+             * @description When the next card after the end of the learner's day falls due, or null
+             */
+            nextDueAt: string | null;
+        };
+        /**
+         * ReviewResult
+         * @example {
+         *       "attemptUuid": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+         *       "cardId": 41,
+         *       "choices": [],
+         *       "dueCount": 11,
+         *       "feedback": [],
+         *       "grade": 3,
+         *       "gradeChangeable": true,
+         *       "gradeName": "good",
+         *       "gradeSource": "auto",
+         *       "ladder": {
+         *         "next": null,
+         *         "rung": 0
+         *       },
+         *       "nextDueAt": "2026-12-06T08:00:00.000Z",
+         *       "slots": [
+         *         {
+         *           "expected": "fixture word",
+         *           "slot": 0,
+         *           "verdict": "correct"
+         *         }
+         *       ],
+         *       "state": "review",
+         *       "steps": [],
+         *       "verdict": "correct"
+         *     }
+         */
+        ReviewResult: {
+            /** Attemptuuid */
+            attemptUuid: string;
+            /** Cardid */
+            cardId: number;
+            /** Choices */
+            choices: components["schemas"]["ChoiceResult"][];
+            /**
+             * Duecount
+             * @description How many cards are still due before the end of the learner's day
+             */
+            dueCount: number;
+            /** Feedback */
+            feedback: components["schemas"]["Feedback"][];
+            /**
+             * Grade
+             * @description Inferred from correctness, help and time (story E05-003). The learner does not rate the card. Time can change a Good to an Easy or an Easy to a Good, and no other grade
+             */
+            grade: number;
+            /**
+             * Gradechangeable
+             * @description Whether the learner may change the grade (story E05-011, M2). False after step by step
+             */
+            gradeChangeable: boolean;
+            /**
+             * Gradename
+             * @enum {string}
+             */
+            gradeName: "again" | "hard" | "good" | "easy";
+            /**
+             * Gradesource
+             * @description step_by_step: a right answer after step by step, graded Hard
+             * @enum {string}
+             */
+            gradeSource: "auto" | "step_by_step";
+            ladder: components["schemas"]["Ladder"];
+            /**
+             * Nextdueat
+             * Format: date-time
+             * @description When FSRS schedules the card next (story E05-002)
+             */
+            nextDueAt: string;
+            /** Slots */
+            slots: components["schemas"]["SlotResult"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "new" | "learning" | "review" | "relearning";
+            /**
+             * Steps
+             * @description Which step by step answers were right. The first wrong one is named in the feedback
+             */
+            steps: components["schemas"]["StepResult"][];
+            /**
+             * Verdict
+             * @description For the whole answer: correct when every gap is correct or almost
+             * @enum {string}
+             */
+            verdict: "correct" | "almost" | "wrong" | "not_checked";
+        };
+        /** ReviewSessionFinish */
+        ReviewSessionFinish: {
+            /**
+             * Endedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            endedAt: string;
+        };
+        /** ReviewState */
+        ReviewState: {
+            /** Dueat */
+            dueAt: string | null;
+            /**
+             * Inreview
+             * @description Whether the learner has a review card for the word
+             */
+            inReview: boolean;
+            /** State */
+            state: ("new" | "learning" | "review" | "relearning") | null;
+        };
+        /**
+         * ReviewSummary
+         * @example {
+         *       "again": 2,
+         *       "answered": 12,
+         *       "byKind": [
+         *         {
+         *           "answered": 8,
+         *           "correct": 7,
+         *           "kind": "lexeme"
+         *         },
+         *         {
+         *           "answered": 4,
+         *           "correct": 3,
+         *           "kind": "grammar_point"
+         *         }
+         *       ],
+         *       "correct": 10,
+         *       "dueCount": 0,
+         *       "endedAt": "2026-12-02T08:10:00.000Z",
+         *       "nextDueAt": "2026-12-03T08:00:00.000Z",
+         *       "sessionUuid": "0b8e7d6c-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+         *       "startedAt": "2026-12-02T08:00:00.000Z"
+         *     }
+         */
+        ReviewSummary: {
+            /**
+             * Again
+             * @description Cards graded Again, which come back soon
+             */
+            again: number;
+            /** Answered */
+            answered: number;
+            /** Bykind */
+            byKind: components["schemas"]["KindCount"][];
+            /** Correct */
+            correct: number;
+            /** Duecount */
+            dueCount: number;
+            /**
+             * Endedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            endedAt: string;
+            /** Nextdueat */
+            nextDueAt: string | null;
+            /** Sessionuuid */
+            sessionUuid: string;
+            /**
+             * Startedat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            startedAt: string;
+        };
+        /** Rule */
+        Rule: {
+            /** Examples */
+            examples: components["schemas"]["RuleExample"][];
+            /** Exceptions */
+            exceptions: components["schemas"]["RuleException"][];
+            /** Key */
+            key: string;
+            /** Steps */
+            steps: components["schemas"]["RuleStep"][];
+            title: components["schemas"]["Bilingual"];
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "decision" | "formation" | "spelling" | "sound_spelling";
+            /**
+             * Whyenmd
+             * @description Why the rule is as it is, in Markdown
+             */
+            whyEnMd: string | null;
+        };
+        /**
+         * RuleCard
+         * @example {
+         *       "defaultDepth": "full",
+         *       "explanations": [
+         *         {
+         *           "bodyEnMd": "Fixture explanation in **Markdown**.",
+         *           "bodyTlMd": null,
+         *           "depth": "short",
+         *           "section": "concept"
+         *         },
+         *         {
+         *           "bodyEnMd": "Fixture list of common errors.",
+         *           "bodyTlMd": "Fixture list in the target language.",
+         *           "depth": "full",
+         *           "section": "common_errors"
+         *         }
+         *       ],
+         *       "grammar": {
+         *         "key": "fx:grammar:niet-geen",
+         *         "kind": "grammar_point",
+         *         "label": {
+         *           "en": "Fixture grammar point in English",
+         *           "tl": "Fixture grammar point"
+         *         }
+         *       },
+         *       "level": "a1",
+         *       "rules": [
+         *         {
+         *           "examples": [
+         *             {
+         *               "en": "Fixture example in English.",
+         *               "focus": [
+         *                 8,
+         *                 15
+         *               ],
+         *               "no": 1,
+         *               "stepKey": "fx:grammar:niet-geen-rule#ng-1",
+         *               "tl": "Fixture example.",
+         *               "worked": true
+         *             }
+         *           ],
+         *           "exceptions": [
+         *             {
+         *               "exampleTl": "Fixture exception example.",
+         *               "lexemeKey": "fx:lexeme:zakje",
+         *               "no": 1,
+         *               "noteEn": "Fixture exception note."
+         *             }
+         *           ],
+         *           "key": "fx:grammar:niet-geen-rule",
+         *           "steps": [
+         *             {
+         *               "key": "fx:grammar:niet-geen-rule#ng-1",
+         *               "outcomes": [
+         *                 {
+         *                   "actionEn": "Fixture action.",
+         *                   "answer": {
+         *                     "en": "Yes",
+         *                     "tl": null
+         *                   },
+         *                   "nextStepKey": null,
+         *                   "no": 1
+         *                 },
+         *                 {
+         *                   "actionEn": "Fixture action for the next step.",
+         *                   "answer": {
+         *                     "en": "No",
+         *                     "tl": null
+         *                   },
+         *                   "nextStepKey": "fx:grammar:niet-geen-rule#ng-2",
+         *                   "no": 2
+         *                 }
+         *               ],
+         *               "position": 1,
+         *               "question": {
+         *                 "en": "Fixture step question?",
+         *                 "tl": "Fixture step question in the course language?"
+         *               }
+         *             }
+         *           ],
+         *           "title": {
+         *             "en": "Fixture rule in English",
+         *             "tl": "Fixture rule"
+         *           },
+         *           "type": "decision",
+         *           "whyEnMd": "Fixture reason."
+         *         }
+         *       ]
+         *     }
+         */
+        RuleCard: {
+            /**
+             * Defaultdepth
+             * @description The depth the learner chose for the course
+             * @enum {string}
+             */
+            defaultDepth: "short" | "full" | "technical";
+            /**
+             * Explanations
+             * @description The sections at the three depths, so that the depth can be changed without a request
+             */
+            explanations: components["schemas"]["Explanation"][];
+            grammar: components["schemas"]["ItemRef"];
+            /** Level */
+            level: ("orientation" | "pre-a1" | "a1" | "a2" | "b1" | "b2" | "c1" | "c2" | "professional") | null;
+            /** Rules */
+            rules: components["schemas"]["Rule"][];
+        };
+        /**
+         * RuleCardContent
+         * @description A rule card. The card itself is read with getRuleCard.
+         */
+        RuleCardContent: {
+            /** Grammarkey */
+            grammarKey: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rule_card";
+        };
+        /** RuleExample */
+        RuleExample: {
+            /** En */
+            en: string;
+            /**
+             * Focus
+             * @description Start and end, in characters of tl, of the part the rule is about, for the grammar-focus underline
+             */
+            focus: [
+                number,
+                number
+            ] | null;
+            /** No */
+            no: number;
+            /**
+             * Stepkey
+             * @description The step the example shows
+             */
+            stepKey: string | null;
+            /** Tl */
+            tl: string;
+            /**
+             * Worked
+             * @description Shown as a worked example, step by step
+             */
+            worked: boolean;
+        };
+        /** RuleException */
+        RuleException: {
+            /** Exampletl */
+            exampleTl: string | null;
+            /** Lexemekey */
+            lexemeKey: string | null;
+            /** No */
+            no: number;
+            /** Noteen */
+            noteEn: string;
+        };
+        /** RuleOutcome */
+        RuleOutcome: {
+            /** Actionen */
+            actionEn: string;
+            answer: components["schemas"]["EnglishFirst"];
+            /**
+             * Nextstepkey
+             * @description The step that follows this answer, or null when the rule ends here
+             */
+            nextStepKey: string | null;
+            /**
+             * No
+             * @description The outcome's number, from 1
+             */
+            no: number;
+        };
+        /** RuleStep */
+        RuleStep: {
+            /**
+             * Key
+             * @description The step's item key, <rule key>#<step id>
+             */
+            key: string;
+            /** Outcomes */
+            outcomes: components["schemas"]["RuleOutcome"][];
+            /** Position */
+            position: number;
+            question: components["schemas"]["EnglishFirst"];
+        };
+        /**
+         * ScheduledCard
+         * @description A review card whose schedule was changed by an answer.
+         */
+        ScheduledCard: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "recognise" | "recall" | "say" | "spell" | "conjugate";
+            /**
+             * Grade
+             * @description 1 Again, 2 Hard, 3 Good, 4 Easy, inferred from correctness, help and time (story E05-003). Time can change a Good to an Easy or an Easy to a Good, and no other grade
+             */
+            grade: number;
+            /**
+             * Gradechangeable
+             * @description Whether the learner may change the grade (story E05-011). False for a grade from step by step, so no change link is shown
+             */
+            gradeChangeable: boolean;
+            /**
+             * Gradesource
+             * @description step_by_step: the answer was reached with step by step, so it is graded Hard if right and Again if wrong (story E07-008)
+             * @enum {string}
+             */
+            gradeSource: "auto" | "step_by_step";
+            /** Itemkey */
+            itemKey: string;
+            /**
+             * Nextdueat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            nextDueAt: string;
+        };
+        /**
+         * Segment
+         * @description A piece of a typed exercise: text, or a gap for the learner's answer.
+         */
+        Segment: {
+            /**
+             * Slot
+             * @description The number of the gap, from 0, or null for text
+             */
+            slot: number | null;
+            /**
+             * Text
+             * @description Text to show, or null for a gap
+             */
+            text: string | null;
+        };
+        /** Sense */
+        Sense: {
+            /** Definitiontl */
+            definitionTl: string | null;
+            /** Glossen */
+            glossEn: string;
+            /** Key */
+            key: string;
+            /** No */
+            no: number;
+            /** Pictures */
+            pictures: components["schemas"]["MediaRef"][];
+            /**
+             * Register
+             * @enum {string}
+             */
+            register: "neutral" | "informal" | "formal" | "vulgar" | "dated" | "technical";
+            /**
+             * Variety
+             * @description The variety the sense belongs to, when it is not used everywhere
+             */
+            variety: string | null;
         };
         /**
          * SessionList
@@ -559,6 +3446,384 @@ export interface components {
              */
             signedOut: number;
         };
+        /** SlotAnswer */
+        SlotAnswer: {
+            /**
+             * Slot
+             * @description The gap, from 0
+             */
+            slot: number;
+            /**
+             * Text
+             * @description What the learner typed, as typed
+             */
+            text: string;
+        };
+        /** SlotResult */
+        SlotResult: {
+            /**
+             * Expected
+             * @description The preferred answer. Given when the answer is right, or after the answer rung
+             */
+            expected: string | null;
+            /** Slot */
+            slot: number;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "correct" | "almost" | "wrong" | "not_checked";
+        };
+        /**
+         * Speaker
+         * @description Who speaks in a recording, for the label beside it (story E15-016).
+         */
+        Speaker: {
+            /** Name */
+            name: string;
+            /**
+             * Variety
+             * @description The variety code, such as fx-north
+             */
+            variety: string;
+            /**
+             * Varietyname
+             * @description The variety's name in English, for the label
+             */
+            varietyName: string;
+            /**
+             * Voice
+             * @enum {string}
+             */
+            voice: "recorded" | "synthetic";
+        };
+        /** Step */
+        Step: {
+            /** Activities */
+            activities: components["schemas"]["Activity"][];
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "warm-up" | "input" | "notice" | "practise" | "your-turn" | "wrap-up";
+        };
+        /** StepAnswer */
+        StepAnswer: {
+            /**
+             * Outcomeno
+             * @description The outcome the learner chose
+             */
+            outcomeNo: number;
+            /**
+             * Stepkey
+             * @description The rule step, <rule key>#<step id>
+             */
+            stepKey: string;
+        };
+        /** StepResult */
+        StepResult: {
+            /** Correct */
+            correct: boolean;
+            /** Stepkey */
+            stepKey: string;
+        };
+        /** StepsHelp */
+        StepsHelp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "steps";
+            rule: components["schemas"]["ItemRef"];
+            /**
+             * Steps
+             * @description The steps on the path through the rule for this exercise, in order
+             */
+            steps: components["schemas"]["HelpStep"][];
+        };
+        /**
+         * Token
+         * @description A word in a transcript line, with its timing and the items it belongs to (catalogue_alignment_token_v). A word
+         *     with an item key opens its word card, and the G switch shows the grammar point of each word.
+         */
+        Token: {
+            /**
+             * End
+             * @description Where the word ends in the line's tl text, in characters
+             */
+            end: number;
+            /** Endms */
+            endMs: number;
+            /**
+             * Grammarkey
+             * @description The grammar point the word shows, for the G switch, or null
+             */
+            grammarKey: string | null;
+            /**
+             * Itemkey
+             * @description The word's item, for its word card, or null
+             */
+            itemKey: string | null;
+            /** No */
+            no: number;
+            /**
+             * Start
+             * @description Where the word starts in the line's tl text, in characters
+             */
+            start: number;
+            /** Startms */
+            startMs: number;
+            /** Surface */
+            surface: string;
+        };
+        /** TranscriptLine */
+        TranscriptLine: {
+            /** En */
+            en: string | null;
+            /** Endms */
+            endMs: number;
+            /** No */
+            no: number;
+            /** Speaker */
+            speaker: string | null;
+            /** Startms */
+            startMs: number;
+            /** Tl */
+            tl: string;
+            /**
+             * Tokens
+             * @description The words of the line, in order. Empty when the pack has no word timings
+             */
+            tokens: components["schemas"]["Token"][];
+        };
+        /** TreeNode */
+        TreeNode: {
+            /** Children */
+            children: components["schemas"]["TreeNode"][];
+            /** Estimatedminutes */
+            estimatedMinutes: number | null;
+            /** Key */
+            key: string;
+            /** Level */
+            level: ("orientation" | "pre-a1" | "a1" | "a2" | "b1" | "b2" | "c1" | "c2" | "professional") | null;
+            /**
+             * Position
+             * @description The node's place among its parent's children, from 0
+             */
+            position: number;
+            /**
+             * Role
+             * @description For a lesson: core, fluency, culture, capstone, checkpoint or recap. Null for other nodes
+             */
+            role: ("core" | "fluency" | "culture" | "capstone" | "checkpoint" | "recap") | null;
+            /**
+             * Status
+             * @description The learner's progress. No node is locked: any lesson can be opened
+             * @enum {string}
+             */
+            status: "not_started" | "started" | "completed" | "skipped";
+            title: components["schemas"]["Bilingual"];
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "level" | "stage" | "unit" | "lesson" | "module";
+        };
+        /**
+         * TypedContent
+         * @description An answer typed into one or more gaps, such as a cloze, a translation or sentence building.
+         */
+        TypedContent: {
+            /**
+             * En
+             * @description The English of the whole sentence, for its EN mark, or null when the pack has none
+             */
+            en: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "typed";
+            /** Segments */
+            segments: components["schemas"]["Segment"][];
+            /** Slots */
+            slots: components["schemas"]["AnswerSlot"][];
+        };
+        /** UnitLesson */
+        UnitLesson: {
+            /** Buildson */
+            buildsOn: components["schemas"]["BuildsOn"][];
+            /** Estimatedminutes */
+            estimatedMinutes: number | null;
+            /** Key */
+            key: string;
+            /** Position */
+            position: number;
+            /**
+             * Returnsin
+             * @description Lessons and units where this lesson's content comes back
+             */
+            returnsIn: components["schemas"]["NodeRef"][];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "core" | "fluency" | "culture" | "capstone" | "checkpoint" | "recap";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_started" | "started" | "completed" | "skipped";
+            /** Teaches */
+            teaches: components["schemas"]["ItemRef"][];
+            title: components["schemas"]["Bilingual"];
+        };
+        /**
+         * UnitOverview
+         * @example {
+         *       "canDos": [
+         *         {
+         *           "key": "fx:can-do:a1-shop",
+         *           "text": {
+         *             "en": "Fixture can-do in English.",
+         *             "tl": null
+         *           }
+         *         }
+         *       ],
+         *       "estimatedMinutes": 240,
+         *       "key": "fx:unit:a1-u05",
+         *       "lessons": [
+         *         {
+         *           "buildsOn": [
+         *             {
+         *               "item": {
+         *                 "key": "fx:grammar:article-indefinite",
+         *                 "kind": "grammar_point",
+         *                 "label": {
+         *                   "en": "Fixture grammar point two in English",
+         *                   "tl": "Fixture grammar point two"
+         *                 }
+         *               },
+         *               "taughtIn": {
+         *                 "key": "fx:lesson:a1-u05-l02",
+         *                 "title": {
+         *                   "en": "Fixture lesson two in English",
+         *                   "tl": "Fixture lesson two"
+         *                 },
+         *                 "type": "lesson"
+         *               },
+         *               "weight": "core"
+         *             }
+         *           ],
+         *           "estimatedMinutes": 30,
+         *           "key": "fx:lesson:a1-u05-l03",
+         *           "position": 2,
+         *           "returnsIn": [
+         *             {
+         *               "key": "fx:unit:a1-u06",
+         *               "title": {
+         *                 "en": "Fixture unit six in English",
+         *                 "tl": "Fixture unit six"
+         *               },
+         *               "type": "unit"
+         *             }
+         *           ],
+         *           "role": "core",
+         *           "status": "not_started",
+         *           "teaches": [
+         *             {
+         *               "key": "fx:grammar:niet-geen",
+         *               "kind": "grammar_point",
+         *               "label": {
+         *                 "en": "Fixture grammar point in English",
+         *                 "tl": "Fixture grammar point"
+         *               }
+         *             },
+         *             {
+         *               "key": "fx:lexeme:zakje",
+         *               "kind": "lexeme",
+         *               "label": {
+         *                 "en": "Fixture gloss",
+         *                 "tl": "fixture word"
+         *               }
+         *             }
+         *           ],
+         *           "title": {
+         *             "en": "Fixture lesson three in English",
+         *             "tl": "Fixture lesson three"
+         *           }
+         *         }
+         *       ],
+         *       "level": "a1",
+         *       "title": {
+         *         "en": "Fixture unit five in English",
+         *         "tl": "Fixture unit five"
+         *       }
+         *     }
+         */
+        UnitOverview: {
+            /** Candos */
+            canDos: components["schemas"]["CanDo"][];
+            /** Estimatedminutes */
+            estimatedMinutes: number | null;
+            /** Key */
+            key: string;
+            /**
+             * Lessons
+             * @description In unit order. The role tells the core lessons from the others in the theme
+             */
+            lessons: components["schemas"]["UnitLesson"][];
+            /** Level */
+            level: ("orientation" | "pre-a1" | "a1" | "a2" | "b1" | "b2" | "c1" | "c2" | "professional") | null;
+            title: components["schemas"]["Bilingual"];
+        };
+        /**
+         * UpNext
+         * @example {
+         *       "lesson": {
+         *         "estimatedMinutes": 30,
+         *         "key": "fx:lesson:a1-u05-l03",
+         *         "runUuid": null,
+         *         "title": {
+         *           "en": "Fixture lesson three in English",
+         *           "tl": "Fixture lesson three"
+         *         },
+         *         "unit": {
+         *           "key": "fx:unit:a1-u05",
+         *           "title": {
+         *             "en": "Fixture unit five in English",
+         *             "tl": "Fixture unit five"
+         *           },
+         *           "type": "unit"
+         *         }
+         *       },
+         *       "reason": "next"
+         *     }
+         */
+        UpNext: {
+            /** @description Null when the learner has finished every lesson of the course */
+            lesson: components["schemas"]["UpNextLesson"] | null;
+            /**
+             * Reason
+             * @description resume: the learner has an unfinished run of the lesson. next: the first lesson not completed, in unit order
+             * @enum {string}
+             */
+            reason: "resume" | "next" | "finished";
+        };
+        /** UpNextLesson */
+        UpNextLesson: {
+            /** Estimatedminutes */
+            estimatedMinutes: number | null;
+            /** Key */
+            key: string;
+            /**
+             * Runuuid
+             * @description The learner's unfinished run of this lesson, to resume, or null
+             */
+            runUuid: string | null;
+            title: components["schemas"]["Bilingual"];
+            unit: components["schemas"]["NodeRef"];
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -571,6 +3836,122 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Variety */
+        Variety: {
+            /**
+             * Code
+             * @description The variety code, such as fx-north
+             */
+            code: string;
+            /** Nameen */
+            nameEn: string;
+            /**
+             * Productive
+             * @description Whether learners can choose to speak and write this variety
+             */
+            productive: boolean;
+        };
+        /**
+         * WordCard
+         * @example {
+         *       "article": "fixture article",
+         *       "features": {
+         *         "Gender": [
+         *           "Neut"
+         *         ]
+         *       },
+         *       "key": "fx:lexeme:zakje",
+         *       "lemma": "fixture word",
+         *       "pronunciations": [
+         *         {
+         *           "audio": {
+         *             "alt": null,
+         *             "durationMs": 1800,
+         *             "expiresAt": "2026-12-01T10:00:00.000Z",
+         *             "height": null,
+         *             "mime": "audio/ogg",
+         *             "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+         *             "speaker": {
+         *               "name": "Speaker one",
+         *               "variety": "fx-north",
+         *               "varietyName": "Northern fixture",
+         *               "voice": "recorded"
+         *             },
+         *             "url": "/api/v1/media/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08?expires=1764583200&signature=fixture",
+         *             "width": null
+         *           },
+         *           "ipa": "fixture",
+         *           "variety": "fx-north"
+         *         }
+         *       ],
+         *       "review": {
+         *         "dueAt": null,
+         *         "inReview": false,
+         *         "state": null
+         *       },
+         *       "senses": [
+         *         {
+         *           "definitionTl": null,
+         *           "glossEn": "Fixture gloss",
+         *           "key": "fx:lexeme:zakje#1",
+         *           "no": 1,
+         *           "pictures": [
+         *             {
+         *               "alt": {
+         *                 "en": "Fixture picture description",
+         *                 "tl": "Fixture alt text"
+         *               },
+         *               "durationMs": null,
+         *               "expiresAt": "2026-12-01T10:00:00.000Z",
+         *               "height": 600,
+         *               "mime": "image/webp",
+         *               "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+         *               "speaker": null,
+         *               "url": "/api/v1/media/2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae?expires=1764583200&signature=fixture",
+         *               "width": 800
+         *             }
+         *           ],
+         *           "register": "neutral",
+         *           "variety": null
+         *         }
+         *       ],
+         *       "varietyNote": {
+         *         "en": "Fixture note on the varieties.",
+         *         "tl": null
+         *       },
+         *       "wordClass": "NOUN"
+         *     }
+         */
+        WordCard: {
+            /**
+             * Article
+             * @description The article that goes with a noun, where the language has one, or null
+             */
+            article: string | null;
+            /**
+             * Features
+             * @description Grammatical features with Universal Dependencies names, such as Gender
+             */
+            features: {
+                [key: string]: string[];
+            };
+            /** Key */
+            key: string;
+            /** Lemma */
+            lemma: string;
+            /** Pronunciations */
+            pronunciations: components["schemas"]["Pronunciation"][];
+            review: components["schemas"]["ReviewState"];
+            /** Senses */
+            senses: components["schemas"]["Sense"][];
+            /** @description A note on how the word differs between varieties, or null */
+            varietyNote: components["schemas"]["EnglishFirst"] | null;
+            /**
+             * Wordclass
+             * @description The Universal Dependencies part of speech, such as NOUN
+             */
+            wordClass: string;
         };
     };
     responses: never;
@@ -763,6 +4144,594 @@ export interface operations {
             };
         };
     };
+    listCourses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseList"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    enrolInCourse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrolmentIn"];
+            };
+        };
+        responses: {
+            /** @description The learner was enrolled already. The enrolment is given unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Enrolment"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Enrolment"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getInterfaceText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterfaceText"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLesson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+                /** @description The key of a lesson, such as fx:lesson:a1-u05-l03 */
+                lessonKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lesson"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    startLessonRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+                /** @description The key of a lesson, such as fx:lesson:a1-u05-l03 */
+                lessonKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LessonRunStart"];
+            };
+        };
+        responses: {
+            /** @description An unfinished run of the lesson was resumed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonRun"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonRun"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The UUID belongs to another learner, or was saved with different content. The answer has no content */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    addLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The UUID belongs to another learner, or was saved with different content. The answer has no content */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getReviewQueue: {
+        parameters: {
+            query?: {
+                /** @description How many cards to give */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewQueue"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getRuleCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+                /** @description An item key, such as fx:lexeme:zakje */
+                grammarKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleCard"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getCourseTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseTree"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getUnitOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+                /** @description The key of a unit, such as fx:unit:a1-u05 */
+                unitKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitOverview"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getUpNext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpNext"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getWordCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The course language: the pack's ISO 639 code, such as fx */
+                language: string;
+                /** @description An item key, such as fx:lexeme:zakje */
+                itemKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordCard"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     getHealth: {
         parameters: {
             query?: never;
@@ -864,6 +4833,308 @@ export interface operations {
             };
         };
     };
+    getLessonRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The UUID of the lesson run, made by the device that started it */
+                runUuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonRun"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no lesson run with this UUID, or its lesson has no such activity */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    completeActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The UUID of the lesson run, made by the device that started it */
+                runUuid: string;
+                /** @description The activity's id in its lesson file, such as fill-gap */
+                activityId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivityDone"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no lesson run with this UUID, or its lesson has no such activity */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getHelp: {
+        parameters: {
+            query?: {
+                /** @description The gap, from 0 */
+                slot?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The UUID of the lesson run, made by the device that started it */
+                runUuid: string;
+                /** @description The activity's id in its lesson file, such as fill-gap */
+                activityId: string;
+                /** @description 1 hint, 2 step by step, 3 answer */
+                rung: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Help"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no lesson run with this UUID, or its lesson has no such activity */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submitAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The UUID of the lesson run, made by the device that started it */
+                runUuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttemptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptResult"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no lesson run with this UUID, or its lesson has no such activity */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The UUID belongs to another learner, or was saved with different content. The answer has no content */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finishLessonRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The UUID of the lesson run, made by the device that started it */
+                runUuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LessonRunFinish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonSummary"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no lesson run with this UUID, or its lesson has no such activity */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLessonSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The UUID of the lesson run, made by the device that started it */
+                runUuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonSummary"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no lesson run with this UUID, or its lesson has no such activity */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     getMe: {
         parameters: {
             query?: never;
@@ -884,6 +5155,295 @@ export interface operations {
             };
             /** @description Not signed in */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updatePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferencesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMediaFile: {
+        parameters: {
+            query: {
+                /** @description When the link expires, in seconds since 1970 (UTC) */
+                expires: number;
+                /** @description The link's signature */
+                signature: string;
+            };
+            header?: {
+                /** @description A byte range, such as bytes=0-65535 */
+                Range?: string | null;
+            };
+            path: {
+                /** @description The SHA-256 of the media file */
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file */
+            200: {
+                headers: {
+                    /** @description bytes */
+                    "Accept-Ranges"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The part of the file that the Range header asked for */
+            206: {
+                headers: {
+                    /** @description bytes */
+                    "Accept-Ranges"?: string;
+                    /** @description The part given, such as bytes 0-65535/28411 */
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The signature is wrong or the link has expired. Ask for a new link with getMediaLink */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no media file with this SHA-256 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The range is outside the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    headMediaFile: {
+        parameters: {
+            query: {
+                /** @description When the link expires, in seconds since 1970 (UTC) */
+                expires: number;
+                /** @description The link's signature */
+                signature: string;
+            };
+            header?: {
+                /** @description A byte range, such as bytes=0-65535 */
+                Range?: string | null;
+            };
+            path: {
+                /** @description The SHA-256 of the media file */
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The headers of the whole file or of the range, with no content */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The signature is wrong or the link has expired. Ask for a new link with getMediaLink */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no media file with this SHA-256 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMediaLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SHA-256 of the media file */
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaLink"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such course, or the course has no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listPackVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackVersionList"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only the owner can see the pack versions */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1107,6 +5667,166 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    answerReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The UUID of the review session, made by the device */
+                sessionUuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewResult"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such card */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The UUID belongs to another learner, or was saved with different content. The answer has no content */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getReviewHelp: {
+        parameters: {
+            query?: {
+                /** @description The gap, from 0 */
+                slot?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The UUID of the review session, made by the device */
+                sessionUuid: string;
+                /** @description The review card's id */
+                cardId: number;
+                /** @description 1 hint, 2 step by step, 3 answer */
+                rung: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Help"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no such card */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finishReviewSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The UUID of the review session, made by the device */
+                sessionUuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewSessionFinish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewSummary"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner has no review session with this UUID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

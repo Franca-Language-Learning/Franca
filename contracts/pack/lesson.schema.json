@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://franca.local/spec/lesson.schema.json",
   "title": "Franca lesson file",
-  "description": "One lesson in a language pack. These fields tell the app what the lesson teaches, what it builds on and what it only shows, so that the warm-up and the pack builder work the same way for every language.",
+  "description": "One lesson in a language pack. These fields tell the app what the lesson teaches, what it builds on and what it only shows, so that the warm-up and the pack builder work the same way for every language. The activities have their content, accepted answers, help ladder rungs and answer tests (M1 contract, decision record 0004). Imported into catalogue_course_node_v, catalogue_lesson_v, catalogue_lesson_item_v, catalogue_activity_v, catalogue_activity_use_v and catalogue_accepted_answer_v.",
   "type": "object",
   "required": [
     "id",
@@ -24,6 +24,459 @@
       "description": "A lesson or unit id, for example nl:lesson:a1-u05-l03 or nl:unit:a1-u06.",
       "type": "string",
       "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8})?:(lesson|unit):[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "unit_id": {
+      "description": "The key of a unit, for example nl:unit:a1-u05.",
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8})?:unit:[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "slug": {
+      "description": "A short name of lowercase letters, digits and hyphens.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 60
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "english_first": {
+      "description": "Text in English (en), with the target-language text (tl) where there is one.",
+      "type": "object",
+      "required": [
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "$ref": "#/$defs/text"
+        },
+        "tl": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "prompt": {
+      "description": "Text in the target language (tl), in English (en), or both.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tl": {
+          "$ref": "#/$defs/text"
+        },
+        "en": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "tl"
+          ]
+        },
+        {
+          "required": [
+            "en"
+          ]
+        }
+      ]
+    },
+    "accepted_answer": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "An answer that is right, as the learner would type it.",
+          "$ref": "#/$defs/text"
+        },
+        "variety": {
+          "description": "The variety the answer belongs to, when it is not right everywhere. A variety code that pack.yaml lists.",
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8})*$",
+          "maxLength": 20
+        },
+        "preferred": {
+          "description": "true: the answer shown at the answer rung of the help ladder. One answer in a gap is preferred.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "answer_slot": {
+      "description": "A gap and what goes in it. Imported into catalogue_accepted_answer_v; the help rungs are kept in the activity's payload.",
+      "type": "object",
+      "required": [
+        "accepted"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "description": "The number of the gap, from 0. Without it, the gap is 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 19,
+          "default": 0
+        },
+        "accepted": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/accepted_answer"
+          }
+        },
+        "hint": {
+          "description": "The first rung of the help ladder (story E07-008).",
+          "$ref": "#/$defs/english_first"
+        },
+        "steps": {
+          "description": "The second rung: the path through the activity's rule for this gap, as the step id and the number of the outcome (from 1) that fits at each step.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "step",
+              "outcome"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "step": {
+                "$ref": "#/$defs/slug"
+              },
+              "outcome": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "note": {
+          "description": "Shown with the answer at the third rung: why this is the answer.",
+          "$ref": "#/$defs/english_first"
+        }
+      }
+    },
+    "option": {
+      "type": "object",
+      "required": [
+        "correct"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tl": {
+          "$ref": "#/$defs/text"
+        },
+        "en": {
+          "$ref": "#/$defs/text"
+        },
+        "correct": {
+          "type": "boolean"
+        },
+        "feedback": {
+          "description": "Shown when the option is chosen.",
+          "$ref": "#/$defs/english_first"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "tl"
+          ]
+        },
+        {
+          "required": [
+            "en"
+          ]
+        }
+      ]
+    },
+    "answer_test": {
+      "description": "An answer and the verdict the checker has to give it. The pack builder runs these tests and stops when one fails (story E03-002). They are not imported.",
+      "type": "object",
+      "required": [
+        "text",
+        "expect"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 19,
+          "default": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "variety": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8})*$",
+          "maxLength": 20
+        },
+        "expect": {
+          "description": "correct, almost (accepted with a typo or an accent slip) or wrong.",
+          "enum": [
+            "correct",
+            "almost",
+            "wrong"
+          ]
+        },
+        "error_type": {
+          "description": "The error type the checker has to name for a wrong answer.",
+          "enum": [
+            "word_order",
+            "agreement",
+            "gender",
+            "tense",
+            "verb_form",
+            "spelling",
+            "word_choice",
+            "missing_word",
+            "extra_word",
+            "register",
+            "vowel",
+            "consonant",
+            "prosody"
+          ]
+        }
+      }
+    },
+    "activity": {
+      "type": "object",
+      "required": [
+        "id",
+        "step",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "step": {
+          "enum": [
+            "warm-up",
+            "input",
+            "notice",
+            "practise",
+            "your-turn",
+            "wrap-up"
+          ]
+        },
+        "items": {
+          "description": "Every item the activity uses. The pack builder checks each one against teaches, preteach, builds_on, exposure_only and earlier lessons.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item_id"
+          }
+        },
+        "production_targets": {
+          "description": "Items the learner has to produce. An exposure_only item cannot be one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item_id"
+          }
+        },
+        "type": {
+          "description": "The activity type, from the app's list (catalogue_activity_type in contracts/db/seed.sql).",
+          "enum": [
+            "scene_video",
+            "graded_story",
+            "listen_and_do",
+            "rule_card",
+            "worked_example",
+            "rule_discovery",
+            "self_explanation",
+            "structured_input",
+            "noticing",
+            "retrieval_card",
+            "picture_card",
+            "cloze",
+            "sentence_building",
+            "sentence_workshop",
+            "dictation",
+            "sound_contrast",
+            "script_practice",
+            "shadowing",
+            "translation",
+            "find_and_fix",
+            "gender_drill",
+            "paradigm_practice",
+            "prompted_speaking",
+            "role_play",
+            "partner_task",
+            "guided_writing",
+            "information_gap",
+            "mediation",
+            "genre_task",
+            "talk_4_3_2",
+            "timed_rereading",
+            "review_sprint",
+            "speed_listening",
+            "crossword",
+            "collocation_match",
+            "odd_one_out",
+            "article_sort",
+            "memory_game",
+            "guess_the_word",
+            "story_game"
+          ]
+        },
+        "prompt": {
+          "description": "The instruction for the activity.",
+          "$ref": "#/$defs/prompt"
+        },
+        "media": {
+          "description": "The recording, video or picture the activity uses, by the SHA-256 of a media record in media/.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "variant": {
+          "description": "For watch and listen: a clip from the library, audio with photos, or a recording made for the lesson (story E15-016). Kept in the payload.",
+          "enum": [
+            "library_clip",
+            "audio_with_photos",
+            "recording"
+          ]
+        },
+        "photos": {
+          "description": "For audio with photos: the photos in order, by the SHA-256 of their media records. Kept in the payload.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "speakers": {
+          "description": "Who speaks in the recording, by speaker key from pack.yaml. The label beside the player shows each speaker's variety. Kept in the payload.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          }
+        },
+        "grammar": {
+          "description": "The grammar point the activity is about. A rule card shows this grammar point's explanation.",
+          "$ref": "#/$defs/item_id"
+        },
+        "rule": {
+          "description": "The rule, from a grammar file, whose steps are the second rung of the help ladder and whose card the answer links to.",
+          "$ref": "#/$defs/item_id"
+        },
+        "segments": {
+          "description": "For a typed activity: the text with its gaps, in order.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "$ref": "#/$defs/text"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "slot"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "slot": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "en": {
+          "description": "For a typed activity: the English of the whole sentence, for its EN mark. Kept in the payload.",
+          "$ref": "#/$defs/text"
+        },
+        "answers": {
+          "description": "The gaps and their accepted answers and help.",
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/answer_slot"
+          }
+        },
+        "options": {
+          "description": "For a choice, true or false, or structured input activity.",
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        },
+        "multiple": {
+          "description": "Whether more than one option can be chosen.",
+          "type": "boolean",
+          "default": false
+        },
+        "help": {
+          "description": "For a choice: the help ladder, in the same order as for a gap (story E07-008). Kept in the payload.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "hint": {
+              "$ref": "#/$defs/english_first"
+            },
+            "steps": {
+              "$ref": "#/$defs/answer_slot/properties/steps"
+            },
+            "note": {
+              "$ref": "#/$defs/english_first"
+            }
+          }
+        },
+        "direction": {
+          "description": "For a retrieval card: recall (from the meaning to the word) or recognise (from the word to the meaning).",
+          "enum": [
+            "recall",
+            "recognise"
+          ]
+        },
+        "answer_tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/answer_test"
+          }
+        }
+      },
+      "description": "One activity. id, step and items are what the planner and the warm-up read; the other fields are the activity's content. Fields that differ by activity type are kept in catalogue_activity_v.payload.",
+      "allOf": [
+        {
+          "description": "A rule card names its grammar point.",
+          "if": {
+            "properties": {
+              "type": {
+                "const": "rule_card"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "grammar"
+            ]
+          }
+        }
+      ]
     }
   },
   "properties": {
@@ -31,8 +484,52 @@
       "$ref": "#/$defs/node_id"
     },
     "title": {
-      "type": "string",
-      "minLength": 1
+      "description": "The lesson's title. An object gives it in the target language (tl) and in English (en), which the importer needs; a string is the target-language title alone.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "type": "object",
+          "required": [
+            "tl",
+            "en"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tl": {
+              "$ref": "#/$defs/text"
+            },
+            "en": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        }
+      ]
+    },
+    "unit": {
+      "description": "The unit the lesson belongs to.",
+      "$ref": "#/$defs/unit_id"
+    },
+    "position": {
+      "description": "The lesson's place in its unit, from 0.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "role": {
+      "description": "What kind of lesson it is. The unit overview shows the core lessons apart from the others.",
+      "enum": [
+        "core",
+        "fluency",
+        "culture",
+        "capstone",
+        "checkpoint",
+        "recap"
+      ]
+    },
+    "estimated_minutes": {
+      "type": "integer",
+      "minimum": 1
     },
     "level": {
       "enum": [
@@ -195,43 +692,7 @@
       "type": "array",
       "minItems": 1,
       "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "step",
-          "items"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[a-z0-9-]+$"
-          },
-          "step": {
-            "enum": [
-              "warm-up",
-              "input",
-              "notice",
-              "practise",
-              "your-turn",
-              "wrap-up"
-            ]
-          },
-          "items": {
-            "description": "Every item the activity uses. The pack builder checks each one against teaches, preteach, builds_on, exposure_only and earlier lessons.",
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/item_id"
-            }
-          },
-          "production_targets": {
-            "description": "Items the learner has to produce. An exposure_only item cannot be one.",
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/item_id"
-            }
-          }
-        }
+        "$ref": "#/$defs/activity"
       }
     }
   }

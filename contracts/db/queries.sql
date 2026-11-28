@@ -4,8 +4,9 @@
 -- no table is read from start to end.
 
 -- name: due_reviews
--- Cards due now for one course, oldest due first. Cards for items that are not in the
--- active pack version are left out.
+-- Cards due for one course, oldest due first. Cards for items that are not in the
+-- active pack version are left out. For the review queue, :now is the end of the learner's
+-- day: the next day_starts_hour in their time zone (decision record 0004).
 SELECT c.card_id, c.item_id, c.direction, c.form_type, c.due_at, c.stability, c.difficulty
 FROM memory_card c
 JOIN study_enrolment e ON e.enrolment_id = c.enrolment_id

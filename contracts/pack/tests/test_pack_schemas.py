@@ -68,10 +68,11 @@ def check_values(table: str, column: str) -> set[str]:
 
 
 def seed_values(table: str) -> set[str]:
-    """The keys (first column) of the reference data that contracts/db/seed.sql inserts into a table."""
-    rows = re.search(rf"INSERT INTO {table} \([^)]*\) VALUES\n(.*?);\n", SEED, re.DOTALL)
-    assert rows, f"seed.sql inserts nothing into {table}"
-    return set(re.findall(r"^\s*\('([^']*)'", rows.group(1), re.MULTILINE))
+    """The keys (first column) of the reference data that contracts/db/seed.sql inserts into a table, from each of its
+    INSERT statements for the table."""
+    blocks = re.findall(rf"INSERT INTO {table} \([^)]*\) VALUES\n(.*?);\n", SEED, re.DOTALL)
+    assert blocks, f"seed.sql inserts nothing into {table}"
+    return {key for rows in blocks for key in re.findall(r"^\s*\('([^']*)'", rows, re.MULTILINE)}
 
 
 def enum_at(schema: dict[str, Any], pointer: str) -> set[str]:
@@ -372,9 +373,123 @@ def test_shared_lists_match_the_reference_data(definition: str, table: str) -> N
         ("pack.schema.json", "/$defs/speaker/properties/voice", "catalogue_speaker_v", "voice_kind"),
         ("lexeme.schema.json", "/$defs/verb/properties/subject", "catalogue_verb_v", "subject"),
         ("sound.schema.json", "/$defs/recording/properties/side", "catalogue_minimal_pair_audio_v", "side"),
+        ("lesson.schema.json", "/properties/role", "catalogue_course_node_v", "lesson_role"),
+        ("lesson.schema.json", "/$defs/activity/properties/step", "catalogue_activity_v", "step"),
     ],
 )
 def test_lists_in_the_file_schemas_match_the_database(schema: str, pointer: str, table: str, column: str) -> None:
     # The course-node schema has no lesson: lessons are lesson files.
     allowed = check_values(table, column) - ({"lesson"} if column == "node_type" else set())
     assert enum_at(load_schema(schema), pointer) == allowed
+
+
+# --- the lesson file for M1 (decision record 0004): activities, accepted answers, help rungs and answer tests
+
+LESSON = "course/u05-l03.lesson.yaml"
+
+
+def lesson_with_activity(**fields: Any) -> dict[str, Any]:
+    """The fixture lesson with fields changed in its practise activity (fill-gap)."""
+    lesson = fixture(LESSON)
+    activity = next(a for a in lesson["activities"] if a["id"] == "fill-gap")
+    activity.update(fields)
+    return lesson
+
+
+def test_lesson_lists_match_the_reference_data() -> None:
+    schema = load_schema("lesson.schema.json")
+    assert enum_at(schema, "/$defs/activity/properties/type") == seed_values("catalogue_activity_type")
+    assert enum_at(schema, "/$defs/answer_test/properties/error_type") == seed_values("catalogue_error_type")
+
+
+def test_the_fixture_lesson_has_an_example_of_each_m1_activity_kind() -> None:
+    activities = fixture(LESSON)["activities"]
+    kinds = {a["type"] for a in activities}
+    assert {"rule_card", "cloze", "structured_input", "retrieval_card"} <= kinds
+    assert any("answers" in a and "answer_tests" in a for a in activities)
+
+
+def test_a_lesson_title_is_bilingual_or_in_the_target_language() -> None:
+    assert errors("lesson.schema.json", fixture(LESSON) | {"title": "Fixture title"}) == set()
+    assert ("title", "oneOf") in errors("lesson.schema.json", fixture(LESSON) | {"title": {"tl": "Fixture title"}})
+
+
+def test_a_lesson_belongs_to_a_unit_not_to_another_lesson() -> None:
+    assert ("unit", "pattern") in errors("lesson.schema.json", fixture(LESSON) | {"unit": "fx:lesson:a1-u05-l02"})
+
+
+def test_an_activity_type_that_the_app_does_not_have_is_refused() -> None:
+    assert ("activities/2/type", "enum") in errors("lesson.schema.json", lesson_with_activity(type="karaoke"))
+
+
+def test_an_accepted_answer_has_text() -> None:
+    lesson = lesson_with_activity(answers=[{"slot": 0, "accepted": [{"text": ""}]}])
+    assert ("activities/2/answers/0/accepted/0/text", "minLength") in errors("lesson.schema.json", lesson)
+
+
+def test_a_gap_has_at_least_one_accepted_answer() -> None:
+    lesson = lesson_with_activity(answers=[{"slot": 0, "accepted": []}])
+    assert ("activities/2/answers/0/accepted", "minItems") in errors("lesson.schema.json", lesson)
+
+
+def test_a_step_on_the_help_path_names_its_outcome() -> None:
+    lesson = lesson_with_activity(answers=[{"slot": 0, "accepted": [{"text": "fixture"}], "steps": [{"step": "ng-1"}]}])
+    assert ("activities/2/answers/0/steps/0", "required") in errors("lesson.schema.json", lesson)
+
+
+def test_a_hint_is_written_in_english() -> None:
+    lesson = lesson_with_activity(answers=[{"slot": 0, "accepted": [{"text": "fixture"}], "hint": {"tl": "Fixture tip"}}])
+    assert ("activities/2/answers/0/hint", "required") in errors("lesson.schema.json", lesson)
+
+
+def test_a_choice_has_two_options_at_least() -> None:
+    lesson = lesson_with_activity(options=[{"tl": "Fixture option.", "correct": True}])
+    assert ("activities/2/options", "minItems") in errors("lesson.schema.json", lesson)
+
+
+def test_a_segment_is_text_or_a_gap() -> None:
+    lesson = lesson_with_activity(segments=[{"text": "Fixture", "slot": 0}])
+    assert ("activities/2/segments/0", "oneOf") in errors("lesson.schema.json", lesson)
+
+
+def test_an_answer_test_expects_a_known_verdict() -> None:
+    lesson = lesson_with_activity(answer_tests=[{"text": "fixture", "expect": "maybe"}])
+    assert ("activities/2/answer_tests/0/expect", "enum") in errors("lesson.schema.json", lesson)
+
+
+def test_a_rule_card_names_its_grammar_point() -> None:
+    lesson = fixture(LESSON)
+    card = next(a for a in lesson["activities"] if a["type"] == "rule_card")
+    del card["grammar"]
+    index = lesson["activities"].index(card)
+    assert (f"activities/{index}", "required") in errors("lesson.schema.json", lesson)
+
+
+def test_an_unknown_activity_field_is_refused() -> None:
+    assert ("activities/2", "additionalProperties") in errors("lesson.schema.json", lesson_with_activity(colour="blue"))
+
+
+def test_a_recording_names_its_variant_and_speakers() -> None:
+    lesson = fixture(LESSON)
+    listening = next(a for a in lesson["activities"] if a["step"] == "input")
+    assert listening["variant"] == "recording" and listening["speakers"]
+    listening["variant"] = "podcast"
+    listening["speakers"] = ["Speaker One"]
+    found = errors("lesson.schema.json", lesson)
+    assert ("activities/0/variant", "enum") in found
+    assert ("activities/0/speakers/0", "pattern") in found
+
+
+def test_a_typed_sentence_has_its_english_and_a_choice_has_its_help() -> None:
+    activities = {a["id"]: a for a in fixture(LESSON)["activities"]}
+    assert activities["fill-gap"]["en"] and activities["choose-sentence"]["help"]["hint"]
+    lesson = lesson_with_activity(help={"hint": {"tl": "Fixture tip"}})
+    assert ("activities/2/help/hint", "required") in errors("lesson.schema.json", lesson)
+
+
+def test_an_activity_id_is_a_slug_that_fits_in_a_path() -> None:
+    for bad in ("-x", "x" * 61):
+        assert ("activities/2/id", "pattern") in errors("lesson.schema.json", lesson_with_activity(id=bad)) or (
+            "activities/2/id",
+            "maxLength",
+        ) in errors("lesson.schema.json", lesson_with_activity(id=bad))

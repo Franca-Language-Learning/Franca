@@ -12,7 +12,7 @@ A language pack is a folder of YAML files. There is a JSON Schema (draft 2020-12
 | `sounds/<name>.yaml` | `sound.schema.json` | A sound, or a contrast between two sounds with minimal pairs |
 | `scenarios/<name>.yaml` | `scenario.schema.json` | A scenario for the AI conversation partner |
 | `course/<name>.node.yaml` | `course-node.schema.json` | A level, stage, unit or domain module in the course tree |
-| `course/<name>.lesson.yaml` | `lesson.schema.json` | A lesson |
+| `course/<name>.lesson.yaml` | `lesson.schema.json` | A lesson: its place in the unit, what it teaches and builds on, and its activities with their content, accepted answers, help ladder rungs and answer tests |
 | `course/<name>.can-do.yaml` | `can-do.schema.json` | A can-do descriptor and the items that count as evidence for it |
 | `media/<name>.yaml` | `media.schema.json` | The record of a media file, with its licence and rights details and, for audio and video, a transcript. The file itself is kept in the media store, not in the pack folder |
 | `strings/<name>.yaml` | `strings.schema.json` | Interface text, element names and the glossary in the pack's language |
@@ -56,10 +56,17 @@ Each file is checked against its schema on its own, with the format checker, and
 - In a domain module, `terminology_from` is not later than `tasks_from`.
 - In a transcript, a line or a word ends after it starts.
 - The size and hash of each media file match the media store.
+- A lesson included in a build has a unit, a position, a role and a title in both languages, and each of its activities has a type. The schema allows a lesson without them, and a title as a string, so that lesson files written before M1 still pass.
+- A gap in a typed activity has one preferred answer, each gap in the segments has an entry in answers, and a variety named in an accepted answer is one that `pack.yaml` lists.
+- The steps on the help path of a gap are steps of the activity's rule, in an order that the rule allows, and each outcome number is one that the step has.
+- Each answer test gives the verdict it expects (story E03-002).
+- A speaker named by an activity is one that `pack.yaml` lists, and a photo is a picture with a media record.
 
 ## Data that is not imported into the database
 
 `typology`, `fonts` and `reading_aids` in `pack.yaml`, and the checker rules in grammar files, have no tables. They are kept in the pack file, and where the app reads them from is worked out in story E03-002.
+
+In a lesson file, these fields are kept in `catalogue_activity_v.payload`: the hint, the help path and the note of each gap or choice, the segments and the English of a typed sentence, the options, the direction of a retrieval card, and the variant, photos and speakers of a recording. The answer tests are run by the pack builder and are not imported.
 
 The distribution of a pack version (private or shareable) is not written in `pack.yaml`. It is worked out by the pack builder from the rights of the media files in the pack.
 
