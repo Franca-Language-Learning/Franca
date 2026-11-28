@@ -134,13 +134,13 @@ ALLOWED_MEDIA_SIGNATURES = {".png": b"\x89PNG\r\n\x1a\n", ".ico": b"\x00\x00\x01
 # The number of bytes at the start of a file that are looked at to tell text from binary data. Git looks at the same
 # number of bytes for its own check (buffer_is_binary in Git's xdiff-interface.c).
 TEXT_CHECK_BYTES = 8000
-# The byte order marks that UTF-16 text starts with. UTF-16 text has NUL bytes, so it is told from binary data by these.
+# The byte order marks that UTF-16 text can start with. UTF-16 text has NUL bytes, so it is told from binary data by these.
 UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 # The one text type that _magic names.
 WEBVTT = "WebVTT subtitles"
-# File names whose lines are not fingerprinted, in whatever folder they are in. Their lines change when packages are
-# updated in either repository, so a line value would refuse a later package update in franca. The whole file still
-# has a value.
+# File names whose lines are not fingerprinted, in whatever folder they are in. The lines of the package files change
+# when packages are updated in either repository, and the lines of the Git files are common settings. A line value
+# would refuse a later package update or setting in franca. The whole file still has a value.
 NO_LINE_VALUES_NAMES = frozenset({"uv.lock", "pyproject.toml", ".gitignore", ".gitattributes"})
 
 # Common secret formats. Each pattern needs the characters that follow the prefix, so this file does not match itself.
@@ -551,15 +551,26 @@ def _file_contents(root: Path, entries: list[Entry], *, private: bool) -> Iterat
 def looks_like_text(data: bytes) -> bool:
     """Whether data is text, by its content.
 
-    Data that _magic names as media, a document, an archive or a database is binary. Data that starts with a UTF-16
-    byte order mark is text. Other data is text by the rule Git uses: there is no NUL byte in the first TEXT_CHECK_BYTES
-    bytes. The extension is not looked at, so a subtitle file or a file without an extension counts as text. Text in
-    Windows-1252 counts as text, and so does UTF-16 text with a byte order mark. UTF-16 text without one has NUL bytes
-    and counts as binary.
+    Data that _magic names as media, a document, an archive or a database is binary. UTF-16 text with a byte order
+    mark is text (see _is_utf16_text). Other data is text by the rule Git uses: there is no NUL byte in the first
+    TEXT_CHECK_BYTES bytes. The extension is not looked at, so a subtitle file or a file without an extension counts as
+    text. Text in Windows-1252 counts as text. UTF-16 text without a byte order mark has NUL bytes and counts as binary.
     """
     if _magic(data) not in (None, WEBVTT):
         return False
-    return data.startswith(UTF16_BOMS) or b"\0" not in data[:TEXT_CHECK_BYTES]
+    return _is_utf16_text(data) or b"\0" not in data[:TEXT_CHECK_BYTES]
+
+
+def _is_utf16_text(data: bytes) -> bool:
+    """Whether data starts with a UTF-16 byte order mark and its first TEXT_CHECK_BYTES bytes are UTF-16 text without
+    NUL characters. Binary data and UTF-32 text can start with the same two bytes, and they are not UTF-16 text."""
+    if not data.startswith(UTF16_BOMS):
+        return False
+    try:
+        text = codecs.getincrementaldecoder("utf-16")().decode(data[:TEXT_CHECK_BYTES], final=False)
+    except UnicodeDecodeError:
+        return False
+    return "\0" not in text
 
 
 def _is_utf8(data: bytes) -> bool:
@@ -571,17 +582,18 @@ def _is_utf8(data: bytes) -> bool:
 
 
 def _text_lines(data: bytes) -> list[str]:
-    """The lines of a text file of the private repository, in each form in which a copy may be found in franca.
+    """The lines of a text file, in each form in which a copy of a private line may be found in franca.
 
     The check of franca reads files as UTF-8 with replacement characters, so the lines read that way are found when
-    they are copied byte for byte. A file in UTF-16 or Windows-1252 is read in its own encoding as well, so a line that
-    is saved again as UTF-8 is found too.
+    they are copied byte for byte. A UTF-16 file is read as UTF-16 as well, and a line that is not valid UTF-8 is read
+    as Windows-1252 as well, so a line that is saved again as UTF-8 is found too. The other lines of a file that is
+    mostly UTF-8 are not read again, so they have no extra values.
     """
     lines = data.decode("utf-8", errors="replace").splitlines()
-    if data.startswith(UTF16_BOMS):
+    if _is_utf16_text(data):
         lines += data.decode("utf-16", errors="replace").splitlines()
     elif not _is_utf8(data):
-        lines += data.decode("cp1252", errors="replace").splitlines()
+        lines += [line for raw in data.splitlines() if not _is_utf8(raw) for line in raw.decode("cp1252", errors="replace").splitlines()]
     return lines
 
 
