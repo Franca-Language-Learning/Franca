@@ -52,6 +52,17 @@ fi
 if [[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/v1/me")" == "401" ]]; then pass "the API refuses /me without a session"; else fail "the API does not refuse /me without a session"; fi
 if [[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/v1/auth/google/start")" == "503" ]]; then pass "sign-in says it is not configured without a client secret"; else fail "sign-in without a client secret does not answer 503"; fi
 
+# The certificate for the Tailscale name comes from tailscaled, and Caddy never asks a public certificate authority for
+# one (infra/tests/caddy_tls.py). The Caddyfile is adapted by the Caddy in the image, with a name like the installer's.
+caddy_image="${FRANCA_CADDY_IMAGE:-franca/caddy:${FRANCA_VERSION:-0.1.0-dev}}"
+tls_name="franca.tail1234.ts.net"
+if adapted="$(docker run --rm -e FRANCA_TAILSCALE_NAME="$tls_name" --entrypoint caddy "$caddy_image" adapt --config /etc/caddy/Caddyfile --adapter caddyfile)" \
+    && tls_result="$(python3 -I infra/tests/caddy_tls.py "$tls_name" <<< "$adapted")"; then
+    pass "$tls_result"
+else
+    fail "Caddy's certificate settings: ${tls_result:-the Caddyfile could not be adapted}"
+fi
+
 for service in app caddy; do
     id="$("${compose[@]}" ps --quiet "$service")"
     user="$(docker inspect --format '{{.Config.User}}' "$id")"
