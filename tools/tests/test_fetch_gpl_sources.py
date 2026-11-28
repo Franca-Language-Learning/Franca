@@ -401,6 +401,17 @@ def test_two_commits_of_the_version_with_different_checksums_stop_the_script(tmp
         fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
 
 
+def test_two_commits_of_the_version_that_differ_only_in_a_download_address_give_the_oldest(tmp_path: Path) -> None:
+    """A moved upstream address with the same files and checksums is the same source."""
+    moved = "f" * 40
+    text = apkbuild(19).replace(b"https://busybox.net/downloads/", b"https://mirror.example.org/busybox/")
+    web = alpine_web({commits(): json.dumps([{"id": moved}, {"id": OLD}]).encode(), **folder_files(moved, text)})
+
+    rows = fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
+
+    assert rows[0].address == aports_file(OLD, "main/busybox/APKBUILD")
+
+
 def test_the_branch_history_is_read_on_later_pages(tmp_path: Path) -> None:
     others = [{"id": f"{n:040x}"} for n in range(100)]
     web = alpine_web({commits(): json.dumps(others).encode(), commits(page=2): json.dumps([{"id": OLD}]).encode()})

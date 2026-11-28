@@ -12,14 +12,14 @@ was built from, which is the c: line of the package in the image's /lib/apk/db/i
 the patches, and the install and trigger scripts. The APKBUILD must give the listed pkgver and pkgrel. The remote files
 in its source list are downloaded from distfiles.alpinelinux.org, in the folder of the Alpine branch, or from their own
 address when distfiles does not have them. The files in the source list are checked against their SHA-512 in the
-APKBUILD's sha512sums. The other files in the folder have no checksum in the APKBUILD and are checked by the commit
-only, which the manifest says.
+APKBUILD's sha512sums. The other files in the folder have no checksum in the APKBUILD. They are checked by the commit
+only, and this is noted in the manifest.
 
 When the commit is not known, the APKBUILD is looked up in the history of the Alpine branch (for example
 3.23-stable), in the main repository and then in the community repository, up to 500 commits back. The oldest commit
 whose pkgver and pkgrel give the listed version is used, because a version is built from the commit that brought it
 in. When two such commits name different source files or checksums, the script stops, because it cannot tell which
-one was built.
+one was built. A download address that differs between them does not count.
 
 An APKBUILD is a shell script, so its variables are expanded by running it in a shell, given with --apkbuild-shell.
 The shell reads the script on standard input. The release workflow runs the image's own shell in a container with no
@@ -464,8 +464,10 @@ def _apkbuild_from_history(
                 matches.append((commit, text, parsed))
         if matches:
             commit, text, oldest = matches[-1]
+            # A moved download address with the same files and checksums is the same source; the oldest commit's
+            # addresses are used.
             for other, _, parsed in matches[:-1]:
-                if (parsed.sources, parsed.sha512) != (oldest.sources, oldest.sha512):
+                if ([n for n, _ in parsed.sources], parsed.sha512) != ([n for n, _ in oldest.sources], oldest.sha512):
                     raise SourceNotFound(
                         f"{_label(package)}: aports commits {other} and {commit} both have this version with different "
                         "source files or checksums, so the commit that was built cannot be told."

@@ -2,14 +2,15 @@
 
 The source of these packages is attached to each Franca release (docs/verifying-releases.md, "Source of the GPL and
 LGPL packages"). This script reads the SBOM that Syft writes for an image (spdx-json) and finds the OS packages, the
-packages whose purl starts with pkg:deb/ or pkg:apk/. A package is listed when its declared or concluded licence
-names a GPL, LGPL or AGPL licence of any version, alone or in a combined expression (AND, OR, WITH). Licences that
+packages whose purl starts with pkg:deb/ or pkg:apk/. A package is listed when its declared and concluded licences,
+read together, name a GPL, LGPL or AGPL licence of any version, alone or in a combined expression (AND, OR, WITH). Licences that
 Syft could not match to an SPDX identifier are written as LicenseRef-<name>, and those are read by their name and by
 their text in the SBOM. Exceptions such as the GCC Runtime Library Exception do not matter: the package is listed.
 
 Syft names a Debian copyright file that it cannot match to SPDX identifiers by its SHA-256, as
 LicenseRef-<SHA-256>, and leaves its text out of the SBOM. That is no licence information, so such a package is
-treated like a package with no licence. Its licence can be read from the copyright file by a person and written in
+treated like a package with no licence, also when other licences of the package were read and none of them is in the
+GPL family. Its licence can be read from the copyright file by a person and written in
 tools/gpl_licence_reviewed.txt, with the LicenseRef, so that a changed copyright file needs a new review.
 
 The packages are grouped by source package, with the exact source version:
@@ -166,6 +167,16 @@ def has_licence_information(expression: str, texts: LicenceTexts) -> bool:
     return False
 
 
+def unread_copyright_files(expression: str, texts: LicenceTexts) -> list[str]:
+    """The LicenseRefs in the expression to copyright files that Syft names by their SHA-256 only, with no text."""
+    unread = []
+    for licence in _licence_ids(expression):
+        name, text = texts.get(licence, ("", ""))
+        if licence.startswith(LICENCE_REF) and CHECKSUM_NAME.match(name) and text.strip() in NO_LICENCE and licence not in unread:
+            unread.append(licence)
+    return sorted(unread)
+
+
 def read_reviewed(path: Path) -> Reviewed:
     """Reads tools/gpl_licence_reviewed.txt: distribution, source package, licence reference and the licence, on one
     line, separated by spaces. Lines starting with # are comments."""
@@ -239,12 +250,13 @@ def _purl(entry: dict[str, Any]) -> str | None:
     return None
 
 
-def _declared_licence(entry: dict[str, Any]) -> str:
-    for key in ("licenseDeclared", "licenseConcluded"):
-        value = str(entry.get(key) or "").strip()
-        if value not in NO_LICENCE:
-            return value
-    return ""
+def _licence(entry: dict[str, Any]) -> str:
+    """The declared and the concluded licence of an SBOM entry, joined with AND when both have a value."""
+    values = [str(entry.get(key) or "").strip() for key in ("licenseDeclared", "licenseConcluded")]
+    values = [value for value in values if value not in NO_LICENCE]
+    if len(values) == 2 and values[0] != values[1]:
+        return " AND ".join(f"({value})" for value in values)
+    return values[0] if values else ""
 
 
 def gpl_packages(document: dict[str, Any], installed: list[Installed] | None = None, reviewed: Reviewed | None = None) -> Findings:
@@ -276,13 +288,16 @@ def gpl_packages(document: dict[str, Any], installed: list[Installed] | None = N
         source, _, source_version = upstream.partition("@")
         key = (distribution, release, source or name, source_version or version)
         in_sbom.add((distribution, key[2], key[3]))
-        licence = _declared_licence(entry)
-        if not has_licence_information(licence, texts):
-            reference = licence or "NOASSERTION"
-            licence = (reviewed or {}).get((distribution, key[2], reference), "")
-            if not licence:
+        licence = _licence(entry)
+        readable = has_licence_information(licence, texts)
+        unread = unread_copyright_files(licence, texts)
+        if not readable or (unread and not is_gpl_family(licence, texts)):
+            reference = " ".join(unread) or licence or "NOASSERTION"
+            licence_from_review = (reviewed or {}).get((distribution, key[2], reference), "")
+            if not licence_from_review:
                 unknown.setdefault((distribution, key[2], reference), []).append(f"{name} {version}")
                 continue
+            licence = f"({licence}) AND ({licence_from_review})" if readable else licence_from_review
         if not is_gpl_family(licence, texts):
             others.setdefault(key, set()).add(licence)
             continue

@@ -434,3 +434,47 @@ def test_the_os_source_packages_that_are_not_listed_are_printed_with_their_licen
     assert gpl.main([str(sbom_path)]) == 0
 
     assert "debian 13 zlib 1:1.3.dfsg-3.1  Zlib" in capsys.readouterr().out
+
+
+# A copyright file named by its checksum next to a licence that was read (second review of pull request #50, R2 and R3)
+
+CHECKSUM = "LicenseRef-" + "d" * 64
+CHECKSUM_INFO = [{"licenseId": CHECKSUM, "name": "sha256:" + "d" * 64, "extractedText": "NOASSERTION"}]
+
+
+def test_a_named_licence_next_to_a_copyright_file_with_no_text_is_not_enough() -> None:
+    """MIT may cover one part of the package, and the copyright file that Syft could not read may name the GPL."""
+    document = sbom(package(f"pkg:deb/debian/made-up@1.0-1?{DEBIAN}", f"MIT AND {CHECKSUM}"), extracted=CHECKSUM_INFO)
+
+    found = gpl.gpl_packages(document)
+
+    assert found.packages == []
+    assert found.not_listed == []
+    assert found.unknown == [f"debian made-up {CHECKSUM} (made-up 1.0-1)"]
+
+
+def test_a_reviewed_licence_completes_a_named_licence_next_to_a_copyright_file_with_no_text() -> None:
+    document = sbom(package(f"pkg:deb/debian/made-up@1.0-1?{DEBIAN}", f"MIT AND {CHECKSUM}"), extracted=CHECKSUM_INFO)
+
+    found = gpl.gpl_packages(document, reviewed={("debian", "made-up", CHECKSUM): "GPL-2.0-or-later"})
+
+    assert [(p.source, p.licences) for p in found.packages] == [("made-up", [f"(MIT AND {CHECKSUM}) AND (GPL-2.0-or-later)"])]
+    assert found.unknown == []
+
+
+def test_a_gpl_licence_next_to_a_copyright_file_with_no_text_is_listed_without_a_review() -> None:
+    document = sbom(package(f"pkg:deb/debian/made-up@1.0-1?{DEBIAN}", f"GPL-2.0-only AND {CHECKSUM}"), extracted=CHECKSUM_INFO)
+
+    found = gpl.gpl_packages(document)
+
+    assert [p.source for p in found.packages] == ["made-up"]
+    assert found.unknown == []
+
+
+def test_the_declared_and_the_concluded_licences_are_read_together() -> None:
+    """Syft writes the licences that it read in a copyright file as declared, and the checksum reference as concluded."""
+    document = sbom(package(f"pkg:deb/debian/made-up@1.0-1?{DEBIAN}", declared="MIT", concluded=CHECKSUM), extracted=CHECKSUM_INFO)
+
+    assert gpl.gpl_packages(document).unknown == [f"debian made-up {CHECKSUM} (made-up 1.0-1)"]
+    concluded_gpl = sbom(package(f"pkg:deb/debian/sed@4.9-2?{DEBIAN}", declared="MIT", concluded="GPL-3.0-or-later"))
+    assert [p.licences for p in gpl.gpl_packages(concluded_gpl).packages] == [["(MIT) AND (GPL-3.0-or-later)"]]

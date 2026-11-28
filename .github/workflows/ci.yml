@@ -263,7 +263,8 @@ jobs:
       # same scripts are run here on the images built above, so that a package whose exact source cannot be found is seen
       # before a release. Nothing is attached, and the archives are deleted after their size is printed. It is run once a
       # week and on pull requests that change the scripts, release.yml or this workflow. Pull requests that update the
-      # images (mostly from Renovate) are left to the weekly run, so that a slow or refusing mirror does not hold them up.
+      # images (mostly from Renovate) are left to the weekly run, so that they are not held up when a mirror is slow or
+      # refuses downloads.
       - name: Check whether the GPL source needs to be tried
         id: gpl-source-changes
         if: github.event_name == 'pull_request'

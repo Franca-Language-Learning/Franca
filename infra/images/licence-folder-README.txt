@@ -62,5 +62,5 @@ Lesser General Public License, such as bash in Debian and BusyBox in Alpine. The
 code, at the versions in this image, is attached to the Franca release with the same
 version as this image's tag. SOURCE.txt has the address of that release page. There,
 the files franca-<version>-gpl-source-<distribution>-<release>.tar have the source, and
-franca-<image>-<version>-gpl-source.manifest.tsv lists the files of this image, with
-their licences, their SHA-256 checksums and the archive that each one is in.
+franca-<image>-<version>-gpl-source.manifest.tsv lists the files of this image with
+their licences and SHA-256 checksums, and the archive that each one is in.

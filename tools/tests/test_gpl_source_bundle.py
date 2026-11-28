@@ -103,40 +103,70 @@ def steps_by_name(job: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {str(step.get("name", step.get("uses", ""))): step for step in job["steps"]}
 
 
-def test_the_release_downloads_the_source_before_the_image_is_pushed() -> None:
-    jobs = workflow("release.yml")["jobs"]
-    images = jobs["images"]
-    names = [str(step.get("name", step.get("uses", ""))) for step in images["steps"]]
-    source = next(n for n in names if n.startswith("Download the source of the GPL"))
-    login = next(n for n in names if n.startswith("docker/login-action"))
+def step_names(job: dict[str, Any]) -> list[str]:
+    return [str(step.get("name", step.get("uses", ""))) for step in job["steps"]]
 
-    assert names.index(source) < names.index("Push") < names.index("Sign the image")
-    # The registry login, and with it a token that can push, comes after the downloads from outside GitHub.
-    assert names.index(source) < names.index(login)
-    run = steps_by_name(images)[source]["run"]
-    assert "tools/gpl-source-bundle.sh" in run
-    assert "unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL" in run
-    assert "gpl-source" not in jobs
-    assert jobs["release"]["needs"] == "images"
+
+def test_no_image_is_pushed_before_all_the_images_and_the_packing_have_passed() -> None:
+    """The images are built, scanned and given their source in one job for each image. The pushes are in a later job,
+    which needs the packing job, which needs all the build jobs, so a failure in any image leaves nothing on ghcr.io."""
+    jobs = workflow("release.yml")["jobs"]
+
+    assert list(jobs) == ["build", "pack", "publish", "release"]
+    assert jobs["pack"]["needs"] == "build"
+    assert jobs["publish"]["needs"] == "pack"
+    assert jobs["release"]["needs"] == "publish"
+    assert jobs["build"]["strategy"]["matrix"]["image"] == IMAGES == jobs["publish"]["strategy"]["matrix"]["image"]
+    for job_id, job in jobs.items():
+        pushes = "skopeo copy" in run_steps(job) or any("login-action" in str(step.get("uses", "")) for step in job["steps"])
+        assert pushes == (job_id == "publish"), job_id
+
+
+def test_the_jobs_that_download_from_outside_github_have_read_permission_only() -> None:
+    jobs = workflow("release.yml")["jobs"]
+
+    assert jobs["build"]["permissions"] == {"contents": "read"}
+    assert jobs["pack"]["permissions"] == {"contents": "read"}
+    assert "environment" not in jobs["build"]
+    assert "environment" not in jobs["pack"]
+    assert "tools/gpl-source-bundle.sh" in run_steps(jobs["build"])
+    assert "tools/pack_gpl_sources.py" in run_steps(jobs["pack"])
+
+
+def test_a_publish_job_is_not_cancelled_between_its_push_and_its_signature() -> None:
+    publish = workflow("release.yml")["jobs"]["publish"]
+    names = step_names(publish)
+
+    assert publish["strategy"]["fail-fast"] is False
+    assert names.index("Push") < names.index("Sign the image") < names.index("Attach the build provenance")
 
 
 def test_the_pushed_image_is_the_scanned_oci_archive() -> None:
-    images = workflow("release.yml")["jobs"]["images"]
-    steps = steps_by_name(images)
+    jobs = workflow("release.yml")["jobs"]
+    build, publish = steps_by_name(jobs["build"]), steps_by_name(jobs["publish"])
 
-    assert "type=oci,dest=image-oci.tar" in steps["Build"]["with"]["outputs"]
-    assert steps["Build"]["with"].get("push") in (None, False)
-    assert "oci-archive:image-oci.tar" in steps["Make the SBOM"]["run"]
-    assert "--preserve-digests" in steps["Push"]["run"]
+    assert "type=oci,dest=image-oci.tar" in build["Build"]["with"]["outputs"]
+    assert build["Build"]["with"].get("push") in (None, False)
+    assert "oci-archive:image-oci.tar" in build["Make the SBOM"]["run"]
+    uploads = [step["with"] for step in jobs["build"]["steps"] if "upload-artifact" in str(step.get("uses", ""))]
+    assert {"name": "oci-${{ matrix.image }}", "path": "image-oci.tar"}.items() <= next(
+        u for u in uploads if u["path"] == "image-oci.tar"
+    ).items()
+    downloads = [step["with"] for step in jobs["publish"]["steps"] if "download-artifact" in str(step.get("uses", ""))]
+    assert {"name": "oci-${{ matrix.image }}"} in downloads
+    assert "--preserve-digests" in publish["Push"]["run"]
     for name in ("Sign the image", "Record the digest"):
-        assert "steps.push.outputs.digest" in steps[name]["env"]["DIGEST"]
+        assert "steps.push.outputs.digest" in publish[name]["env"]["DIGEST"]
+    for name in ("Attach the build provenance", "Attach the SBOM"):
+        assert "steps.push.outputs.digest" in publish[name]["with"]["subject-digest"]
 
 
-def test_the_release_packs_the_source_and_attests_the_attachments() -> None:
+def test_the_release_attaches_the_packed_source_and_attests_the_attachments() -> None:
     release = workflow("release.yml")["jobs"]["release"]
     steps = steps_by_name(release)
 
-    assert "tools/pack_gpl_sources.py" in steps["Pack the GPL source"]["run"]
+    downloads = [step["with"] for step in release["steps"] if "download-artifact" in str(step.get("uses", ""))]
+    assert {"name": "gpl-attachments", "path": "assets"} in downloads
     attest = next(step for name, step in steps.items() if name.startswith("Attach the build provenance"))
     subjects = attest["with"]["subject-path"].split()
     assert subjects == ["assets/franca-installer.zip", "assets/franca-*-gpl-source-*.tar", "assets/franca-*-gpl-source.manifest.tsv"]

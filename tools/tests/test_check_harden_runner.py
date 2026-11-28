@@ -303,5 +303,6 @@ def test_the_jobs_in_this_repository_are_found() -> None:
         ("ci.yml", "container-bundle"),
         ("content-guard.yml", "content-guard"),
         ("osv-scanner.yml", "osv-scan"),
-        ("release.yml", "images"),
+        ("release.yml", "build"),
+        ("release.yml", "publish"),
     } <= jobs
