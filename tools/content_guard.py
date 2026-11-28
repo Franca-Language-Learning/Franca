@@ -139,8 +139,8 @@ UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 # The one text type that _magic names.
 WEBVTT = "WebVTT subtitles"
 # File names whose lines are not fingerprinted, in whatever folder they are in. The lines of the package files change
-# when packages are updated in either repository, and the lines of the Git files are common settings. A line value
-# would refuse a later package update or setting in franca. The whole file still has a value.
+# when packages are updated in either repository, and the lines of the Git files are common settings. With line values,
+# a later package update or change of settings in franca could be refused. The whole file still has a value.
 NO_LINE_VALUES_NAMES = frozenset({"uv.lock", "pyproject.toml", ".gitignore", ".gitattributes"})
 # Licence files, by their name up to the first dot, so LICENSE, LICENSE.md and COPYING.LESSER are all licence files.
 # Their lines are not fingerprinted either, because licence texts are standard text that is in franca as well.
