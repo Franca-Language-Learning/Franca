@@ -221,9 +221,11 @@ jobs:
           persist-credentials: false
       # TEMPORARY (PR #50, review item M2): the SBOM entries of the Debian runtime libraries, to be removed.
       - name: TEMPORARY look at the SBOM entries of gcc-14 and libxcrypt
+        env:
+          BASE_IMAGE: "python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b"  # renovate: image
         run: |
           syft="$(python3 -I tools/install_program.py syft)"
-          base="python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b"  # renovate: image
+          base="$BASE_IMAGE"
           mkdir -p m2
           docker pull -q "$base"
           "$syft" scan "docker:$base" --output "spdx-json=m2/python-base.spdx.json"
