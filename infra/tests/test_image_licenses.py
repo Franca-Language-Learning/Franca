@@ -109,6 +109,48 @@ def test_each_file_copied_into_the_final_stage_from_another_stage_has_its_licenc
             )
 
 
+def uncollected_programs(dockerfile: str) -> list[str]:
+    """The programs copied into the final stage from a build stage that has no collect-go-licenses call for them.
+
+    A program is a file copied from /out/ or from a bin folder. Counting Go builds is not enough, because a program made
+    with `go install`, or a second program in a stage that collects the licences of another, would not be noticed.
+    """
+    *build_stages, final_stage = stages(dockerfile)
+    by_name = {stage_name(stage): "\n".join(instructions(stage)) for stage in build_stages}
+    missing: list[str] = []
+    for instruction in instructions(final_stage):
+        copy = re.match(r"COPY\s+(?:--\S+\s+)*--from=(\S+)\s+(.*)", instruction)
+        if not copy or copy[1] not in by_name:
+            continue
+        *sources, _destination = copy[2].split()
+        for source in sources:
+            if not re.match(r"/out/|.*/bin/", source):
+                continue
+            if not re.search(rf"\bcollect-go-licenses /licenses/\S+ {re.escape(source)}(?:\s|$)", by_name[copy[1]]):
+                missing.append(f"{copy[1]}:{source}")
+    return missing
+
+
+@pytest.mark.parametrize("image", published_images())
+def test_each_program_copied_into_the_final_stage_has_its_own_licence_step(image: str) -> None:
+    missing = uncollected_programs((IMAGES / f"{image}.Dockerfile").read_text())
+    assert not missing, f"{image}.Dockerfile copies programs whose licences are not collected: {', '.join(missing)}"
+
+
+def test_a_second_program_in_a_collecting_stage_is_noticed() -> None:
+    dockerfile = (
+        "FROM golang AS tools\n"
+        "RUN go build -o /out/one ./cmd/one && go install example.com/two@v1.0.0\n"
+        "RUN collect-go-licenses /licenses/one /out/one /src/one\n"
+        "FROM debian\n"
+        "COPY --from=tools /out/one /usr/local/bin/one\n"
+        "COPY --from=tools /go/bin/two /usr/local/bin/two\n"
+        "COPY --from=tools /licenses/ /usr/share/licenses/franca/\n"
+    )
+
+    assert uncollected_programs(dockerfile) == ["tools:/go/bin/two"]
+
+
 @pytest.mark.parametrize("image", published_images())
 def test_nothing_is_downloaded_into_the_final_stage_without_a_licence_step(image: str) -> None:
     final_stage = stages((IMAGES / f"{image}.Dockerfile").read_text())[-1]
@@ -124,6 +166,14 @@ def test_the_updater_image_has_the_docker_command_built_with_its_licences() -> N
     dockerfile = (IMAGES / "updater.Dockerfile").read_text()
     assert "collect-go-licenses /licenses/docker /out/docker /src/docker-cli" in dockerfile
     assert "COPY --from=tools /out/docker /usr/local/bin/docker" in dockerfile
+
+
+def test_the_version_stamps_of_the_docker_command_are_read_from_the_checkout() -> None:
+    """Renovate updates the tag and the commit of docker/cli, and a version typed into the build flags would be left behind."""
+    dockerfile = (IMAGES / "updater.Dockerfile").read_text()
+    assert "version=\"$(git describe --tags --exact-match | sed 's/^v//')\"" in dockerfile
+    assert "github.com/docker/cli/cli/version.Version=$version" in dockerfile
+    assert "github.com/docker/cli/cli/version.GitCommit=$(git rev-parse --short HEAD)" in dockerfile
 
 
 @pytest.mark.parametrize("image", published_images())

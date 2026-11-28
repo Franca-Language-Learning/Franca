@@ -10,7 +10,7 @@ packages with the licence named in their metadata.
 
 Some wheels contain compiled code from other projects, such as OpenSSL and Rust libraries in cryptography, which is
 listed in an SBOM in .dist-info/sboms/ (core metadata 2.5, PEP 770). The SBOMs are copied to OUT/<name>-<version>/sboms/,
-and the package's line in packages.txt says so. The SBOMs name the licences of those libraries, but the wheels do not
+and this is noted on the package's line in packages.txt. The SBOMs name the licences of those libraries, but the wheels do not
 have their licence texts.
 
 The collection stops with exit code 1 if a package has no licence file, because its notice would be missing from the

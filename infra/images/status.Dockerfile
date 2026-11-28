@@ -25,8 +25,8 @@ FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada1
 # to healthchecks.io (infra/status/entrypoint.sh), because it can read the address from standard input. Both packages
 # come from the Alpine release of the base image, which is named by digest.
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates curl
-# The licence files of the Alpine packages in the image, from their -doc packages, and the list of the packages with
-# their licences (tools/collect-alpine-licenses.sh). The step is after the last apk command, so the list matches the image.
+# The list of the Alpine packages in the image with their licences (tools/collect-alpine-licenses.sh). The step is
+# after the last apk command, so the list matches the image.
 RUN --mount=type=bind,source=tools/collect-alpine-licenses.sh,target=/tmp/collect-alpine-licenses.sh \
     sh /tmp/collect-alpine-licenses.sh /usr/share/licenses/franca/alpine
 RUN addgroup -g 10005 -S status && adduser -u 10005 -S -G status -H status \

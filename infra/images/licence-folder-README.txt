@@ -28,8 +28,10 @@ client/     In the caddy image: THIRD-PARTY-LICENSES.txt, with the licences of t
 
 alpine/     In the caddy, status and tailscale images: packages.txt lists the Alpine
             packages in the image with their licence names. Alpine publishes licence
-            files for few of its packages. Where there are any for the packages in
-            the image, they are in other folders in alpine/, from the -doc packages.
+            files for few of its packages, mostly in -doc packages, which are not
+            installed in the image. None of the packages in this image has licence
+            files at present. If a package with licence files is added, its files
+            are in another folder in alpine/.
 
 Other       The licence files of the Go modules in a program that was built for the
 folders     image (caddy, restic, gatus, tailscale, docker, docker-compose, cosign).

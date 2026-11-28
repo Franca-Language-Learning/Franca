@@ -10,7 +10,8 @@
 # The docker command is built here from its release too. Docker builds it in GOPATH mode, so the published binary has no
 # module information and its modules cannot be read from it for the licence folder. The docker/cli repository has its
 # module file as vendor.mod, which is linked as go.mod for a build in module mode from the vendor folder, with the build
-# tag and version stamps of Docker's own build (scripts/build/binary and .variables in that repository).
+# tag and version stamps of Docker's own build (scripts/build/binary and .variables in that repository). The version and
+# the short commit in the stamps are read from the checkout, so they match the tag and commit that Renovate updates.
 FROM golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS tools
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 # Each tag is checked against its commit, so a moved tag is noticed.
@@ -28,9 +29,10 @@ RUN git clone --quiet --depth 1 --branch v29.10.0 https://github.com/docker/cli 
     && cd /src/docker-cli \
     && test "$(git rev-parse HEAD)" = fdd4b8e5da335e1d0d83d29af5045f57280cd694 \
     && ln -s vendor.mod go.mod && ln -s vendor.sum go.sum \
+    && version="$(git describe --tags --exact-match | sed 's/^v//')" \
     && go build -mod=vendor -tags grpcnotrace -o /out/docker \
-        -ldflags "-s -w -X github.com/docker/cli/cli/version.Version=29.10.0 \
-            -X github.com/docker/cli/cli/version.GitCommit=fdd4b8e" \
+        -ldflags "-s -w -X github.com/docker/cli/cli/version.Version=$version \
+            -X github.com/docker/cli/cli/version.GitCommit=$(git rev-parse --short HEAD)" \
         ./cmd/docker \
     && go version -m /out/docker | head -4
 COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses

@@ -35,8 +35,8 @@ FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20f
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 # Security fixes from Alpine that came out after the base image was built are installed here.
 RUN apk upgrade --no-cache
-# The licence files of the Alpine packages in the image, from their -doc packages, and the list of the packages with
-# their licences (tools/collect-alpine-licenses.sh). The step is after the last apk command, so the list matches the image.
+# The list of the Alpine packages in the image with their licences (tools/collect-alpine-licenses.sh). The step is
+# after the last apk command, so the list matches the image.
 RUN --mount=type=bind,source=tools/collect-alpine-licenses.sh,target=/tmp/collect-alpine-licenses.sh \
     sh /tmp/collect-alpine-licenses.sh /usr/share/licenses/franca/alpine
 RUN addgroup -g 10002 -S caddyuser && adduser -u 10002 -S -G caddyuser -H caddyuser \

@@ -39,15 +39,20 @@ escape() {
     printf '%s' "$1" | awk '{ s = ""; for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); if (c ~ /[A-Z]/) s = s "!" tolower(c); else s = s c } printf "%s", s }'
 }
 
-# Copies the licence, copying, notice and patents files at the top of folder $1 to folder $2. When there are none, the
-# file named for module version $4 (module@version) in the statements list is copied, and $3 is recorded as missing if
-# there is no such file.
+# Copies the licence, copying, notice and patents files at the top of folder $1 to folder $2. Source and data files
+# with such names (license.go, notice_test.go) are not licence files and are skipped. When there are none, the file
+# named for module version $4 (module@version) in the statements list is copied, and $3 is recorded as missing if there
+# is no such file.
 copy_licences() {
     copied=0
     for file in "$1"/*; do
         [ -f "$file" ] || continue
         name="$(basename "$file")"
-        case "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" in
+        lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+        case "$lower" in
+            *.go | *.s | *.c | *.h | *.py | *.js | *.json | *.yaml | *.yml) continue ;;
+        esac
+        case "$lower" in
             licen[cs]e* | copying* | notice* | patents* | copyright* | unlicense*)
                 mkdir -p "$2"
                 cp "$file" "$2/$name"

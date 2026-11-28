@@ -150,6 +150,30 @@ def test_a_module_without_a_licence_file_fails_the_script(fake_go: Path, tmp_pat
     assert "golang.org/x/net v0.62.0" in result.stderr
 
 
+@pytest.mark.parametrize("source_file", ["license.go", "notice_test.go", "LICENSE.json"])
+def test_a_source_file_named_like_a_licence_is_not_counted_as_a_licence_file(fake_go: Path, tmp_path: Path, source_file: str) -> None:
+    net = fake_go / "modcache" / "golang.org" / "x" / "net@v0.62.0"
+    os.remove(net / "LICENSE")
+    os.remove(net / "PATENTS")
+    write(net / source_file, "package net\n")
+
+    result = run(fake_go, tmp_path / "out", str(fake_go / "source"))
+
+    assert result.returncode == 1
+    assert "golang.org/x/net v0.62.0" in result.stderr
+    assert not (tmp_path / "out" / "golang.org" / "x" / "net@v0.62.0" / source_file).exists()
+
+
+def test_a_source_file_named_like_a_licence_is_not_copied_next_to_the_licence(fake_go: Path, tmp_path: Path) -> None:
+    write(fake_go / "source" / "license.go", "package program\n")
+    out = tmp_path / "out"
+
+    result = run(fake_go, out, str(fake_go / "source"))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sorted(p.name for p in (out / "example.com" / "program@source").iterdir()) == ["LICENSE"]
+
+
 def test_a_module_listed_with_a_licence_statement_gets_that_file(fake_go: Path, tmp_path: Path) -> None:
     net = fake_go / "modcache" / "golang.org" / "x" / "net@v0.62.0"
     os.remove(net / "LICENSE")

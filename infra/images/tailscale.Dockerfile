@@ -24,9 +24,9 @@ RUN git clone --quiet --depth 1 --branch v1.104.7 https://github.com/tailscale/t
         ./cmd/tailscale ./cmd/tailscaled ./cmd/containerboot
 COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
 COPY tools/go-licence-statements.txt /usr/local/share/franca/
-RUN for program in tailscale tailscaled containerboot; do \
-        collect-go-licenses /licenses/tailscale "/out/$program" /src/tailscale || exit 1; \
-    done
+RUN collect-go-licenses /licenses/tailscale /out/tailscale /src/tailscale \
+    && collect-go-licenses /licenses/tailscale /out/tailscaled /src/tailscale \
+    && collect-go-licenses /licenses/tailscale /out/containerboot /src/tailscale
 
 FROM tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
 COPY --from=tailscale /out/tailscale /out/tailscaled /out/containerboot /usr/local/bin/
@@ -37,8 +37,8 @@ COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.tx
 COPY --from=tailscale /licenses/ /usr/share/licenses/franca/
 # Security fixes from Alpine that came out after the base image was built are installed here.
 RUN apk upgrade --no-cache
-# The licence files of the Alpine packages in the image, from their -doc packages, and the list of the packages with
-# their licences (tools/collect-alpine-licenses.sh). The step is after the last apk command, so the list matches the image.
+# The list of the Alpine packages in the image with their licences (tools/collect-alpine-licenses.sh). The step is
+# after the last apk command, so the list matches the image.
 RUN --mount=type=bind,source=tools/collect-alpine-licenses.sh,target=/tmp/collect-alpine-licenses.sh \
     sh /tmp/collect-alpine-licenses.sh /usr/share/licenses/franca/alpine
 RUN addgroup -g 10004 -S tailscale && adduser -u 10004 -S -G tailscale -H tailscale \
