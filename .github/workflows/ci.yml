@@ -221,25 +221,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      # TEMPORARY (PR #50): the build and push commands of release.yml, tried on a small image, to be removed.
-      - name: TEMPORARY try the release workflow's build and push commands
-        env:
-          BUILDKIT_IMAGE: "moby/buildkit:buildx-stable-1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"  # renovate: image
-        run: |
-          mkdir -p rehearsal && cd rehearsal
-          printf 'FROM scratch\nCOPY file /file\n' > Dockerfile
-          echo made-up > file
-          docker buildx create --name rehearsal --driver docker-container --driver-opt "image=$BUILDKIT_IMAGE"
-          docker buildx build --builder rehearsal --tag rehearsal/image:1 --output type=docker --output type=oci,dest=image-oci.tar .
-          docker image inspect rehearsal/image:1 --format '{{.Id}}'
-          skopeo --version
-          expected="$(tar -xOf image-oci.tar index.json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["manifests"][0]["digest"])')"
-          skopeo copy --preserve-digests --digestfile pushed-digest.txt oci-archive:image-oci.tar dir:copied
-          echo "expected $expected, copied $(cat pushed-digest.txt)"
-          test "$(cat pushed-digest.txt)" = "$expected"
-          syft="$(python3 -I ../tools/install_program.py syft)"
-          "$syft" scan oci-archive:image-oci.tar --output spdx-json=/dev/null
-          docker buildx rm rehearsal
       # The same check is run with the server's tests. In this job the registries can be reached, so the digest of an
       # image that has none is printed in the log.
       - name: Check that images and sources are pinned

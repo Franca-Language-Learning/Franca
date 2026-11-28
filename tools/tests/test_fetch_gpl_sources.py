@@ -318,11 +318,14 @@ def test_an_apkbuild_is_read_by_a_shell_with_its_variables_expanded() -> None:
     assert parsed.sha512["0001-made-up.patch"] == sha512(PATCH)
 
 
-def test_the_aports_folder_is_downloaded_at_the_commit_that_the_package_was_built_from(tmp_path: Path) -> None:
+def test_the_aports_folder_is_downloaded_at_the_commit_that_the_package_was_built_from(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     web = alpine_web()
 
     rows = fetch.fetch_sources([built_package()], tmp_path, web, SHELL)
 
+    assert f"aports commit {BUILT}, from the image's package database" in capsys.readouterr().out
     folder = tmp_path / "alpine" / "busybox-1.37.0-r19"
     assert sorted(p.name for p in folder.iterdir()) == [
         "0001-made-up.patch",
@@ -363,7 +366,9 @@ def test_a_package_in_the_community_repository_is_found_there(tmp_path: Path) ->
     assert rows[0].address == aports_file(BUILT, "community/busybox/APKBUILD")
 
 
-def test_without_the_commit_the_oldest_commit_of_the_version_in_the_branch_history_is_used(tmp_path: Path) -> None:
+def test_without_the_commit_the_oldest_commit_of_the_version_in_the_branch_history_is_used(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """A version is built from the commit that brought it in. Later commits with the same version, such as a new
     maintainer line, are not built."""
     later = "d" * 40
@@ -377,6 +382,7 @@ def test_without_the_commit_the_oldest_commit_of_the_version_in_the_branch_histo
     rows = fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
 
     assert rows[0].address == aports_file(OLD, "main/busybox/APKBUILD")
+    assert f"aports commit {OLD}, the oldest commit of this version in the branch history" in capsys.readouterr().out
 
 
 def test_two_commits_of_the_version_with_different_checksums_stop_the_script(tmp_path: Path) -> None:

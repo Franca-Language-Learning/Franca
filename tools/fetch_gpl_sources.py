@@ -34,12 +34,13 @@ another version is not used in its place.
 
 DIR has a folder for each source package: debian/<source>_<version>/ or alpine/<origin>-<version>/. The manifest is
 a tab-separated list of the files, with the package, version, licence, size, SHA-256, what the file was checked
-against, and the address that it was downloaded from. Only the Python standard library is needed, and the code is kept to syntax that Python 3.10
-reads, so the runner's own Python can run it.
+against, and the address that it was downloaded from. Only the Python standard library is needed, and the code is
+kept to syntax that Python 3.10 reads, so the runner's own Python can run it.
 
 A download that fails with a connection error, a timeout, HTTP 403, 418, 429 or 5xx is tried up to four times, after
 waits of 5, 15 and 45 seconds (or the server's Retry-After, up to a minute). Each wait is printed with its reason.
-After that, the script stops with a message that names the package and the address. HTTP 404 and 410 count as "not there", and the next address is tried.
+After that, the script stops with a message that names the package and the address. HTTP 404 and 410 count as "not
+there", and the next address is tried.
 """
 
 from __future__ import annotations
@@ -524,8 +525,10 @@ def fetch_alpine(package: dict[str, Any], folder: Path, download: Download, shel
     commit = str(package.get("commit") or "")
     if commit:
         repository, text, apkbuild = _apkbuild_at_commit(package, folder, download, shell, commit)
+        print(f"  aports commit {commit}, from the image's package database", flush=True)
     else:
         repository, commit, text, apkbuild = _apkbuild_from_history(package, folder, download, shell)
+        print(f"  aports commit {commit}, the oldest commit of this version in the branch history", flush=True)
     for name, _ in apkbuild.sources:
         _check_name(name, _label(package))
         if name not in apkbuild.sha512:
