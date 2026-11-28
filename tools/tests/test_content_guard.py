@@ -345,6 +345,86 @@ def test_a_path_with_dots_or_empty_parts_is_fingerprinted(path: str) -> None:
     assert guard.is_fingerprinted(path)
 
 
+# --- line fingerprints for text files, whatever their extension
+
+VTT = f"WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n{LONG_LINE}\n"
+SRT = f"1\n00:00:01,000 --> 00:00:04,000\n{LONG_LINE}\n\n"
+NO_EXTENSION = f"Notities voor les drie\n{LONG_LINE}\n"
+
+
+def line_values(values: set[str]) -> set[str]:
+    return {value for value in values if value.startswith("line:")}
+
+
+@pytest.mark.parametrize(
+    "path,text",
+    [
+        ("media-notes/les-01.vtt", VTT),
+        ("media-notes/les-01.srt", SRT),
+        ("notes/LES-DRIE", NO_EXTENSION),
+        ("notes/woorden.po", f'msgid "kaas"\nmsgstr "{LONG_LINE}"\n'),
+        ("notes/liedje.lrc", f"[00:12.00]{LONG_LINE}\n"),
+        ("notes/les.ass", f"Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{LONG_LINE}\n"),
+        ("notes/words.tsv", f"kaas\t{LONG_LINE}\n"),
+    ],
+    ids=["vtt", "srt", "no-extension", "po", "lrc", "ass", "tsv"],
+)
+def test_the_lines_of_a_text_file_are_fingerprinted_whatever_its_extension(tmp_path: Path, path: str, text: str) -> None:
+    root = content_checkout(tmp_path / "content", {path: text})
+    values = guard.make_fingerprints(root, KEY)
+    assert values == values_of(text)
+    assert line_values(values)
+
+
+def test_a_binary_file_with_a_text_extension_has_a_whole_file_fingerprint_only(tmp_path: Path) -> None:
+    data = PNG + f"\n{LONG_LINE}\n".encode()
+    root = content_checkout(tmp_path / "content", {})
+    (root / "notes").mkdir()
+    (root / "notes" / "les.txt").write_bytes(data)
+    git(root, "add", "notes/les.txt")
+    values = guard.make_fingerprints(root, KEY)
+    assert values == {guard.Fingerprints(key=KEY, values=frozenset()).of_file(data)}
+    assert line_values(values) == set()
+
+
+def test_a_text_file_that_is_not_utf_8_is_fingerprinted_line_by_line(tmp_path: Path) -> None:
+    # Subtitles from the web are often in Windows-1252. The guard reads lines as UTF-8 with replacement characters, so
+    # the same bytes give the same values when they are copied into this repository.
+    data = f"1\n00:00:01,000 --> 00:00:04,000\n{LONG_LINE}\n".encode("cp1252")
+    root = content_checkout(tmp_path / "content", {})
+    (root / "les.srt").write_bytes(data)
+    git(root, "add", "les.srt")
+    copied_line = data.decode("utf-8", errors="replace").splitlines()[2]
+    assert guard.Fingerprints(key=KEY, values=frozenset()).of_line(copied_line) <= guard.make_fingerprints(root, KEY)
+    pasted = b"intro\n" + LONG_LINE.encode("cp1252") + b"\n"
+    assert check("docs/notes.txt", pasted, guard.Fingerprints(key=KEY, values=frozenset(guard.make_fingerprints(root, KEY))))
+
+
+@pytest.mark.parametrize(
+    "data,expected",
+    [
+        (b"", True),
+        (VTT.encode(), True),
+        (b"\xef\xbb\xbf" + SRT.encode(), True),  # with a UTF-8 byte order mark
+        (LONG_LINE.encode("cp1252"), True),
+        (PNG, False),
+        (b"text\x00more text", False),
+        (b"a" * 9000 + b"\x00", True),  # a NUL byte after the first part, as Git decides
+    ],
+    ids=["empty", "vtt", "bom", "cp1252", "png", "nul", "late-nul"],
+)
+def test_text_is_told_from_binary_data_by_its_content(data: bytes, expected: bool) -> None:
+    assert guard.looks_like_text(data) is expected
+
+
+def test_a_line_of_a_subtitle_file_in_the_fixture_pack_stops_the_refresh(tmp_path: Path) -> None:
+    content = committed_checkout(tmp_path / "content", {"media-notes/les-01.vtt": VTT})
+    public = public_checkout(tmp_path / "franca", {"packs/fixture/a.yaml": f"prompt: {LONG_LINE}\n"})
+    values, message = refresh(content, public)
+    assert values is None
+    assert "packs/fixture/a.yaml has lines that are in media-notes/les-01.vtt" in message
+
+
 # --- files that are tracked but not in the work tree
 
 

@@ -130,7 +130,9 @@ MEDIA_EXTENSIONS = {
 # The first bytes that an allowed media file must start with, so a file in an allowed folder is what its name says.
 ALLOWED_MEDIA_SIGNATURES = {".png": b"\x89PNG\r\n\x1a\n", ".ico": b"\x00\x00\x01\x00"}
 
-TEXT_EXTENSIONS_FOR_FINGERPRINTS = {".yaml", ".yml", ".md", ".txt", ".csv", ".tsv", ".json", ".srt", ".vtt", ".html"}
+# The number of bytes at the start of a file that are looked at to tell text from binary data. Git looks at the same
+# number of bytes for its own check (buffer_is_binary in Git's xdiff-interface.c).
+TEXT_CHECK_BYTES = 8000
 
 # Common secret formats. Each pattern needs the characters that follow the prefix, so this file does not match itself.
 SECRET_PATTERNS = {
@@ -497,8 +499,9 @@ def fingerprint_sources(root: Path, key: bytes) -> dict[str, set[str]]:
     """The fingerprint values of the files in the Git index of a checkout of the private repository, each with the
     paths it came from.
 
-    The files in NOT_FINGERPRINTED and NOT_FINGERPRINTED_NAMES are not fingerprinted, and the lines of text files are
-    fingerprinted. Links are not followed. The version in the index is read, so a file that is not in the work tree
+    The files in NOT_FINGERPRINTED and NOT_FINGERPRINTED_NAMES are not fingerprinted. Each file that is fingerprinted
+    has a value for the whole file, and a file whose content is text (see looks_like_text) has values for its lines
+    too, whatever its extension. Links are not followed. The version in the index is read, so a file that is not in the work tree
     because of a sparse checkout, or that was deleted from it, is still fingerprinted. For a file stored with Git LFS, the
     content is read with git lfs smudge.
     """
@@ -536,10 +539,21 @@ def _file_contents(root: Path, entries: list[Entry], *, private: bool) -> Iterat
         )
 
 
-def _has_line_values(path: str, *, private: bool) -> bool:
-    """Whether the lines of a file are fingerprinted. For the public checkout, the lines of all files are fingerprinted,
-    because the guard checks the lines of any file in franca, whatever its extension."""
-    return not private or Path(path).suffix.lower() in TEXT_EXTENSIONS_FOR_FINGERPRINTS
+def looks_like_text(data: bytes) -> bool:
+    """Whether data is text, by the rule Git uses: there is no NUL byte in the first TEXT_CHECK_BYTES bytes.
+
+    The extension is not looked at, so a subtitle file or a file without an extension counts as text. Text that is not
+    UTF-8, such as subtitles in Windows-1252, counts as text too, because its lines are read as UTF-8 with replacement
+    characters here and in the check of franca.
+    """
+    return b"\0" not in data[:TEXT_CHECK_BYTES]
+
+
+def _has_line_values(data: bytes, *, private: bool) -> bool:
+    """Whether the lines of a file are fingerprinted. For the private repository, the lines of a file are fingerprinted
+    when its content is text. For the public checkout, the lines of all files are fingerprinted, because the guard
+    checks the lines of any file in franca."""
+    return not private or looks_like_text(data)
 
 
 def _values_of(root: Path, entries: list[Entry], key: bytes, *, private: bool) -> dict[str, set[str]]:
@@ -547,16 +561,11 @@ def _values_of(root: Path, entries: list[Entry], key: bytes, *, private: bool) -
     prints = Fingerprints(key=key, values=frozenset())
     sources: dict[str, set[str]] = {}
     for paths, data in _file_contents(root, entries, private=private):
-        file_values = {prints.of_file(data)} if len(data) >= MIN_FILE_BYTES else set()
-        line_values: set[str] | None = None
-        for path in paths:
-            values = set(file_values)
-            if _has_line_values(path, private=private):
-                if line_values is None:
-                    line_values = {v for line in data.decode("utf-8", errors="replace").splitlines() for v in prints.of_line(line)}
-                values |= line_values
-            for value in values:
-                sources.setdefault(value, set()).add(path)
+        values = {prints.of_file(data)} if len(data) >= MIN_FILE_BYTES else set()
+        if _has_line_values(data, private=private):
+            values |= {v for line in data.decode("utf-8", errors="replace").splitlines() for v in prints.of_line(line)}
+        for value in values:
+            sources.setdefault(value, set()).update(paths)
     return sources
 
 
@@ -586,7 +595,7 @@ def matched_lines(root: Path, values_by_path: dict[str, set[str]], key: bytes) -
     for paths, data in _file_contents(root, entries, private=True):
         lines = data.decode("utf-8", errors="replace").splitlines()
         for path in paths:
-            if not _has_line_values(path, private=True):
+            if not _has_line_values(data, private=True):
                 result[path] = MatchedLines(count=0, comments_only=False)
                 continue
             wanted = values_by_path[path]
