@@ -16,15 +16,27 @@ RUN git clone --quiet --depth 1 --branch v5.38.0 https://github.com/TwiN/gatus /
     && go get github.com/klauspost/compress@v1.20.2 golang.org/x/net@v0.62.0 \
         github.com/andybalholm/brotli@v1.2.7 github.com/go-jose/go-jose/v4@v4.1.6 \
     && go build -ldflags "-s -w" -o /out/gatus .
+COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+COPY tools/go-licence-statements.txt /usr/local/share/franca/
+RUN collect-go-licenses /licenses/gatus /out/gatus /src/gatus
 
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 # Security fixes from Alpine that came out after the base image was built are installed here. curl sends the heartbeat
 # to healthchecks.io (infra/status/entrypoint.sh), because it can read the address from standard input. Both packages
 # come from the Alpine release of the base image, which is named by digest.
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates curl
+# The list of the Alpine packages in the image with their licences (tools/collect-alpine-licenses.sh). The step is
+# after the last apk command, so the list matches the image.
+RUN --mount=type=bind,source=tools/collect-alpine-licenses.sh,target=/tmp/collect-alpine-licenses.sh \
+    sh /tmp/collect-alpine-licenses.sh /usr/share/licenses/franca/alpine
 RUN addgroup -g 10005 -S status && adduser -u 10005 -S -G status -H status \
     && install -d -o status -g status /data
 COPY --from=gatus /out/gatus /usr/local/bin/gatus
+# The licence folder, /usr/share/licenses/franca/ (docs/verifying-releases.md), with Franca's files and the licence
+# files of the third-party software in this image.
+COPY LICENSE NOTICE /usr/share/licenses/franca/
+COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.txt
+COPY --from=gatus /licenses/ /usr/share/licenses/franca/
 COPY infra/status/gatus.yaml /etc/franca/gatus.yaml
 COPY infra/status/entrypoint.sh /usr/local/bin/franca-status
 ENV GATUS_CONFIG_PATH=/etc/franca/gatus.yaml FRANCA_NTFY_URL=https://ntfy.sh

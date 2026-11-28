@@ -22,11 +22,25 @@ RUN git clone --quiet --depth 1 --branch v1.104.7 https://github.com/tailscale/t
             -X tailscale.com/version.longStamp=1.104.7-tcbc74fe48 \
             -X tailscale.com/version.gitCommitStamp=cbc74fe48ef1b1649f69a4d9a602319427e25102" \
         ./cmd/tailscale ./cmd/tailscaled ./cmd/containerboot
+COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+COPY tools/go-licence-statements.txt /usr/local/share/franca/
+RUN collect-go-licenses /licenses/tailscale /out/tailscale /src/tailscale \
+    && collect-go-licenses /licenses/tailscale /out/tailscaled /src/tailscale \
+    && collect-go-licenses /licenses/tailscale /out/containerboot /src/tailscale
 
 FROM tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
 COPY --from=tailscale /out/tailscale /out/tailscaled /out/containerboot /usr/local/bin/
+# The licence folder, /usr/share/licenses/franca/ (docs/verifying-releases.md), with Franca's files and the licence
+# files of the third-party software in this image.
+COPY LICENSE NOTICE /usr/share/licenses/franca/
+COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.txt
+COPY --from=tailscale /licenses/ /usr/share/licenses/franca/
 # Security fixes from Alpine that came out after the base image was built are installed here.
 RUN apk upgrade --no-cache
+# The list of the Alpine packages in the image with their licences (tools/collect-alpine-licenses.sh). The step is
+# after the last apk command, so the list matches the image.
+RUN --mount=type=bind,source=tools/collect-alpine-licenses.sh,target=/tmp/collect-alpine-licenses.sh \
+    sh /tmp/collect-alpine-licenses.sh /usr/share/licenses/franca/alpine
 RUN addgroup -g 10004 -S tailscale && adduser -u 10004 -S -G tailscale -H tailscale \
     && install -d -o tailscale -g tailscale /var/lib/tailscale /var/run/tailscale
 COPY infra/tailscale/serve.json /etc/franca/serve.json

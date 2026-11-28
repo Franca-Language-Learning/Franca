@@ -15,6 +15,9 @@ RUN git clone --quiet --depth 1 --branch v0.19.1 https://github.com/restic/resti
     && go get github.com/klauspost/compress@v1.20.2 golang.org/x/net@v0.62.0 \
         google.golang.org/grpc@v1.83.2 github.com/go-jose/go-jose/v4@v4.1.6 \
     && go build -ldflags "-s -w -X main.version=0.19.1" -o /out/restic ./cmd/restic
+COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+COPY tools/go-licence-statements.txt /usr/local/share/franca/
+RUN collect-go-licenses /licenses/restic /out/restic /src/restic
 
 FROM python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
 ARG FRANCA_VERSION=0.1.0-dev
@@ -23,6 +26,11 @@ RUN apt-get update \
     && apt-get upgrade --yes --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=restic /out/restic /usr/local/bin/restic
+# The licence folder, /usr/share/licenses/franca/ (docs/verifying-releases.md), with Franca's files and the licence
+# files of the third-party software in this image.
+COPY LICENSE NOTICE /usr/share/licenses/franca/
+COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.txt
+COPY --from=restic /licenses/ /usr/share/licenses/franca/
 # The backup runs as the app's user (10001), so it can read and, for a restore, write the app's database files.
 # /restore-test is shared with the updater and the one-off app container of the monthly restore test. A new volume
 # takes the owner of the folder in the image that mounts it first, so the folder belongs to 10001 in each image.

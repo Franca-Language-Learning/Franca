@@ -16,6 +16,10 @@ own copyright and licence. This includes their licence texts and any text
 copied from their documentation or README files. The course material is
 kept in a private repository and is not covered by this licence.
 
+The licence notices of the third-party software in what Franca ships are in
+the built web client, at /THIRD-PARTY-LICENSES.txt, and in the published
+container images, in /usr/share/licenses/franca/ (docs/verifying-releases.md).
+
 Third-party files in this repository
 
 LICENSE and speech/LICENSE

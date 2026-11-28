@@ -41,6 +41,7 @@ if curl -fsS "$base/api/v1/health" | grep -q '"status":"ok"'; then pass "the API
 if curl -fsS "$base/" | grep -q '<div id="root">'; then pass "the client is served"; else fail "the client is not served"; fi
 if curl -fsS "$base/some/client/route" | grep -q '<div id="root">'; then pass "client routes fall back to index.html"; else fail "client routes do not fall back to index.html"; fi
 if curl -fsSI "$base/" | grep -qi '^x-content-type-options: nosniff'; then pass "the nosniff security header is sent"; else fail "the nosniff security header is missing"; fi
+if curl -fsS "$base/THIRD-PARTY-LICENSES.txt" | grep -q '^Package: react$'; then pass "the client's licence notices are served"; else fail "the client's licence notices are not served at /THIRD-PARTY-LICENSES.txt"; fi
 
 if "${compose[@]}" exec -T app python -c "import sqlite3; c = sqlite3.connect('/data/franca.db'); c.execute('SELECT count(*) FROM identity_learner')" ; then
     pass "the database in the app's volume has the schema"
@@ -92,6 +93,75 @@ if build_log="$("${compose[@]}" --profile monitoring build status 2>&1)"; then p
 status_image="franca/status:${FRANCA_VERSION:-0.1.0-dev}"
 if docker run --rm --entrypoint test "$status_image" -x /usr/local/bin/gatus; then pass "the status image has Gatus"; else fail "the status image lacks Gatus"; fi
 if [[ "$(docker inspect --format '{{.Config.User}}' "$status_image")" == "10005:10005" ]]; then pass "the status container runs as user 10005"; else fail "the status container does not run as user 10005"; fi
+
+# The licence folder in the images that Franca publishes (docs/verifying-releases.md): Franca's LICENSE, NOTICE and
+# README.txt, the same as in the repository, and the lists of the third-party software that was built or copied into
+# the image. infra/tests/test_image_licenses.py checks that the images here are the ones in release.yml.
+declare -A licence_lists=(
+    [app]="python/packages.txt"
+    [caddy]="client/THIRD-PARTY-LICENSES.txt caddy/modules.txt alpine/packages.txt"
+    [updater]="docker/modules.txt docker-compose/modules.txt cosign/modules.txt"
+    [backup]="restic/modules.txt"
+    [tailscale]="tailscale/modules.txt alpine/packages.txt"
+    [status]="gatus/modules.txt alpine/packages.txt"
+)
+licences=/usr/share/licenses/franca
+declare -A repository_files=([LICENSE]=LICENSE [NOTICE]=NOTICE [README.txt]=infra/images/licence-folder-README.txt)
+
+# Prints the folders named in a list in the licence folder of an image that are missing or have no files. The Go lists
+# (modules.txt) name "go <version>" and "<module> <version>", whose folders are go@<version> and <module>@<version>, and
+# the Python list (packages.txt) names "<package> <version>: <licence>", whose folder is <package>-<version>.
+empty_licence_folders() {
+    docker run --rm --entrypoint sh "$1" -c '
+        cd "$(dirname "$1")" || exit 1
+        case "$1" in
+            */modules.txt) sed "s/^go /go@/; s/ /@/" modules.txt ;;
+            */packages.txt) sed "s/:.*//; s/ /-/" packages.txt ;;
+        esac | while read -r folder; do
+            [ -n "$(find "$folder" -type f 2>/dev/null | head -n 1)" ] || echo "$folder"
+        done' sh "$licences/$2"
+}
+
+for image in app caddy updater backup tailscale status; do
+    ref="franca/$image:${FRANCA_VERSION:-0.1.0-dev}"
+    for file in LICENSE NOTICE README.txt; do
+        if docker run --rm --entrypoint cat "$ref" "$licences/$file" | cmp -s - "${repository_files[$file]}"; then
+            pass "the $image image has Franca's $file in $licences"
+        else
+            fail "the $image image lacks Franca's $file in $licences, or it differs from the repository's"
+        fi
+    done
+    for list in ${licence_lists[$image]}; do
+        if ! docker run --rm --entrypoint test "$ref" -s "$licences/$list"; then
+            fail "the $image image lacks $licences/$list"
+            continue
+        fi
+        pass "the $image image has $licences/$list"
+        if [[ "$list" == */modules.txt || ( "$image" == app && "$list" == python/packages.txt ) ]]; then
+            if empty="$(empty_licence_folders "$ref" "$list")" && [[ -z "$empty" ]]; then
+                pass "the entries in the $image image's $list have licence folders with files"
+            else
+                fail "these entries in the $image image's $list have no licence folder with files: ${empty:-the list could not be read}"
+            fi
+        fi
+    done
+    # The listing is for reviewers, who can see in the job log what is in the licence folders of the images.
+    echo "::group::Files in $licences in the $image image"
+    docker run --rm --entrypoint sh "$ref" -c "cd $licences && find . -type f | sort" || echo "The folder could not be listed."
+    if [[ " ${licence_lists[$image]} " == *" alpine/packages.txt "* ]]; then
+        docker run --rm --entrypoint cat "$ref" "$licences/alpine/packages.txt" || true
+    fi
+    echo "::endgroup::"
+done
+
+# The docker command in the updater image is built from docker/cli in module mode, so its own module and its vendored
+# modules are in the list. A list with the Go standard library alone would mean that its modules were not read.
+docker_modules="$(docker run --rm --entrypoint cat "$updater_image" "$licences/docker/modules.txt" 2>/dev/null || true)"
+if grep -q '^github.com/docker/cli ' <<< "$docker_modules" && [[ "$(grep -c . <<< "$docker_modules")" -gt 20 ]]; then
+    pass "the updater image's docker/modules.txt lists github.com/docker/cli and $(grep -c . <<< "$docker_modules") modules"
+else
+    fail "the updater image's docker/modules.txt does not list github.com/docker/cli and more than 20 modules"
+fi
 
 if [[ "$failures" -ne 0 ]]; then
     "${compose[@]}" logs --no-color | tail -50
