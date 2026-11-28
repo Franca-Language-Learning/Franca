@@ -130,7 +130,7 @@ def download(address: str, target: Path, sleep: Callable[[float], None] = time.s
         except urllib.error.HTTPError as error:
             if (error.code != 429 and error.code < 500) or attempt == TRIES:
                 raise
-        except urllib.error.URLError, TimeoutError, ConnectionError:
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt == TRIES:
                 raise
         sleep(5 * attempt)
