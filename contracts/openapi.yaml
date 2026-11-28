@@ -275,8 +275,8 @@ components:
         helpRung:
           description: 'The highest rung of the help ladder the learner opened, on
             any gap, before this answer. The device sends it, because getHelp records
-            nothing. It grades each card of the answer: a right answer after step
-            by step is Hard'
+            nothing. Each card of the answer is graded by this rung: a right answer
+            after step by step is Hard'
           maximum: 3.0
           minimum: 0.0
           title: Helprung
@@ -317,8 +317,7 @@ components:
       - attemptUuid: a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d
         choices: []
         feedback:
-        - &id001
-          errorType: word_choice
+        - errorType: word_choice
           layer: pack_rule
           message:
             en: Fixture feedback on the answer.
@@ -330,7 +329,7 @@ components:
           - 4
           stepKey: fx:grammar:niet-geen-rule#ng-1
           suggestion: null
-        ladder: &id002
+        ladder:
           next: 1
           rung: 0
         scheduled:
@@ -342,29 +341,31 @@ components:
           nextDueAt: '2026-12-01T09:17:12.000Z'
           scheduleUpdated: true
         slots:
-        - &id003
-          expected: null
+        - expected: null
           slot: 0
           verdict: wrong
         steps: []
         verdict: wrong
       - attemptUuid: b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e
         choices: []
-        feedback:
-        - *id001
-        ladder: *id002
+        feedback: []
+        ladder:
+          next: null
+          rung: 0
         scheduled:
         - direction: recall
-          grade: 1
+          grade: 3
           gradeChangeable: true
           gradeSource: auto
-          itemKey: fx:grammar:niet-geen
-          nextDueAt: '2026-12-02T09:00:00.000Z'
+          itemKey: fx:lexeme:zakje
+          nextDueAt: '2026-12-04T09:00:00.000Z'
           scheduleUpdated: false
         slots:
-        - *id003
+        - expected: fixture answer
+          slot: 0
+          verdict: correct
         steps: []
-        verdict: wrong
+        verdict: correct
       properties:
         attemptUuid:
           title: Attemptuuid
@@ -383,7 +384,7 @@ components:
           $ref: '#/components/schemas/Ladder'
         scheduled:
           description: The review cards of the activity's production targets, with
-            whether this answer moved each one. Empty in preview
+            whether this answer changed each one. In preview, no new card is made
           items:
             $ref: '#/components/schemas/ScheduledCard'
           title: Scheduled
@@ -545,7 +546,7 @@ components:
       examples:
       - courses:
         - direction: ltr
-          enrolment: &id004
+          enrolment: &id001
             dailyMinutes: 30
             language: fx
             ruleDepth: full
@@ -634,7 +635,7 @@ components:
               position: 2
               role: core
               status: not_started
-              title: &id007
+              title: &id004
                 en: Fixture lesson three in English
                 tl: Fixture lesson three
               type: lesson
@@ -644,7 +645,7 @@ components:
             position: 4
             role: null
             status: started
-            title: &id008
+            title: &id005
               en: Fixture unit five in English
               tl: Fixture unit five
             type: unit
@@ -718,7 +719,7 @@ components:
     Enrolment:
       description: The learner's enrolment in a course (study_enrolment).
       examples:
-      - *id004
+      - *id001
       properties:
         dailyMinutes:
           title: Dailyminutes
@@ -888,7 +889,7 @@ components:
             type: array
           - type: 'null'
           description: Start and end of the part of the answer the remark is about,
-            in characters
+            in Unicode code points
           title: Span
         stepKey:
           anyOf:
@@ -1336,14 +1337,14 @@ components:
         - activities:
           - content:
               kind: media
-              media: &id006
+              media: &id003
                 alt: null
                 durationMs: 1800
                 expiresAt: '2026-12-01T10:00:00.000Z'
                 height: null
                 mime: audio/ogg
                 sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
-                speaker: &id005
+                speaker: &id002
                   name: Speaker one
                   variety: fx-north
                   varietyName: Northern fixture
@@ -1352,7 +1353,7 @@ components:
                 width: null
               photos: []
               speakers:
-              - *id005
+              - *id002
               transcript:
               - en: Fixture line one in English.
                 endMs: 1800
@@ -1393,7 +1394,7 @@ components:
             type: rule_card
           step: notice
         - activities:
-          - content: &id012
+          - content: &id009
               en: Fixture sentence in English.
               kind: typed
               segments:
@@ -1445,14 +1446,14 @@ components:
               tl: null
             type: structured_input
           - content:
-              audio: *id006
+              audio: *id003
               cue:
                 en: Fixture gloss
                 tl: null
               direction: recall
               itemKey: fx:lexeme:zakje
               kind: retrieval
-              picture: &id014
+              picture: &id011
                 alt:
                   en: Fixture picture description
                   tl: Fixture alt text
@@ -1491,22 +1492,22 @@ components:
             type: role_play
           step: your-turn
         teaches:
-        - &id009
+        - &id006
           key: fx:grammar:niet-geen
           kind: grammar_point
           label:
             en: Fixture grammar point in English
             tl: Fixture grammar point
-        - &id010
+        - &id007
           key: fx:lexeme:zakje
           kind: lexeme
           label:
             en: Fixture gloss
             tl: fixture word
-        title: *id007
-        unit: &id013
+        title: *id004
+        unit: &id010
           key: fx:unit:a1-u05
-          title: *id008
+          title: *id005
           type: unit
       properties:
         buildsOn:
@@ -1779,8 +1780,8 @@ components:
         lessonKey: fx:lesson:a1-u05-l03
         mode: learn
         newItems:
-        - *id009
-        - *id010
+        - *id006
+        - *id007
         next:
           key: fx:lesson:a1-u05-l04
           title:
@@ -1790,7 +1791,7 @@ components:
         ownSentence: Fixture own sentence.
         runUuid: 6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60
         startedAt: '2026-12-01T09:00:00.000Z'
-        title: *id007
+        title: *id004
       properties:
         answers:
           $ref: '#/components/schemas/AnswerCounts'
@@ -2227,7 +2228,7 @@ components:
     PasskeyList:
       examples:
       - passkeys:
-        - &id011
+        - &id008
           createdAt: '2026-12-01T09:00:00.000Z'
           id: Ab3kN0pQ2rS4tU6vW8xY0zA1bC3dE5fG7hI9jK1lM3n
           label: Phone
@@ -2245,7 +2246,7 @@ components:
       type: object
     PasskeyOut:
       examples:
-      - *id011
+      - *id008
       properties:
         createdAt:
           title: Createdat
@@ -2593,11 +2594,17 @@ components:
           - phone
           title: Devicekind
           type: string
+        exerciseKey:
+          description: 'The exercise: <lesson key>#<activity id>'
+          maxLength: 200
+          pattern: ^[a-z]{2,3}(-[a-z0-9]{2,8})?:[a-z]+(-[a-z]+)*:[a-z0-9]+(-[a-z0-9]+)*#[a-z0-9]+(-[a-z0-9]+)*$
+          title: Exercisekey
+          type: string
         helpRung:
           description: 'The highest rung of the help ladder the learner opened, on
             any gap, before this answer. The device sends it, because getHelp records
-            nothing. It grades each card of the answer: a right answer after step
-            by step is Hard'
+            nothing. Each card of the answer is graded by this rung: a right answer
+            after step by step is Hard'
           maximum: 3.0
           minimum: 0.0
           title: Helprung
@@ -2631,6 +2638,7 @@ components:
       - answeredAt
       - attemptUuid
       - cardId
+      - exerciseKey
       - deviceKind
       title: ReviewAnswerIn
       type: object
@@ -2671,6 +2679,12 @@ components:
             type: string
           - type: 'null'
           title: Dueat
+        exerciseKey:
+          description: The lesson activity the exercise comes from, <lesson key>#<activity
+            id>. A card can have more than one, so the client sends it back with the
+            answer and the help request
+          title: Exercisekey
+          type: string
         itemKey:
           title: Itemkey
           type: string
@@ -2710,6 +2724,7 @@ components:
       - direction
       - state
       - dueAt
+      - exerciseKey
       - prompt
       - content
       title: ReviewCard
@@ -2734,14 +2749,16 @@ components:
               slot: 0
           direction: recall
           dueAt: '2026-12-02T08:00:00.000Z'
+          exerciseKey: fx:lesson:a1-u05-l03#recall-word
           itemKey: fx:lexeme:zakje
           kind: lexeme
           prompt: null
           state: review
         - cardId: 42
-          content: *id012
+          content: *id009
           direction: recall
           dueAt: '2026-12-02T08:00:00.000Z'
+          exerciseKey: fx:lesson:a1-u05-l03#fill-gap
           itemKey: fx:grammar:niet-geen
           kind: grammar_point
           prompt:
@@ -2872,8 +2889,9 @@ components:
           title: Nextdueat
           type: string
         scheduleUpdated:
-          description: Whether this answer moved the card's schedule. False when the
-            item's schedule was updated earlier in the learner's day
+          description: True when the answer changed the card's schedule. An answer
+            to a card that is due changes it, also when the item was answered earlier
+            in the learner's day
           title: Scheduleupdated
           type: boolean
         slots:
@@ -3101,7 +3119,7 @@ components:
           bodyTlMd: Fixture list in the target language.
           depth: full
           section: common_errors
-        grammar: *id009
+        grammar: *id006
         level: a1
         rules:
         - examples:
@@ -3218,8 +3236,8 @@ components:
             - type: integer
             type: array
           - type: 'null'
-          description: Start and end, in characters of tl, of the part the rule is
-            about, for the grammar-focus underline
+          description: Start and end, in Unicode code points of tl, of the part the
+            rule is about, for the grammar-focus underline
           title: Focus
         'no':
           title: 'No'
@@ -3364,10 +3382,12 @@ components:
           title: Nextdueat
           type: string
         scheduleUpdated:
-          description: Whether this answer moved the card's schedule. The schedule
-            of an item is updated once in the learner's day, by the first scheduled
-            answer of the day. A redo or preview later that day saves the answer and
-            leaves the card as it is
+          description: True when the answer changed the card's schedule. An answer
+            to a card that is due, in a review or in a lesson, changes it, including
+            the learning and relearning steps on the same day. Practice on a card
+            that is not due (a redo, a preview or a mixed run) changes it only if
+            no answer has changed the item's schedule earlier in the learner's day
+            (query schedule_updates_today)
           title: Scheduleupdated
           type: boolean
       required:
@@ -3677,13 +3697,19 @@ components:
       type: object
     Token:
       description: 'A word in a transcript line, with its timing and the items it
-        belongs to (catalogue_alignment_token_v). A word
+        belongs to (catalogue_alignment_token_v). The
 
-        with an item key opens its word card, and the G switch shows the grammar point
-        of each word.'
+        learner can open the word card of a word with an item key. When the G switch
+        is on, the grammar point of each word
+
+        is shown. The pack''s tokens have no character range, so the importer finds
+        each one by looking for surface in the
+
+        line''s text, in order.'
       properties:
         end:
-          description: Where the word ends in the line's tl text, in characters
+          description: Where the word ends in the line's tl text, in Unicode code
+            points
           title: End
           type: integer
         endMs:
@@ -3705,7 +3731,8 @@ components:
           title: 'No'
           type: integer
         start:
-          description: Where the word starts in the line's tl text, in characters
+          description: Where the word starts in the line's tl text, in Unicode code
+            points
           title: Start
           type: integer
         startMs:
@@ -3977,11 +4004,11 @@ components:
           role: core
           status: not_started
           teaches:
-          - *id009
-          - *id010
-          title: *id007
+          - *id006
+          - *id007
+          title: *id004
         level: a1
-        title: *id008
+        title: *id005
       properties:
         canDos:
           items:
@@ -4035,8 +4062,8 @@ components:
           estimatedMinutes: 30
           key: fx:lesson:a1-u05-l03
           runUuid: null
-          title: *id007
-          unit: *id013
+          title: *id004
+          unit: *id010
         reason: next
       properties:
         lesson:
@@ -4141,7 +4168,7 @@ components:
         key: fx:lexeme:zakje
         lemma: fixture word
         pronunciations:
-        - audio: *id006
+        - audio: *id003
           ipa: fixture
           variety: fx-north
         review:
@@ -4154,7 +4181,7 @@ components:
           key: fx:lexeme:zakje#1
           'no': 1
           pictures:
-          - *id014
+          - *id011
           register: neutral
           variety: null
         varietyNote:
@@ -4619,9 +4646,13 @@ paths:
         in their time zone
 
         (identity_learner), as in Anki, so that a lesson done in the evening comes
-        back the next morning. The course
+        back the next morning. A card
 
-        home uses dueCount. Stories E05-001 and E14-006.'
+        answered earlier in the day and due again, such as one answered wrong in the
+        morning''s lesson, is in the queue,
+
+        and its review answer changes its schedule. The course home uses dueCount.
+        Stories E05-001 and E14-006.'
       operationId: getReviewQueue
       parameters:
       - description: 'The course language: the pack''s ISO 639 code, such as fx'
@@ -5119,10 +5150,17 @@ paths:
         and makes or schedules the
 
         review cards of the activity''s production targets (memory_card, memory_review_log).
-        The help rung grades each
+        Each card of the answer is
 
-        card of the answer. An answer that is right, or an answer after the answer
-        rung, marks the activity done. An
+        graded by the help rung. An answer to a card that is due, or to a card made
+        by this answer, changes its schedule.
+
+        In a redo or a preview, an answer to a card that is not due changes it only
+        if no answer has changed the item''s
+
+        schedule earlier in the learner''s day (query schedule_updates_today). An
+        answer that is right, or an answer after the answer rung, marks the activity
+        done. An
 
         answer sent again by the same learner with the same UUID gives the same result.
         An answer UUID that belongs to
@@ -5299,10 +5337,8 @@ paths:
       - identity
       x-franca-stub: true
     patch:
-      description: 'Changes the preferences given in the body and gives all of them.
-        The request needs the anti-forgery token,
-
-        as every change does. Story E13-003.'
+      description: Changes the preferences given in the body and gives all of them.
+        The request needs the anti-forgery token. Story E13-003.
       operationId: updatePreferences
       requestBody:
         content:
@@ -5677,11 +5713,19 @@ paths:
       - identity
   /api/v1/review-sessions/{sessionUuid}/answers:
     post:
-      description: 'Saves the answer as an attempt, checks it, infers the grade from
-        correctness, help and time, and schedules
+      description: 'Saves the answer as an attempt, checks it against the exercise
+        named by exerciseKey, infers the grade from
 
-        the card with FSRS-6. A right answer after step by step is graded Hard, and
-        that grade cannot be changed. An
+        correctness, help and time, and schedules the card with FSRS-6. The card is
+        due, so the answer changes its
+
+        schedule, also when the item was answered earlier in the learner''s day: a
+        card answered wrong in the morning''s
+
+        lesson and due again in the evening is moved by its review answer. A right
+        answer after step by step is graded
+
+        Hard, and that grade cannot be changed. An
 
         answer sent again by the same learner with the same UUID gives the same result.
         A session or answer UUID that
@@ -5734,11 +5778,16 @@ paths:
       x-franca-stub: true
   /api/v1/review-sessions/{sessionUuid}/cards/{cardId}/help/{rung}:
     get:
-      description: 'The content of one rung of the help ladder for a card, as for
-        a lesson activity (story E07-008). Nothing is
+      description: 'The content of one rung of the help ladder for a card''s exercise,
+        as for a lesson activity (story E07-008).
 
-        saved here: the device sends the rung the learner opened with the answer (helpRung
-        in answerReview).'
+        The session UUID can be one that no answer has started yet, so that help can
+        be asked for on the first card.
+
+        Nothing is saved here: the device sends the rung the learner opened with the
+        answer (helpRung in
+
+        answerReview).'
       operationId: getReviewHelp
       parameters:
       - description: The UUID of the review session, made by the device
@@ -5770,6 +5819,16 @@ paths:
           minimum: 1
           title: Rung
           type: integer
+      - description: The card's exerciseKey
+        in: query
+        name: exerciseKey
+        required: true
+        schema:
+          description: The card's exerciseKey
+          maxLength: 200
+          pattern: ^[a-z]{2,3}(-[a-z0-9]{2,8})?:[a-z]+(-[a-z]+)*:[a-z0-9]+(-[a-z0-9]+)*#[a-z0-9]+(-[a-z0-9]+)*$
+          title: Exercisekey
+          type: string
       - description: The gap, from 0
         in: query
         name: slot

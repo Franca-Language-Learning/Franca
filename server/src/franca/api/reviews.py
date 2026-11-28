@@ -30,9 +30,11 @@ from franca.api.course_types import (
     not_built,
 )
 from franca.api.dependencies import NOT_SIGNED_IN, SignedIn
-from franca.api.exercises import AnswerFields, ExerciseContent, Help, ResultFields
+from franca.api.exercises import STEP_KEY_PATTERN, AnswerFields, ExerciseContent, Help, ResultFields
 
 GradeName = Literal["again", "hard", "good", "easy"]
+# The item key of the lesson activity an exercise comes from: <lesson key>#<activity id>. It has the form of a step key.
+ExerciseKey = Annotated[str, Field(pattern=STEP_KEY_PATTERN, max_length=200, description="The exercise: <lesson key>#<activity id>")]
 # Card ids are SQLite integers.
 CardId = Annotated[int, Path(ge=1, le=2**63 - 1, description="The review card's id")]
 
@@ -44,6 +46,10 @@ class ReviewCard(BaseModel):
     direction: Direction
     state: CardState
     dueAt: Timestamp | None
+    exerciseKey: str = Field(
+        description="The lesson activity the exercise comes from, <lesson key>#<activity id>. A card can have more than one, so the "
+        "client sends it back with the answer and the help request"
+    )
     prompt: Prompt | None = Field(description="The instruction for the card")
     content: ExerciseContent = Field(description="The exercise, in the same shape as a lesson activity, with its help rungs")
 
@@ -64,6 +70,7 @@ class ReviewQueue(BaseModel):
                             "direction": "recall",
                             "state": "review",
                             "dueAt": "2026-12-02T08:00:00.000Z",
+                            "exerciseKey": "fx:lesson:a1-u05-l03#recall-word",
                             "prompt": None,
                             "content": {
                                 "kind": "retrieval",
@@ -82,6 +89,7 @@ class ReviewQueue(BaseModel):
                             "direction": "recall",
                             "state": "learning",
                             "dueAt": "2026-12-02T08:00:00.000Z",
+                            "exerciseKey": "fx:lesson:a1-u05-l03#fill-gap",
                             "prompt": {"tl": "Fixture instruction.", "en": "Fixture instruction in English."},
                             "content": examples.TYPED,
                         },
@@ -102,6 +110,7 @@ class ReviewQueue(BaseModel):
 class ReviewAnswerIn(AnswerFields):
     attemptUuid: Uuid
     cardId: int = Field(ge=1, le=2**63 - 1)
+    exerciseKey: ExerciseKey
     deviceKind: DeviceKind = Field(description="The device, used when this answer starts the session")
 
 
@@ -143,7 +152,8 @@ class ReviewResult(ResultFields):
     gradeChangeable: bool = Field(description="Whether the learner may change the grade (story E05-011, M2). False after step by step")
     state: CardState
     scheduleUpdated: bool = Field(
-        description="Whether this answer moved the card's schedule. False when the item's schedule was updated earlier in the learner's day"
+        description="True when the answer changed the card's schedule. An answer to a card that is due changes it, also when the item "
+        "was answered earlier in the learner's day"
     )
     nextDueAt: Timestamp = Field(description="When FSRS schedules the card next (story E05-002)")
     dueCount: int = Field(description="How many cards are still due before the end of the learner's day")
@@ -206,8 +216,9 @@ def review_router() -> APIRouter:
         """Cards of the course that are due before the end of the learner's day, oldest due first, for items in the
         active pack version, and how many there are (query due_reviews in contracts/db/queries.sql, with the end of
         the day as :now). The learner's day ends at day_starts_hour (04:00 by default) in their time zone
-        (identity_learner), as in Anki, so that a lesson done in the evening comes back the next morning. The course
-        home uses dueCount. Stories E05-001 and E14-006."""
+        (identity_learner), as in Anki, so that a lesson done in the evening comes back the next morning. A card
+        answered earlier in the day and due again, such as one answered wrong in the morning's lesson, is in the queue,
+        and its review answer changes its schedule. The course home uses dueCount. Stories E05-001 and E14-006."""
         not_built("E05-001")
 
     @router.get(
@@ -222,11 +233,14 @@ def review_router() -> APIRouter:
         sessionUuid: SessionUuid,  # noqa: N803 - the name in the URL
         cardId: CardId,  # noqa: N803 - the name in the URL
         rung: Annotated[int, Path(ge=1, le=3, description="1 hint, 2 step by step, 3 answer")],
+        exerciseKey: Annotated[str, Query(pattern=STEP_KEY_PATTERN, max_length=200, description="The card's exerciseKey")],
         learner: SignedIn,
         slot: Annotated[int, Query(ge=0, le=19, description="The gap, from 0")] = 0,
     ) -> Help:
-        """The content of one rung of the help ladder for a card, as for a lesson activity (story E07-008). Nothing is
-        saved here: the device sends the rung the learner opened with the answer (helpRung in answerReview)."""
+        """The content of one rung of the help ladder for a card's exercise, as for a lesson activity (story E07-008).
+        The session UUID can be one that no answer has started yet, so that help can be asked for on the first card.
+        Nothing is saved here: the device sends the rung the learner opened with the answer (helpRung in
+        answerReview)."""
         not_built("E07-008")
 
     @router.post(
@@ -242,8 +256,11 @@ def review_router() -> APIRouter:
         },
     )
     def answer_review(sessionUuid: SessionUuid, body: ReviewAnswerIn, learner: SignedIn) -> ReviewResult:  # noqa: N803 - the name in the URL
-        """Saves the answer as an attempt, checks it, infers the grade from correctness, help and time, and schedules
-        the card with FSRS-6. A right answer after step by step is graded Hard, and that grade cannot be changed. An
+        """Saves the answer as an attempt, checks it against the exercise named by exerciseKey, infers the grade from
+        correctness, help and time, and schedules the card with FSRS-6. The card is due, so the answer changes its
+        schedule, also when the item was answered earlier in the learner's day: a card answered wrong in the morning's
+        lesson and due again in the evening is moved by its review answer. A right answer after step by step is graded
+        Hard, and that grade cannot be changed. An
         answer sent again by the same learner with the same UUID gives the same result. A session or answer UUID that
         belongs to another learner, an answer UUID saved with different content, or a session that has ended, is
         answered with 409 and no content. Stories E05-002, E05-003 and E14-006."""

@@ -315,7 +315,7 @@ export interface ContentTextProps {
   lang: string;
   role?: "content" | "interface";
   enMark?: EnMarkEmphasis;
-  /** Words in the text that open a word gloss card, by their character range in text.tl. */
+  /** Words in the text that open a word gloss card, by their range in text.tl in Unicode code points, as the API gives it. */
   tappableWords?: readonly { start: number; end: number; itemKey: string }[];
   onWordPress?: (itemKey: string) => void;
 }
@@ -386,7 +386,7 @@ export type AnswerSegment = { text: string } | { slot: number };
 export interface AnswerRemark {
   slot: number;
   message: EnglishFirstText;
-  /** The characters of the answer the remark is about, underlined. */
+  /** The part of the answer the remark is about, underlined: start and end in Unicode code points. */
   span?: [start: number, end: number];
   errorType?: string;
 }
@@ -437,6 +437,8 @@ export interface ChoiceActivityProps {
   onChange: (selected: number[]) => void;
   onCheck: () => void;
   verdict: "correct" | "wrong" | null;
+  /** The help ladder of the choice (gap 0 in getHelp). */
+  ladder: HelpLadderProps;
 }
 
 /**
@@ -475,6 +477,7 @@ export interface RuleCardProps {
   onDepthChange: (depth: "short" | "full" | "technical") => void;
   /** The sections at the chosen depth, in template order. */
   sections: readonly RuleCardSection[];
+  /** focus: the part with the grammar-focus underline, start and end in Unicode code points of text.tl. */
   examples: readonly { text: ContentText; worked: boolean; focus?: [start: number, end: number] }[];
   lang: string;
 }
@@ -488,7 +491,7 @@ export interface WordGlossCardProps {
   lang: string;
   /** The word class, from the catalogue, such as "noun". */
   wordClass: ControlText;
-  /** Such as "het" or "de" for a noun, where the language has it. */
+  /** The article that goes with a noun, where the language has one. */
   article?: string;
   pronunciations: readonly { variety: string; ipa?: string; audio?: MediaSource; speaker?: string }[];
   meanings: readonly { gloss: string; definition?: string; variety?: string }[];
@@ -497,13 +500,13 @@ export interface WordGlossCardProps {
   onAddToReview: () => void;
 }
 
-/** A word in a transcript line, as the API gives it. */
+/** A word in a transcript line, as the API gives it. start and end are in Unicode code points of the line's text. */
 export interface TranscriptWord {
   start: number;
   end: number;
   startMs: number;
   endMs: number;
-  /** Opens the word card. */
+  /** The word's item, for its word card. */
   itemKey: string | null;
   /** The grammar point the word shows, for the G switch. */
   grammarKey: string | null;
@@ -528,6 +531,30 @@ export interface WatchAndListenProps {
   onWordPress: (itemKey: string) => void;
   /** Shows the grammar breakdown under each line when the G switch is on. */
   showBreakdowns: boolean;
+}
+
+/**
+ * The result of a review answer (story E14-006): the grade, which the learner does not choose, and when the card comes
+ * back. A change-grade link (story E05-011) is shown when gradeChangeable is true.
+ */
+export interface ReviewResultProps {
+  grade: 1 | 2 | 3 | 4;
+  gradeName: "again" | "hard" | "good" | "easy";
+  nextDueAt: Date;
+  gradeChangeable: boolean;
+  /** False when the answer did not change the card's schedule. */
+  scheduleUpdated: boolean;
+}
+
+/** The end of a review session (story E14-006). */
+export interface ReviewSummaryProps {
+  answered: number;
+  correct: number;
+  again: number;
+  byKind: readonly { kind: string; answered: number; correct: number }[];
+  dueCount: number;
+  nextDueAt?: Date;
+  onFinish: () => void;
 }
 
 /** The lesson to do next, on the course home (stories E14-001 and E06-002). */
@@ -635,6 +662,8 @@ export interface Components {
   RuleCard: RuleCardProps;
   WordGlossCard: WordGlossCardProps;
   WatchAndListen: WatchAndListenProps;
+  ReviewResult: ReviewResultProps;
+  ReviewSummary: ReviewSummaryProps;
   UpNextCard: UpNextCardProps;
   UnitRoadmap: UnitRoadmapProps;
   ReviewDue: ReviewDueProps;

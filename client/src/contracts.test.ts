@@ -14,6 +14,8 @@ import type {
   AnswerRemark,
   HelpRung,
   PromptText,
+  ReviewResultProps,
+  ReviewSummaryProps,
   TranscriptWord,
   WatchAndListenProps,
   WordGlossCardProps,
@@ -61,6 +63,8 @@ describe("component contract", () => {
       | "RuleCard"
       | "WordGlossCard"
       | "WatchAndListen"
+      | "ReviewResult"
+      | "ReviewSummary"
       | "UpNextCard"
       | "UnitRoadmap"
       | "ReviewDue"
@@ -145,5 +149,13 @@ describe("component contract", () => {
     expectTypeOf<NonNullable<AnswerRemark["span"]>>().toEqualTypeOf<NonNullable<Schemas["Feedback"]["span"]>>();
     expectTypeOf<NonNullable<RuleCardProps["examples"][number]["focus"]>>().toEqualTypeOf<NonNullable<Schemas["RuleExample"]["focus"]>>();
     expectTypeOf<NonNullable<WordGlossCardProps["varietyNote"]>>().toMatchTypeOf<{ en: string }>();
+  });
+
+  it("has the help ladder on a choice and the API's review result", () => {
+    type Schemas = api["schemas"];
+    expectTypeOf<ChoiceActivityProps["ladder"]["available"][number]>().toEqualTypeOf<Schemas["ChoiceContent"]["rungs"][number]>();
+    expectTypeOf<ReviewResultProps["gradeName"]>().toEqualTypeOf<Schemas["ReviewResult"]["gradeName"]>();
+    expectTypeOf<ReviewResultProps["scheduleUpdated"]>().toEqualTypeOf<Schemas["ReviewResult"]["scheduleUpdated"]>();
+    expectTypeOf<ReviewSummaryProps["byKind"][number]["answered"]>().toEqualTypeOf<Schemas["KindCount"]["answered"]>();
   });
 });

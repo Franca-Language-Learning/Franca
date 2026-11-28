@@ -41,6 +41,7 @@ PATHS = {
 QUERIES: dict[str, dict[str, str]] = {
     "getMediaFile": {"expires": "1764583200", "signature": "fixture"},
     "headMediaFile": {"expires": "1764583200", "signature": "fixture"},
+    "getReviewHelp": {"exerciseKey": "fx:lesson:a1-u05-l03#fill-gap"},
 }
 
 BODIES: dict[str, dict[str, Any]] = {
@@ -68,6 +69,7 @@ BODIES: dict[str, dict[str, Any]] = {
     "ReviewAnswerIn": {
         "attemptUuid": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
         "cardId": 41,
+        "exerciseKey": "fx:lesson:a1-u05-l03#fill-gap",
         "answers": [{"slot": 0, "text": "fixture answer"}],
         "inputMode": "typed",
         "helpRung": 0,

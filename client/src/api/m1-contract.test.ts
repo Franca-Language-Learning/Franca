@@ -44,7 +44,10 @@ describe("M1 routes in the mock API", () => {
 
   it("gives a rung of the help ladder for a lesson activity and for a review card", async () => {
     const review = await api.GET("/api/v1/review-sessions/{sessionUuid}/cards/{cardId}/help/{rung}", {
-      params: { path: { sessionUuid: "0b8e7d6c-5a4f-4e3d-8c2b-1a0f9e8d7c6b", cardId: 42, rung: 1 } },
+      params: {
+        path: { sessionUuid: "0b8e7d6c-5a4f-4e3d-8c2b-1a0f9e8d7c6b", cardId: 42, rung: 1 },
+        query: { exerciseKey: "fx:lesson:a1-u05-l03#fill-gap" },
+      },
     });
     expect(review.data?.content.kind).toBe("hint");
     const { data } = await api.GET("/api/v1/lesson-runs/{runUuid}/activities/{activityId}/help/{rung}", {
@@ -61,6 +64,7 @@ describe("M1 routes in the mock API", () => {
       body: {
         attemptUuid: "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
         cardId: 41,
+        exerciseKey: "fx:lesson:a1-u05-l03#recall-word",
         answers: [{ slot: 0, text: "fixture word" }],
         inputMode: "typed",
         helpRung: 0,

@@ -80,8 +80,7 @@ def preferences_router() -> APIRouter:
         responses=NOT_SIGNED_IN,
     )
     def update_preferences(body: PreferencesIn, learner: SignedIn) -> Preferences:
-        """Changes the preferences given in the body and gives all of them. The request needs the anti-forgery token,
-        as every change does. Story E13-003."""
+        """Changes the preferences given in the body and gives all of them. The request needs the anti-forgery token. Story E13-003."""
         not_built("E13-003")
 
     return router

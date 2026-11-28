@@ -264,7 +264,7 @@ class Feedback(BaseModel):
     layer: Literal["accepted_answer", "pack_rule", "languagetool", "ai"] = Field(description="The part of the checker that made the remark")
     errorType: ErrorType | None
     message: EnglishFirst
-    span: tuple[int, int] | None = Field(description="Start and end of the part of the answer the remark is about, in characters")
+    span: tuple[int, int] | None = Field(description="Start and end of the part of the answer the remark is about, in Unicode code points")
     suggestion: str | None
     ruleKey: str | None = Field(description="The rule the remark is about, for the link to the rule card")
     stepKey: str | None = Field(description="The rule step where the answer went wrong")
@@ -288,7 +288,9 @@ class ScheduledCard(BaseModel):
         description="Whether the learner may change the grade (story E05-011). False for a grade from step by step, so no change link is shown"
     )
     scheduleUpdated: bool = Field(
-        description="Whether this answer moved the card's schedule. The schedule of an item is updated once in the learner's day, by the "
-        "first scheduled answer of the day. A redo or preview later that day saves the answer and leaves the card as it is"
+        description="True when the answer changed the card's schedule. An answer to a card that is due, in a review or in a lesson, "
+        "changes it, including the learning and relearning steps on the same day. Practice on a card that is not due (a redo, a "
+        "preview or a mixed run) changes it only if no answer has changed the item's schedule earlier in the learner's day "
+        "(query schedule_updates_today)"
     )
     nextDueAt: Timestamp

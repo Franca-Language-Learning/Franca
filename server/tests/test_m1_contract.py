@@ -372,12 +372,42 @@ def test_the_examples_show_a_same_day_answer_that_leaves_the_card_as_it_is() -> 
     assert {card["scheduleUpdated"] for example in examples for card in example["scheduled"]} == {True, False}
 
 
-def test_a_second_answer_in_the_learners_day_does_not_move_the_card(database_path: Path) -> None:
-    if "submitAttempt" in STUBS:
-        pytest.skip("the route is not built yet; this test runs once its story takes it out of STUBS")
+def test_the_schedule_rule_is_written_on_the_answers() -> None:
+    schemas = SPEC["components"]["schemas"]
+    lesson_rule = schemas["ScheduledCard"]["properties"]["scheduleUpdated"]["description"]
+    assert "is due" in lesson_rule and "not due" in lesson_rule and "schedule_updates_today" in lesson_rule
+    assert "is due" in schemas["ReviewResult"]["properties"]["scheduleUpdated"]["description"]
+
+
+def built(*operation_ids: str) -> None:
+    missing = [op for op in operation_ids if op in STUBS]
+    if missing:
+        pytest.skip(f"not built yet: {', '.join(missing)}; this test runs once their stories take them out of STUBS")
+
+
+def test_a_due_card_answered_earlier_in_the_day_is_moved_by_its_review_answer(database_path: Path) -> None:
+    built("startLessonRun", "submitAttempt", "getReviewQueue", "answerReview")
     client = signed_in_client(database_path)
+    call(client, SPEC, "startLessonRun")
+    wrong = BODIES["AttemptIn"] | {"answers": [{"slot": 0, "text": "fixture wrong answer"}], "helpRung": 0, "steps": []}
+    lesson = call(client, SPEC, "submitAttempt", wrong).json()
+    assert lesson["scheduled"] and all(card["scheduleUpdated"] for card in lesson["scheduled"])
+    queue = call(client, SPEC, "getReviewQueue").json()
+    due = next(card for card in queue["cards"] if card["itemKey"] == lesson["scheduled"][0]["itemKey"])
+    answer = BODIES["ReviewAnswerIn"] | {"cardId": due["cardId"], "exerciseKey": due["exerciseKey"]}
+    assert call(client, SPEC, "answerReview", answer).json()["scheduleUpdated"] is True
+
+
+def test_practice_on_a_card_that_is_not_due_moves_it_once_in_the_day(database_path: Path) -> None:
+    built("startLessonRun", "submitAttempt", "finishLessonRun")
+    client = signed_in_client(database_path)
+    call(client, SPEC, "startLessonRun")
     first = call(client, SPEC, "submitAttempt").json()
-    second = call(client, SPEC, "submitAttempt", BODIES["AttemptIn"] | {"attemptUuid": "d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70"}).json()
-    assert all(card["scheduleUpdated"] for card in first["scheduled"])
+    call(client, SPEC, "finishLessonRun")
+    redo_run = "e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a80"
+    start = BODIES["LessonRunStart"] | {"runUuid": redo_run, "mode": "redo"}
+    client.post(f"/api/v1/courses/fx/lessons/{PATHS['lessonKey']}/runs", json=start)
+    redo = BODIES["AttemptIn"] | {"attemptUuid": "d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70"}
+    second = client.post(f"/api/v1/lesson-runs/{redo_run}/attempts", json=redo).json()
     assert first["scheduled"] and not any(card["scheduleUpdated"] for card in second["scheduled"])
     assert [card["nextDueAt"] for card in second["scheduled"]] == [card["nextDueAt"] for card in first["scheduled"]]

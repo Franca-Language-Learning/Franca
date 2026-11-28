@@ -249,8 +249,9 @@ export interface paths {
          * @description Cards of the course that are due before the end of the learner's day, oldest due first, for items in the
          *     active pack version, and how many there are (query due_reviews in contracts/db/queries.sql, with the end of
          *     the day as :now). The learner's day ends at day_starts_hour (04:00 by default) in their time zone
-         *     (identity_learner), as in Anki, so that a lesson done in the evening comes back the next morning. The course
-         *     home uses dueCount. Stories E05-001 and E14-006.
+         *     (identity_learner), as in Anki, so that a lesson done in the evening comes back the next morning. A card
+         *     answered earlier in the day and due again, such as one answered wrong in the morning's lesson, is in the queue,
+         *     and its review answer changes its schedule. The course home uses dueCount. Stories E05-001 and E14-006.
          */
         get: operations["getReviewQueue"];
         put?: never;
@@ -477,8 +478,10 @@ export interface paths {
          * Saves an answer, checks it and schedules its review cards
          * @description Saves the answer as an attempt (study_attempt) with the help ladder rung, checks it against the accepted
          *     answers for the learner's variety and the pack's checker rules (checking_feedback), and makes or schedules the
-         *     review cards of the activity's production targets (memory_card, memory_review_log). The help rung grades each
-         *     card of the answer. An answer that is right, or an answer after the answer rung, marks the activity done. An
+         *     review cards of the activity's production targets (memory_card, memory_review_log). Each card of the answer is
+         *     graded by the help rung. An answer to a card that is due, or to a card made by this answer, changes its schedule.
+         *     In a redo or a preview, an answer to a card that is not due changes it only if no answer has changed the item's
+         *     schedule earlier in the learner's day (query schedule_updates_today). An answer that is right, or an answer after the answer rung, marks the activity done. An
          *     answer sent again by the same learner with the same UUID gives the same result. An answer UUID that belongs to
          *     another learner, or that was saved with different content, is answered with 409 and no content. Stories
          *     E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003.
@@ -569,8 +572,7 @@ export interface paths {
         head?: never;
         /**
          * Changes some of the learner's display preferences
-         * @description Changes the preferences given in the body and gives all of them. The request needs the anti-forgery token,
-         *     as every change does. Story E13-003.
+         * @description Changes the preferences given in the body and gives all of them. The request needs the anti-forgery token. Story E13-003.
          */
         patch: operations["updatePreferences"];
         trace?: never;
@@ -725,8 +727,11 @@ export interface paths {
         put?: never;
         /**
          * Saves and checks an answer to a review card, and schedules the card
-         * @description Saves the answer as an attempt, checks it, infers the grade from correctness, help and time, and schedules
-         *     the card with FSRS-6. A right answer after step by step is graded Hard, and that grade cannot be changed. An
+         * @description Saves the answer as an attempt, checks it against the exercise named by exerciseKey, infers the grade from
+         *     correctness, help and time, and schedules the card with FSRS-6. The card is due, so the answer changes its
+         *     schedule, also when the item was answered earlier in the learner's day: a card answered wrong in the morning's
+         *     lesson and due again in the evening is moved by its review answer. A right answer after step by step is graded
+         *     Hard, and that grade cannot be changed. An
          *     answer sent again by the same learner with the same UUID gives the same result. A session or answer UUID that
          *     belongs to another learner, an answer UUID saved with different content, or a session that has ended, is
          *     answered with 409 and no content. Stories E05-002, E05-003 and E14-006.
@@ -747,8 +752,10 @@ export interface paths {
         };
         /**
          * A rung of the help ladder for a review card
-         * @description The content of one rung of the help ladder for a card, as for a lesson activity (story E07-008). Nothing is
-         *     saved here: the device sends the rung the learner opened with the answer (helpRung in answerReview).
+         * @description The content of one rung of the help ladder for a card's exercise, as for a lesson activity (story E07-008).
+         *     The session UUID can be one that no answer has started yet, so that help can be asked for on the first card.
+         *     Nothing is saved here: the device sends the rung the learner opened with the answer (helpRung in
+         *     answerReview).
          */
         get: operations["getReviewHelp"];
         put?: never;
@@ -978,7 +985,7 @@ export interface components {
             choices?: number[];
             /**
              * Helprung
-             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. It grades each card of the answer: a right answer after step by step is Hard
+             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. Each card of the answer is graded by this rung: a right answer after step by step is Hard
              */
             helpRung: number;
             /**
@@ -1049,48 +1056,31 @@ export interface components {
          * @example {
          *       "attemptUuid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
          *       "choices": [],
-         *       "feedback": [
-         *         {
-         *           "errorType": "word_choice",
-         *           "layer": "pack_rule",
-         *           "message": {
-         *             "en": "Fixture feedback on the answer.",
-         *             "tl": null
-         *           },
-         *           "ruleKey": "fx:grammar:niet-geen-rule",
-         *           "slot": 0,
-         *           "span": [
-         *             0,
-         *             4
-         *           ],
-         *           "stepKey": "fx:grammar:niet-geen-rule#ng-1",
-         *           "suggestion": null
-         *         }
-         *       ],
+         *       "feedback": [],
          *       "ladder": {
-         *         "next": 1,
+         *         "next": null,
          *         "rung": 0
          *       },
          *       "scheduled": [
          *         {
          *           "direction": "recall",
-         *           "grade": 1,
+         *           "grade": 3,
          *           "gradeChangeable": true,
          *           "gradeSource": "auto",
-         *           "itemKey": "fx:grammar:niet-geen",
-         *           "nextDueAt": "2026-12-02T09:00:00.000Z",
+         *           "itemKey": "fx:lexeme:zakje",
+         *           "nextDueAt": "2026-12-04T09:00:00.000Z",
          *           "scheduleUpdated": false
          *         }
          *       ],
          *       "slots": [
          *         {
-         *           "expected": null,
+         *           "expected": "fixture answer",
          *           "slot": 0,
-         *           "verdict": "wrong"
+         *           "verdict": "correct"
          *         }
          *       ],
          *       "steps": [],
-         *       "verdict": "wrong"
+         *       "verdict": "correct"
          *     }
          */
         AttemptResult: {
@@ -1103,7 +1093,7 @@ export interface components {
             ladder: components["schemas"]["Ladder"];
             /**
              * Scheduled
-             * @description The review cards of the activity's production targets, with whether this answer moved each one. Empty in preview
+             * @description The review cards of the activity's production targets, with whether this answer changed each one. In preview, no new card is made
              */
             scheduled: components["schemas"]["ScheduledCard"][];
             /** Slots */
@@ -1473,7 +1463,7 @@ export interface components {
             slot: number;
             /**
              * Span
-             * @description Start and end of the part of the answer the remark is about, in characters
+             * @description Start and end of the part of the answer the remark is about, in Unicode code points
              */
             span: [
                 number,
@@ -2813,8 +2803,13 @@ export interface components {
              */
             deviceKind: "desktop" | "tablet" | "phone";
             /**
+             * Exercisekey
+             * @description The exercise: <lesson key>#<activity id>
+             */
+            exerciseKey: string;
+            /**
              * Helprung
-             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. It grades each card of the answer: a right answer after step by step is Hard
+             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. Each card of the answer is graded by this rung: a right answer after step by step is Hard
              */
             helpRung: number;
             /**
@@ -2850,6 +2845,11 @@ export interface components {
             direction: "recognise" | "recall" | "say" | "spell" | "conjugate";
             /** Dueat */
             dueAt: string | null;
+            /**
+             * Exercisekey
+             * @description The lesson activity the exercise comes from, <lesson key>#<activity id>. A card can have more than one, so the client sends it back with the answer and the help request
+             */
+            exerciseKey: string;
             /** Itemkey */
             itemKey: string;
             /**
@@ -2893,6 +2893,7 @@ export interface components {
          *           },
          *           "direction": "recall",
          *           "dueAt": "2026-12-02T08:00:00.000Z",
+         *           "exerciseKey": "fx:lesson:a1-u05-l03#recall-word",
          *           "itemKey": "fx:lexeme:zakje",
          *           "kind": "lexeme",
          *           "prompt": null,
@@ -2930,6 +2931,7 @@ export interface components {
          *           },
          *           "direction": "recall",
          *           "dueAt": "2026-12-02T08:00:00.000Z",
+         *           "exerciseKey": "fx:lesson:a1-u05-l03#fill-gap",
          *           "itemKey": "fx:grammar:niet-geen",
          *           "kind": "grammar_point",
          *           "prompt": {
@@ -3041,7 +3043,7 @@ export interface components {
             nextDueAt: string;
             /**
              * Scheduleupdated
-             * @description Whether this answer moved the card's schedule. False when the item's schedule was updated earlier in the learner's day
+             * @description True when the answer changed the card's schedule. An answer to a card that is due changes it, also when the item was answered earlier in the learner's day
              */
             scheduleUpdated: boolean;
             /** Slots */
@@ -3290,7 +3292,7 @@ export interface components {
             en: string;
             /**
              * Focus
-             * @description Start and end, in characters of tl, of the part the rule is about, for the grammar-focus underline
+             * @description Start and end, in Unicode code points of tl, of the part the rule is about, for the grammar-focus underline
              */
             focus: [
                 number,
@@ -3387,7 +3389,7 @@ export interface components {
             nextDueAt: string;
             /**
              * Scheduleupdated
-             * @description Whether this answer moved the card's schedule. The schedule of an item is updated once in the learner's day, by the first scheduled answer of the day. A redo or preview later that day saves the answer and leaves the card as it is
+             * @description True when the answer changed the card's schedule. An answer to a card that is due, in a review or in a lesson, changes it, including the learning and relearning steps on the same day. Practice on a card that is not due (a redo, a preview or a mixed run) changes it only if no answer has changed the item's schedule earlier in the learner's day (query schedule_updates_today)
              */
             scheduleUpdated: boolean;
         };
@@ -3601,13 +3603,15 @@ export interface components {
         };
         /**
          * Token
-         * @description A word in a transcript line, with its timing and the items it belongs to (catalogue_alignment_token_v). A word
-         *     with an item key opens its word card, and the G switch shows the grammar point of each word.
+         * @description A word in a transcript line, with its timing and the items it belongs to (catalogue_alignment_token_v). The
+         *     learner can open the word card of a word with an item key. When the G switch is on, the grammar point of each word
+         *     is shown. The pack's tokens have no character range, so the importer finds each one by looking for surface in the
+         *     line's text, in order.
          */
         Token: {
             /**
              * End
-             * @description Where the word ends in the line's tl text, in characters
+             * @description Where the word ends in the line's tl text, in Unicode code points
              */
             end: number;
             /** Endms */
@@ -3626,7 +3630,7 @@ export interface components {
             no: number;
             /**
              * Start
-             * @description Where the word starts in the line's tl text, in characters
+             * @description Where the word starts in the line's tl text, in Unicode code points
              */
             start: number;
             /** Startms */
@@ -5787,7 +5791,9 @@ export interface operations {
     };
     getReviewHelp: {
         parameters: {
-            query?: {
+            query: {
+                /** @description The card's exerciseKey */
+                exerciseKey: string;
                 /** @description The gap, from 0 */
                 slot?: number;
             };

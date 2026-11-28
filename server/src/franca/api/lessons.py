@@ -43,8 +43,9 @@ RUN_NOT_FOUND: dict[int | str, dict[str, str]] = {
 RUN_ANSWERS = {**NOT_SIGNED_IN, **RUN_NOT_FOUND}
 RUN_UUID = examples.RUN_UUID
 
-# learn: the first time, or a lesson not completed yet. redo: a completed lesson done again; its answers count as
-# reviews. preview: a lesson looked at ahead of Up next; answers are checked but no card is made or scheduled.
+# learn: the first time, or a lesson not completed yet. redo: a completed lesson done again. preview: a lesson looked at
+# ahead of Up next; answers are checked, and no new card is made. In a redo or a preview, an answer to a card that is
+# not due is practice, and changes the schedule once in the learner's day at most.
 LessonMode = Literal["learn", "redo", "preview"]
 Difficulty = Literal["too_easy", "about_right", "too_hard"]
 
@@ -128,18 +129,27 @@ class AttemptResult(ResultFields):
         json_schema_extra={
             "examples": [
                 {"attemptUuid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", **examples.WRONG_ANSWER, "scheduled": [examples.SCHEDULED]},
-                # A redo later the same day: the answer is saved, and the card keeps the schedule from the first answer.
+                # A redo in the evening: the card is not due, and the morning's answer changed it already, so the answer is
+                # saved and the card's schedule is not changed.
                 {
                     "attemptUuid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
-                    **examples.WRONG_ANSWER,
-                    "scheduled": [examples.SCHEDULED | {"scheduleUpdated": False, "nextDueAt": "2026-12-02T09:00:00.000Z"}],
+                    "verdict": "correct",
+                    "slots": [{"slot": 0, "verdict": "correct", "expected": "fixture answer"}],
+                    "choices": [],
+                    "steps": [],
+                    "feedback": [],
+                    "ladder": {"rung": 0, "next": None},
+                    "scheduled": [
+                        examples.SCHEDULED
+                        | {"itemKey": "fx:lexeme:zakje", "grade": 3, "scheduleUpdated": False, "nextDueAt": "2026-12-04T09:00:00.000Z"}
+                    ],
                 },
             ]
         }
     )
 
     scheduled: list[ScheduledCard] = Field(
-        description="The review cards of the activity's production targets, with whether this answer moved each one. Empty in preview"
+        description="The review cards of the activity's production targets, with whether this answer changed each one. In preview, no new card is made"
     )
 
 
@@ -272,8 +282,10 @@ def lesson_router() -> APIRouter:
     def submit_attempt(runUuid: RunUuid, body: AttemptIn, learner: SignedIn) -> AttemptResult:  # noqa: N803 - the name in the URL
         """Saves the answer as an attempt (study_attempt) with the help ladder rung, checks it against the accepted
         answers for the learner's variety and the pack's checker rules (checking_feedback), and makes or schedules the
-        review cards of the activity's production targets (memory_card, memory_review_log). The help rung grades each
-        card of the answer. An answer that is right, or an answer after the answer rung, marks the activity done. An
+        review cards of the activity's production targets (memory_card, memory_review_log). Each card of the answer is
+        graded by the help rung. An answer to a card that is due, or to a card made by this answer, changes its schedule.
+        In a redo or a preview, an answer to a card that is not due changes it only if no answer has changed the item's
+        schedule earlier in the learner's day (query schedule_updates_today). An answer that is right, or an answer after the answer rung, marks the activity done. An
         answer sent again by the same learner with the same UUID gives the same result. An answer UUID that belongs to
         another learner, or that was saved with different content, is answered with 409 and no content. Stories
         E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003."""

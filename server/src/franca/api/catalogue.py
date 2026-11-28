@@ -306,13 +306,15 @@ class UnitOverview(BaseModel):
 
 
 class Token(BaseModel):
-    """A word in a transcript line, with its timing and the items it belongs to (catalogue_alignment_token_v). A word
-    with an item key opens its word card, and the G switch shows the grammar point of each word."""
+    """A word in a transcript line, with its timing and the items it belongs to (catalogue_alignment_token_v). The
+    learner can open the word card of a word with an item key. When the G switch is on, the grammar point of each word
+    is shown. The pack's tokens have no character range, so the importer finds each one by looking for surface in the
+    line's text, in order."""
 
     no: int
     surface: str
-    start: int = Field(description="Where the word starts in the line's tl text, in characters")
-    end: int = Field(description="Where the word ends in the line's tl text, in characters")
+    start: int = Field(description="Where the word starts in the line's tl text, in Unicode code points")
+    end: int = Field(description="Where the word ends in the line's tl text, in Unicode code points")
     startMs: int
     endMs: int
     itemKey: str | None = Field(description="The word's item, for its word card, or null")
@@ -557,7 +559,7 @@ class RuleExample(BaseModel):
     stepKey: str | None = Field(description="The step the example shows")
     worked: bool = Field(description="Shown as a worked example, step by step")
     focus: tuple[int, int] | None = Field(
-        description="Start and end, in characters of tl, of the part the rule is about, for the grammar-focus underline"
+        description="Start and end, in Unicode code points of tl, of the part the rule is about, for the grammar-focus underline"
     )
 
 

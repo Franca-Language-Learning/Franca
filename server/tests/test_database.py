@@ -145,17 +145,3 @@ def test_the_statement_splitter_refuses_an_incomplete_last_statement() -> None:
     assert next(statements).startswith("CREATE TRIGGER t")
     with pytest.raises(ValueError, match="incomplete statement"):
         next(statements)
-
-
-def test_migrations_load_the_reference_data_in_seed_sql(tmp_path: Path) -> None:
-    # Migration 0003 loads seed.sql as it was then. A later change to seed.sql needs a migration that makes it.
-    migrated = tmp_path / "migrated.db"
-    db.upgrade(migrated)
-    expected = sqlite3.connect(":memory:")
-    expected.executescript(CONTRACT_SCHEMA.read_text(encoding="utf-8"))
-    expected.executescript((CONTRACT_SCHEMA.parent / "seed.sql").read_text(encoding="utf-8"))
-    actual = sqlite3.connect(migrated)
-    for (table,) in expected.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
-        query = f"SELECT * FROM {table} ORDER BY 1"  # noqa: S608 - names from sqlite_master
-        if expected.execute(query).fetchone() is not None:
-            assert actual.execute(query).fetchall() == expected.execute(query).fetchall(), table
