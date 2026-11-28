@@ -1,9 +1,10 @@
 # Caddy configuration for the bundle (stories E01-005 and E01-009).
 #
 # Port 8443: HTTPS on the PC's Tailscale name (FRANCA_TAILSCALE_NAME). The tailscale container passes connections to
-# port 443 on that name here, still encrypted. Caddy gets the certificate from tailscaled through tailscaled's socket,
-# and never asks a public certificate authority (Let's Encrypt or ZeroSSL) for one, because that would put the name in
-# the public logs of HTTPS certificates. infra/tests/caddy_tls.py checks this in the Container bundle job.
+# port 443 on that name here, still encrypted. Caddy gets the certificate from tailscaled through tailscaled's socket.
+# Caddy does not ask a public certificate authority (Let's Encrypt or ZeroSSL) for one, so that a missing certificate is
+# an error in Caddy's log and there are no requests from Caddy to the internet. This is checked by
+# infra/tests/caddy_tls.py in the Container bundle job.
 # Port 8080: plain HTTP for checks on the PC itself. It is published on the PC's loopback only.
 {
 	admin off

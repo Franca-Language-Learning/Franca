@@ -24,9 +24,14 @@ failures=0
 
 fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
 pass() { echo "ok:   $*"; }
+tls_container="$COMPOSE_PROJECT_NAME-tls"
+standin_pid=""
+standin_dir=""
 cleanup() {
     "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-    rm -rf "$FRANCA_SECRETS_DIR"
+    docker rm --force "$tls_container" >/dev/null 2>&1 || true
+    if [[ -n "$standin_pid" ]]; then kill "$standin_pid" 2>/dev/null || true; fi
+    rm -rf "$FRANCA_SECRETS_DIR" "$standin_dir"
 }
 trap cleanup EXIT
 
@@ -62,6 +67,54 @@ if adapted="$(docker run --rm -e FRANCA_TAILSCALE_NAME="$tls_name" --entrypoint 
 else
     fail "Caddy's certificate settings: ${tls_result:-the Caddyfile could not be adapted}"
 fi
+
+# Caddy serves tailscaled's certificate for the Tailscale name, and when tailscaled has none, the handshake fails with an
+# error in Caddy's log and no request to a public certificate authority. Headscale issues no certificates, so a
+# stand-in for tailscaled's local API is used here (infra/tests/localapi_standin.py), with a self-signed certificate.
+standin_dir="$(mktemp -d)"
+chmod 0755 "$standin_dir"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=$tls_name" \
+    -addext "subjectAltName=DNS:$tls_name" -keyout "$standin_dir/key.pem" -out "$standin_dir/cert.pem" 2>/dev/null
+echo "$tls_name" > "$standin_dir/domains"
+python3 -I infra/tests/localapi_standin.py "$standin_dir" 2> "$standin_dir/requests.log" &
+standin_pid=$!
+for _ in $(seq 1 20); do [[ -S "$standin_dir/tailscaled.sock" ]] && break; sleep 0.5; done
+tls_port="${FRANCA_TLS_TEST_PORT:-18443}"
+docker run --detach --name "$tls_container" -e FRANCA_TAILSCALE_NAME="$tls_name" -e TS_SOCKET=/run/standin/tailscaled.sock \
+    -v "$standin_dir:/run/standin:ro" -p "127.0.0.1:$tls_port:8443" "$caddy_image" >/dev/null || fail "Caddy with the stand-in does not start"
+# A request over HTTPS with the stand-in's certificate as the only trusted one. Any HTTP answer means that the handshake
+# succeeded with that certificate.
+https_through_caddy() {
+    curl -sS -o /dev/null --max-time 10 --cacert "$standin_dir/cert.pem" --resolve "$tls_name:$tls_port:127.0.0.1" "https://$tls_name:$tls_port/healthz"
+}
+served=false
+for _ in $(seq 1 20); do
+    if https_through_caddy >/dev/null 2>&1; then served=true; break; fi
+    sleep 0.5
+done
+if $served; then pass "Caddy serves tailscaled's certificate for the Tailscale name"; else fail "Caddy does not serve tailscaled's certificate for the Tailscale name"; fi
+: > "$standin_dir/domains"
+if https_through_caddy >/dev/null 2>&1; then
+    fail "the handshake on the Tailscale name succeeds while tailscaled has no certificate"
+else
+    pass "the handshake on the Tailscale name fails while tailscaled has no certificate"
+fi
+tls_log="$(docker logs "$tls_container" 2>&1 || true)"
+if grep "failed to get permission for on-demand certificate" <<< "$tls_log" | grep -qF "$tls_name"; then
+    pass "Caddy logs an error with the Tailscale name when tailscaled has no certificate"
+else
+    fail "Caddy logs no error with the Tailscale name when tailscaled has no certificate"
+fi
+if grep -iE 'acme|letsencrypt|zerossl' <<< "$tls_log"; then
+    fail "Caddy's log mentions a public certificate authority (the lines above)"
+else
+    pass "Caddy asks no public certificate authority for a certificate"
+fi
+if [[ "$failures" -ne 0 ]]; then
+    echo "$tls_log" | tail -20
+    tail -20 "$standin_dir/requests.log"
+fi
+docker rm --force "$tls_container" >/dev/null 2>&1 || true
 
 for service in app caddy; do
     id="$("${compose[@]}" ps --quiet "$service")"

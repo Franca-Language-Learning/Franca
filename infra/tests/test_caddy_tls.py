@@ -128,3 +128,22 @@ def test_main_reads_the_configuration_and_prints_the_result(monkeypatch: pytest.
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(adapted(on_demand={}))))
     assert caddy_tls.main(["caddy_tls.py", NAME]) == 1
     assert "there is no permission endpoint" in capsys.readouterr().out
+
+
+def test_a_configuration_with_no_server_on_the_https_port_is_refused() -> None:
+    config = adapted()
+    config["apps"]["http"]["servers"]["srv1"]["listen"] = [":9443"]
+
+    assert caddy_tls.problems(config, NAME) == ["No server listens on :8443."]
+
+
+def test_automatic_https_switched_off_is_accepted() -> None:
+    # auto_https off also stops Caddy's own certificates, and the permission endpoint still refuses on-demand ones.
+    assert caddy_tls.problems(adapted(automatic_https={"disable": True}), NAME) == []
+
+
+def test_port_ranges_and_unix_sockets_in_the_listen_addresses_are_left_out() -> None:
+    config = adapted()
+    config["apps"]["http"]["servers"]["srv2"] = {"listen": [":9000-9010", "unix//run/caddy.sock"]}
+
+    assert caddy_tls.problems(config, NAME) == []

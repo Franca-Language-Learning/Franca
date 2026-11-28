@@ -1,6 +1,7 @@
-"""A check that Caddy gets the certificate for the Tailscale name from tailscaled and never asks a public certificate
-authority (Let's Encrypt or ZeroSSL) for one. A request to a public authority would put the name in the public logs of
-HTTPS certificates. Run from the repository root on the output of `caddy adapt` in the caddy image:
+"""A check that Caddy gets the certificate for the Tailscale name from tailscaled and does not ask a public certificate
+authority (Let's Encrypt or ZeroSSL) for one. When tailscaled has no certificate, the handshake is to fail with an error
+in Caddy's log, with no request to the internet. Run from the repository root on the output of `caddy adapt` in the
+caddy image:
     caddy adapt --config /etc/caddy/Caddyfile | python3 -I infra/tests/caddy_tls.py franca.tail1234.ts.net
 
 The Container bundle job runs it in infra/tests/test-bundle.sh, and test_caddy_tls.py has its unit tests. It uses the
@@ -11,7 +12,8 @@ certificates on demand, at the TLS handshake. When the Tailscale manager has no 
 to the policy's issuers, and a policy that names no issuer is given Let's Encrypt. A public issuer that is named is
 refused by the check. One that is not named is stopped by the permission endpoint for on-demand certificates
 (on_demand_tls ask): Caddy asks the endpoint before it goes to an issuer, and with no answer from the endpoint there is
-no certificate, and Caddy logs the error.
+no certificate, and Caddy logs the error. Caddy's own certificates have to be off for the server on :8443, with
+`auto_https disable_certs` or `auto_https off`.
 """
 
 import json
@@ -57,8 +59,12 @@ def problems(config: dict[str, Any], name: str) -> list[str]:
             f"On-demand certificates are not refused: the permission endpoint {endpoint} is not a closed port on the loopback address."
         )
 
-    for server in servers.values():
-        if HTTPS_LISTEN in server.get("listen", []) and not server.get("automatic_https", {}).get("disable_certificates"):
+    https_servers = [server for server in servers.values() if HTTPS_LISTEN in server.get("listen", [])]
+    if not https_servers:
+        found.append(f"No server listens on {HTTPS_LISTEN}.")
+    for server in https_servers:
+        automatic_https = server.get("automatic_https", {})
+        if not (automatic_https.get("disable_certificates") or automatic_https.get("disable")):
             found.append(f"Caddy manages certificates for the server on {HTTPS_LISTEN} itself (auto_https disable_certs is missing).")
 
     automated = tls.get("certificates", {}).get("automate", [])
@@ -68,8 +74,10 @@ def problems(config: dict[str, Any], name: str) -> list[str]:
 
 
 def _listen_ports(servers: dict[str, Any]) -> set[int]:
-    """The TCP ports that Caddy's servers listen on, from addresses such as ":8080"."""
-    return {int(address.rsplit(":", 1)[1]) for server in servers.values() for address in server.get("listen", [])}
+    """The TCP ports that Caddy's servers listen on, from addresses such as ":8080". Port ranges and addresses without a
+    port, such as a Unix socket, are left out."""
+    ports = (address.rsplit(":", 1)[-1] for server in servers.values() for address in server.get("listen", []))
+    return {int(port) for port in ports if port.isdigit()}
 
 
 def _is_closed_loopback_port(endpoint: str, listen_ports: set[int]) -> bool:
