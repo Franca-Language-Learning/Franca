@@ -27,9 +27,9 @@ client/     In the caddy image: THIRD-PARTY-LICENSES.txt, with the licences of t
             server at /THIRD-PARTY-LICENSES.txt.
 
 alpine/     In the caddy, status and tailscale images: packages.txt lists the Alpine
-            packages in the image with their licence names. The other folders in
-            alpine/ have the licence files that Alpine publishes for some of these
-            packages, from their -doc packages.
+            packages in the image with their licence names. Alpine publishes licence
+            files for few of its packages. Where there are any for the packages in
+            the image, they are in other folders in alpine/, from the -doc packages.
 
 Other       The licence files of the Go modules in a program that was built for the
 folders     image (caddy, restic, gatus, tailscale, docker, docker-compose, cosign).

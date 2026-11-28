@@ -94,7 +94,7 @@ status_image="franca/status:${FRANCA_VERSION:-0.1.0-dev}"
 if docker run --rm --entrypoint test "$status_image" -x /usr/local/bin/gatus; then pass "the status image has Gatus"; else fail "the status image lacks Gatus"; fi
 if [[ "$(docker inspect --format '{{.Config.User}}' "$status_image")" == "10005:10005" ]]; then pass "the status container runs as user 10005"; else fail "the status container does not run as user 10005"; fi
 
-# The licence folder in each image that Franca publishes (docs/verifying-releases.md): Franca's LICENSE, NOTICE and
+# The licence folder in the images that Franca publishes (docs/verifying-releases.md): Franca's LICENSE, NOTICE and
 # README.txt, the same as in the repository, and the lists of the third-party software that was built or copied into
 # the image. infra/tests/test_image_licenses.py checks that the images here are the ones in release.yml.
 declare -A licence_lists=(
@@ -139,15 +139,18 @@ for image in app caddy updater backup tailscale status; do
         pass "the $image image has $licences/$list"
         if [[ "$list" == */modules.txt || ( "$image" == app && "$list" == python/packages.txt ) ]]; then
             if empty="$(empty_licence_folders "$ref" "$list")" && [[ -z "$empty" ]]; then
-                pass "each entry in the $image image's $list has a licence folder with files"
+                pass "the entries in the $image image's $list have licence folders with files"
             else
                 fail "these entries in the $image image's $list have no licence folder with files: ${empty:-the list could not be read}"
             fi
         fi
     done
-    # The listing is for reviewers, who can see in the job log what is in each image's licence folder.
+    # The listing is for reviewers, who can see in the job log what is in the licence folders of the images.
     echo "::group::Files in $licences in the $image image"
     docker run --rm --entrypoint sh "$ref" -c "cd $licences && find . -type f | sort" || echo "The folder could not be listed."
+    if [[ " ${licence_lists[$image]} " == *" alpine/packages.txt "* ]]; then
+        docker run --rm --entrypoint cat "$ref" "$licences/alpine/packages.txt" || true
+    fi
     echo "::endgroup::"
 done
 
