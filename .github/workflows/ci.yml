@@ -219,6 +219,25 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      # TEMPORARY (PR #50, review item M2): the SBOM entries of the Debian runtime libraries, to be removed.
+      - name: TEMPORARY look at the SBOM entries of gcc-14 and libxcrypt
+        run: |
+          syft="$(python3 -I tools/install_program.py syft)"
+          base="python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b"
+          docker pull -q "$base"
+          mkdir -p m2
+          "$syft" scan "docker:$base" --quiet --output "spdx-json=m2/python-base.spdx.json" --output "syft-json=m2/python-base.syft.json"
+          docker run --rm --entrypoint sh "$base" -c 'ls -la /usr/share/doc | head -400; for p in libgcc-s1 libstdc++6 gcc-14-base libcrypt1; do echo "== $p"; ls -la /usr/share/doc/$p/ || true; dpkg -L $p | grep -i doc || true; done; head -60 /usr/share/doc/libcrypt1/copyright; head -40 /usr/share/doc/gcc-14-base/copyright; cat /etc/dpkg/dpkg.cfg.d/* || true' > m2/python-base-docs.txt 2>&1 || true
+          docker run --rm --entrypoint dpkg-query "$base" -W -f '${binary:Package}\t${source:Package}\t${Version}\t${source:Version}\n' > m2/python-base-dpkg.tsv
+          jq '.packages[] | select(.name|test("^(libgcc-s1|libstdc\\+\\+6|gcc-14-base|libcrypt1|libc6|bash)$"))' m2/python-base.spdx.json
+          jq '[.packages[] | .name] | length' m2/python-base.spdx.json
+          wc -l m2/python-base-dpkg.tsv
+          cat m2/python-base-docs.txt | tail -150
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m2-temporary
+          path: m2/
+          retention-days: 3
       # The same check is run with the server's tests. In this job the registries can be reached, so the digest of an
       # image that has none is printed in the log.
       - name: Check that images and sources are pinned
