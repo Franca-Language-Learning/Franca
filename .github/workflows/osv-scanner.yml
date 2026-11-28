@@ -14,6 +14,12 @@
 # fails when no packages are found in a lockfile named with --lockfile, because OSV-Scanner reads a lockfile in a
 # format that it does not know as empty. The --lockfile names are compared with the lockfiles in the repository in a
 # test.
+#
+# A known malicious package cannot be ignored. With an ignore entry under another ID of the same vulnerability, for
+# example a GitHub advisory ID, it would be left out of the scan above, because OSV-Scanner leaves out the group with
+# all its IDs. For this reason each job runs OSV-Scanner a second time with the osv-scanner.toml files left out
+# (tools/run_osv_scanner.py --no-ignores), and fails for a known malicious package whatever the ignore entries say
+# (tools/check_osv_results.py --malicious-only). The first scan and its rule are not changed by this.
 name: OSV-Scanner
 
 on:
@@ -56,6 +62,14 @@ jobs:
           # either kind before the results are read. The exit codes are in tools/run_osv_scanner.py.
           python3 -I tools/run_osv_scanner.py "$osv_scanner" json "$RUNNER_TEMP/osv-results.json"
           python3 -I tools/check_osv_results.py --lockfile pnpm-lock.yaml --lockfile uv.lock "$RUNNER_TEMP/osv-results.json"
+      # Also after a failure of the step above, so that a malicious package is named in the log in any case. The
+      # download of OSV-Scanner is kept by tools/install_program.py, so it is not downloaded again.
+      - name: Scan again with the ignore entries left out and check for malicious packages
+        if: ${{ !cancelled() }}
+        run: |
+          osv_scanner="$(python3 -I tools/install_program.py osv-scanner)"
+          python3 -I tools/run_osv_scanner.py --no-ignores "$osv_scanner" json "$RUNNER_TEMP/osv-results-no-ignores.json"
+          python3 -I tools/check_osv_results.py --malicious-only --lockfile pnpm-lock.yaml --lockfile uv.lock "$RUNNER_TEMP/osv-results-no-ignores.json"
 
   osv-scan-main:
     name: OSV scan of main
@@ -94,3 +108,10 @@ jobs:
       # After the upload, so that the results are in the Security and quality tab when the job fails because of a finding.
       - name: Check for high findings and malicious packages
         run: python3 -I tools/check_osv_results.py --lockfile pnpm-lock.yaml --lockfile uv.lock "$RUNNER_TEMP/osv-results.json"
+      # As in osv-scan.
+      - name: Scan again with the ignore entries left out and check for malicious packages
+        if: ${{ !cancelled() }}
+        run: |
+          osv_scanner="$(python3 -I tools/install_program.py osv-scanner)"
+          python3 -I tools/run_osv_scanner.py --no-ignores "$osv_scanner" json "$RUNNER_TEMP/osv-results-no-ignores.json"
+          python3 -I tools/check_osv_results.py --malicious-only --lockfile pnpm-lock.yaml --lockfile uv.lock "$RUNNER_TEMP/osv-results-no-ignores.json"

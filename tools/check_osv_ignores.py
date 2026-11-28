@@ -5,7 +5,9 @@ output, so they are not judged by the OSV scan in .github/workflows/osv-scanner.
 for the entries:
 
   - A known malicious package cannot be ignored. An [[IgnoredVulns]] entry whose id starts with MAL- is refused,
-    because a malicious package fails the OSV scan whatever its severity.
+    because a malicious package fails the OSV scan whatever its severity. An entry under another ID of the same
+    vulnerability, such as a GitHub advisory ID, is not refused here. The OSV scan runs a second scan with the
+    entries left out for that case (tools/run_osv_scanner.py --no-ignores).
   - An entry that ignores something needs an end date in effectiveUntil, no more than 90 days after today. This
     applies to [[IgnoredVulns]] entries and to [[PackageOverrides]] entries with ignore = true or
     vulnerability.ignore = true. After the date, OSV-Scanner reports the findings again.
