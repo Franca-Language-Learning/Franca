@@ -4,16 +4,19 @@
 #   tools/collect-go-licenses.sh OUT PROGRAM MAIN
 #
 # OUT      the folder to write to. Each module's files go to OUT/<module path>@<version>/, the Go standard library's
-#          to OUT/go@<Go version>/, and OUT/modules.txt lists the modules.
-# PROGRAM  a Go program. Its modules are read with `go version -m`, and a replaced module is taken from its replacement.
-# MAIN     the program's own module: a folder with its source, a module@version to download, or - to leave it out
-#          (xcaddy builds Caddy from a stand-in main module that has no licence of its own).
+#          to OUT/go@<Go version>/ (go@1.27.4), and OUT/modules.txt lists the modules.
+# PROGRAM  a Go program built in module mode. Its modules are read with `go version -m`, and a replaced module is taken
+#          from its replacement.
+# MAIN     a folder with the source of the program's own module, or - to leave that module out (xcaddy builds Caddy
+#          from a stand-in main module that has no licence of its own).
 #
 # The modules are read from the module cache (`go env GOMODCACHE`), where `go build` left them. A module that is not
-# there, as for a program copied from another image, is downloaded with `go mod download`, which checks it against
-# the Go checksum database. The script fails if a module has no licence file, unless the module is listed in
-# GO_LICENCE_STATEMENTS (by default tools/go-licence-statements.txt as copied into the image) with the file in the
-# module that has its licence statement. It is a POSIX shell script, because it runs in Debian's and Alpine's Go images.
+# there, as for a program built from a vendor folder, is downloaded with `go mod download`, which checks it against
+# the Go checksum database. The script fails if the program has no module information (a program built in GOPATH
+# mode, whose modules cannot be read from it). It also fails if a module has no licence file, unless the module and
+# version are listed in GO_LICENCE_STATEMENTS (by default tools/go-licence-statements.txt as copied into the image)
+# with the file in the module that has its licence statement. It is a POSIX shell script, because it runs in Debian's
+# and Alpine's Go images.
 set -eu
 
 if [ "$#" -ne 3 ]; then
@@ -31,13 +34,14 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 : > "$work/missing"
 
-# The module cache writes each capital letter as ! and the small letter (github.com/!burnt!sushi).
+# In the module cache, a capital letter is written as ! and the small letter (github.com/!burnt!sushi).
 escape() {
     printf '%s' "$1" | awk '{ s = ""; for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); if (c ~ /[A-Z]/) s = s "!" tolower(c); else s = s c } printf "%s", s }'
 }
 
 # Copies the licence, copying, notice and patents files at the top of folder $1 to folder $2. When there are none, the
-# file named for module $4 in the statements list is copied, and $3 is recorded as missing if there is no such file.
+# file named for module version $4 (module@version) in the statements list is copied, and $3 is recorded as missing if
+# there is no such file.
 copy_licences() {
     copied=0
     for file in "$1"/*; do
@@ -52,7 +56,7 @@ copy_licences() {
         esac
     done
     if [ "$copied" -eq 0 ] && [ -n "${4:-}" ] && [ -f "$statements" ]; then
-        statement="$(awk -v module="$4" '$1 == module { print $2 }' "$statements")"
+        statement="$(awk -v key="$4" '$1 == key { print $2 }' "$statements")"
         if [ -n "$statement" ] && [ -f "$1/$statement" ]; then
             mkdir -p "$2"
             cp "$1/$statement" "$2/$(basename "$statement")"
@@ -74,14 +78,21 @@ module_folder() {
 }
 
 # One line for each module: "go <version>", "main <path> <version>" or "dep <path> <version>". A => line replaces the
-# dep line before it. A replacement by a local folder has no version and is reported as missing.
+# dep line before it. A replacement by a local folder has no version and is reported as missing. The Go version is
+# written without its "go" prefix.
 go version -m "$program" | awk -F '\t' '
-    NR == 1 { sub(/^.*: /, ""); print "go", $0; next }
+    NR == 1 { sub(/^.*: /, ""); sub(/^go/, ""); print "go", $0; next }
     $2 == "mod" { print "main", $3, $4 }
     $2 == "dep" { if (pending != "") print pending; pending = "dep " $3 " " $4 }
     $2 == "=>" { pending = "dep " $3 " " ($4 == "" ? "local-folder" : $4) }
     END { if (pending != "") print pending }
 ' > "$work/modules"
+
+# A program built in GOPATH mode has no mod line, and its build information does not list the modules in it.
+if ! grep -q '^main ' "$work/modules"; then
+    echo "$program has no module information, so its modules cannot be read. Build it in module mode." >&2
+    exit 1
+fi
 
 : > "$out/modules.txt.new"
 while read -r kind path version; do
@@ -91,26 +102,17 @@ while read -r kind path version; do
             echo "go $path" >> "$out/modules.txt.new"
             ;;
         main)
-            case "$main" in
-                -) ;;
-                *@*)
-                    module="${main%@*}"
-                    module_version="${main##*@}"
-                    copy_licences "$(module_folder "$module" "$module_version")" "$out/$main" "$main"
-                    echo "$module $module_version" >> "$out/modules.txt.new"
-                    ;;
-                *)
-                    copy_licences "$main" "$out/$path@source" "$path (source in $main)"
-                    echo "$path source" >> "$out/modules.txt.new"
-                    ;;
-            esac
+            if [ "$main" != "-" ]; then
+                copy_licences "$main" "$out/$path@source" "$path (source in $main)"
+                echo "$path source" >> "$out/modules.txt.new"
+            fi
             ;;
         dep)
             if [ "$version" = "local-folder" ]; then
                 echo "$path (replaced by a local folder)" >> "$work/missing"
                 continue
             fi
-            copy_licences "$(module_folder "$path" "$version")" "$out/$path@$version" "$path $version" "$path"
+            copy_licences "$(module_folder "$path" "$version")" "$out/$path@$version" "$path $version" "$path@$version"
             echo "$path $version" >> "$out/modules.txt.new"
             ;;
     esac

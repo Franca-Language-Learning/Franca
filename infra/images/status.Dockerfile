@@ -25,11 +25,15 @@ FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada1
 # to healthchecks.io (infra/status/entrypoint.sh), because it can read the address from standard input. Both packages
 # come from the Alpine release of the base image, which is named by digest.
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates curl
+# The licence files of the Alpine packages in the image, from their -doc packages, and the list of the packages with
+# their licences (tools/collect-alpine-licenses.sh). The step is after the last apk command, so the list matches the image.
+RUN --mount=type=bind,source=tools/collect-alpine-licenses.sh,target=/tmp/collect-alpine-licenses.sh \
+    sh /tmp/collect-alpine-licenses.sh /usr/share/licenses/franca/alpine
 RUN addgroup -g 10005 -S status && adduser -u 10005 -S -G status -H status \
     && install -d -o status -g status /data
 COPY --from=gatus /out/gatus /usr/local/bin/gatus
-# The licence folder (docs/verifying-releases.md): Franca's LICENSE and NOTICE, a README that describes the folder,
-# and the licence files of the third-party software that is built or copied into this image.
+# The licence folder, /usr/share/licenses/franca/ (docs/verifying-releases.md), with Franca's files and the licence
+# files of the third-party software in this image.
 COPY LICENSE NOTICE /usr/share/licenses/franca/
 COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.txt
 COPY --from=gatus /licenses/ /usr/share/licenses/franca/

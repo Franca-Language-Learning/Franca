@@ -68,8 +68,6 @@ def fake_go(tmp_path: Path) -> Path:
     write(cache / "golang.org" / "x" / "net@v0.62.0" / "LICENSE", "net licence\n")
     write(cache / "golang.org" / "x" / "net@v0.62.0" / "PATENTS", "net patents\n")
     write(root / "proxy" / "example.com" / "Downloaded@v1.0.0" / "LICENSE.md", "downloaded licence\n")
-    write(root / "proxy" / "example.com" / "docker@v29.10.0+incompatible" / "LICENSE", "docker licence\n")
-    write(root / "proxy" / "example.com" / "docker@v29.10.0+incompatible" / "NOTICE", "docker notice\n")
     write(root / "source" / "LICENSE", "program licence\n")
     return root
 
@@ -114,20 +112,8 @@ def test_the_go_standard_library_and_the_main_module_are_included(fake_go: Path,
 
     run(fake_go, out, str(fake_go / "source"))
 
-    assert sorted(p.name for p in (out / "go@go1.27.4").iterdir()) == ["LICENSE", "PATENTS"]
+    assert sorted(p.name for p in (out / "go@1.27.4").iterdir()) == ["LICENSE", "PATENTS"]
     assert (out / "example.com" / "program@source" / "LICENSE").read_text() == "program licence\n"
-
-
-def test_the_main_module_can_be_downloaded_by_version(fake_go: Path, tmp_path: Path) -> None:
-    out = tmp_path / "out"
-
-    result = run(fake_go, out, "example.com/docker@v29.10.0+incompatible")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert sorted(p.name for p in (out / "example.com" / "docker@v29.10.0+incompatible").iterdir()) == [
-        "LICENSE",
-        "NOTICE",
-    ]
 
 
 def test_the_main_module_can_be_left_out(fake_go: Path, tmp_path: Path) -> None:
@@ -145,7 +131,7 @@ def test_the_module_list_is_written(fake_go: Path, tmp_path: Path) -> None:
     run(fake_go, out, str(fake_go / "source"))
 
     assert (out / "modules.txt").read_text().splitlines() == [
-        "go go1.27.4",
+        "go 1.27.4",
         "example.com/program source",
         "github.com/BurntSushi/toml v1.4.0",
         "github.com/klauspost/compress v1.20.2",
@@ -170,10 +156,38 @@ def test_a_module_listed_with_a_licence_statement_gets_that_file(fake_go: Path, 
     os.remove(net / "PATENTS")
     write(net / "README.md", "## License\nBSD-3-Clause\n")
     statements = tmp_path / "statements.txt"
-    statements.write_text("# module and file\ngolang.org/x/net README.md\n")
+    statements.write_text("# module version and file\ngolang.org/x/net@v0.62.0 README.md\n")
 
     result = run(fake_go, tmp_path / "out", str(fake_go / "source"), statements=statements)
 
     assert result.returncode == 0, result.stdout + result.stderr
     copied = tmp_path / "out" / "golang.org" / "x" / "net@v0.62.0" / "README.md"
     assert copied.read_text() == "## License\nBSD-3-Clause\n"
+
+
+def test_a_licence_statement_for_another_version_of_the_module_is_not_used(fake_go: Path, tmp_path: Path) -> None:
+    net = fake_go / "modcache" / "golang.org" / "x" / "net@v0.62.0"
+    os.remove(net / "LICENSE")
+    os.remove(net / "PATENTS")
+    write(net / "README.md", "## License\nBSD-3-Clause\n")
+    statements = tmp_path / "statements.txt"
+    statements.write_text("golang.org/x/net@v0.61.0 README.md\ngolang.org/x/net README.md\n")
+
+    result = run(fake_go, tmp_path / "out", str(fake_go / "source"), statements=statements)
+
+    assert result.returncode == 1
+    assert "golang.org/x/net v0.62.0" in result.stderr
+
+
+# A program built in GOPATH mode, as Docker builds its docker command: the build information has no mod and no dep lines.
+GOPATH_BUILD_INFO = "/out/program: go1.27.4\n\tpath\tgithub.com/docker/cli/cmd/docker\n\tbuild\t-compiler=gc\n\tbuild\tCGO_ENABLED=0\n"
+
+
+@pytest.mark.parametrize("main", ["the source folder", "-"])
+def test_a_program_without_module_information_fails_the_script(fake_go: Path, tmp_path: Path, main: str) -> None:
+    write(fake_go / "buildinfo.txt", GOPATH_BUILD_INFO)
+
+    result = run(fake_go, tmp_path / "out", "-" if main == "-" else str(fake_go / "source"))
+
+    assert result.returncode == 1
+    assert "/out/program has no module information, so its modules cannot be read" in result.stderr

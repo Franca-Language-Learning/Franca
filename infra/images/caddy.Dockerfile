@@ -35,6 +35,10 @@ FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20f
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 # Security fixes from Alpine that came out after the base image was built are installed here.
 RUN apk upgrade --no-cache
+# The licence files of the Alpine packages in the image, from their -doc packages, and the list of the packages with
+# their licences (tools/collect-alpine-licenses.sh). The step is after the last apk command, so the list matches the image.
+RUN --mount=type=bind,source=tools/collect-alpine-licenses.sh,target=/tmp/collect-alpine-licenses.sh \
+    sh /tmp/collect-alpine-licenses.sh /usr/share/licenses/franca/alpine
 RUN addgroup -g 10002 -S caddyuser && adduser -u 10002 -S -G caddyuser -H caddyuser \
     && install -d -o caddyuser -g caddyuser /data /config \
     # The tailscale container's socket folder is shared with Caddy (story E01-009). Whichever container starts first
@@ -42,8 +46,8 @@ RUN addgroup -g 10002 -S caddyuser && adduser -u 10002 -S -G caddyuser -H caddyu
     && install -d -o 10004 -g 10004 /var/run/tailscale
 COPY infra/caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=client /src/client/dist /srv/client
-# The licence folder (docs/verifying-releases.md): Franca's LICENSE and NOTICE, a README that describes the folder,
-# and the licence files of the third-party software that is built or copied into this image.
+# The licence folder, /usr/share/licenses/franca/ (docs/verifying-releases.md), with Franca's files and the licence
+# files of the third-party software in this image.
 COPY LICENSE NOTICE /usr/share/licenses/franca/
 COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.txt
 COPY --from=caddy /licenses/ /usr/share/licenses/franca/

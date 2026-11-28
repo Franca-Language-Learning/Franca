@@ -1,8 +1,8 @@
 /**
  * The third-party licence notices of the built client.
  *
- * Most packages in the production bundle are under MIT or Apache-2.0, and those licences ask for the copyright and
- * licence notice to go with copies of the code. This Vite plugin reads the modules that went into the bundle, finds the
+ * Most packages in the production bundle are under MIT or Apache-2.0. Under those licences, the copyright and licence
+ * notice have to go with copies of the code. This Vite plugin reads the modules that went into the bundle, finds the
  * npm package that the module is in, and writes THIRD-PARTY-LICENSES.txt at the root of the build output, with the
  * name, version, licence and licence files of the packages. Caddy serves the file at /THIRD-PARTY-LICENSES.txt.
  *
@@ -102,9 +102,9 @@ const INTRODUCTION = `Third-party software in the Franca web client
 The Franca web client is licensed under the Apache License 2.0. Its source code is
 at https://github.com/Franca-Language-Learning/Franca.
 
-The built client contains code from the packages listed below. The packages keep
-their own licences. The licence files below were copied from the packages as they
-were installed for this build.
+The built client contains code from the packages listed below. The packages are
+under their own licences. The licence files below were copied from the packages as
+they were installed for this build.
 `;
 
 /** Returns the text of THIRD-PARTY-LICENSES.txt for the given packages. */

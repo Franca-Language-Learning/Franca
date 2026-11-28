@@ -26,8 +26,8 @@ RUN apt-get update \
     && apt-get upgrade --yes --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=restic /out/restic /usr/local/bin/restic
-# The licence folder (docs/verifying-releases.md): Franca's LICENSE and NOTICE, a README that describes the folder,
-# and the licence files of the third-party software that is built or copied into this image.
+# The licence folder, /usr/share/licenses/franca/ (docs/verifying-releases.md), with Franca's files and the licence
+# files of the third-party software in this image.
 COPY LICENSE NOTICE /usr/share/licenses/franca/
 COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.txt
 COPY --from=restic /licenses/ /usr/share/licenses/franca/

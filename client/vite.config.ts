@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { thirdPartyLicenses } from "./build/third-party-licenses";
+import { thirdPartyLicenses } from "./build/third-party-licenses.ts";
 
 // In development and in the browser tests, API calls go to the server on port 8000, so the client and the API
 // share one origin. The build writes THIRD-PARTY-LICENSES.txt (build/third-party-licenses.ts), and the source maps are

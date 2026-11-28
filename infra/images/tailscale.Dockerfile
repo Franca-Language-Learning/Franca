@@ -30,13 +30,17 @@ RUN for program in tailscale tailscaled containerboot; do \
 
 FROM tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
 COPY --from=tailscale /out/tailscale /out/tailscaled /out/containerboot /usr/local/bin/
-# The licence folder (docs/verifying-releases.md): Franca's LICENSE and NOTICE, a README that describes the folder,
-# and the licence files of the third-party software that is built or copied into this image.
+# The licence folder, /usr/share/licenses/franca/ (docs/verifying-releases.md), with Franca's files and the licence
+# files of the third-party software in this image.
 COPY LICENSE NOTICE /usr/share/licenses/franca/
 COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.txt
 COPY --from=tailscale /licenses/ /usr/share/licenses/franca/
 # Security fixes from Alpine that came out after the base image was built are installed here.
 RUN apk upgrade --no-cache
+# The licence files of the Alpine packages in the image, from their -doc packages, and the list of the packages with
+# their licences (tools/collect-alpine-licenses.sh). The step is after the last apk command, so the list matches the image.
+RUN --mount=type=bind,source=tools/collect-alpine-licenses.sh,target=/tmp/collect-alpine-licenses.sh \
+    sh /tmp/collect-alpine-licenses.sh /usr/share/licenses/franca/alpine
 RUN addgroup -g 10004 -S tailscale && adduser -u 10004 -S -G tailscale -H tailscale \
     && install -d -o tailscale -g tailscale /var/lib/tailscale /var/run/tailscale
 COPY infra/tailscale/serve.json /etc/franca/serve.json

@@ -8,7 +8,12 @@ With --path, the given site-packages folders are read instead. The licence files
 next to METADATA (older metadata). Each package's files go to OUT/<name>-<version>/, and OUT/packages.txt lists the
 packages with the licence named in their metadata.
 
-A package with no licence file stops the collection with exit code 1, because its notice would be missing from the
+Some wheels contain compiled code from other projects, such as OpenSSL and Rust libraries in cryptography, which is
+listed in an SBOM in .dist-info/sboms/ (core metadata 2.5, PEP 770). The SBOMs are copied to OUT/<name>-<version>/sboms/,
+and the package's line in packages.txt says so. The SBOMs name the licences of those libraries, but the wheels do not
+have their licence texts.
+
+The collection stops with exit code 1 if a package has no licence file, because its notice would be missing from the
 image. Only the Python standard library is used.
 """
 
@@ -24,6 +29,7 @@ from pathlib import Path, PurePosixPath
 
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice|authors|copyright)([.\-_].*)?$", re.IGNORECASE)
 LICENCE_CLASSIFIER_PREFIX = "License :: "
+SBOM_FOLDER = "sboms"
 
 
 class MissingLicenceError(Exception):
@@ -44,6 +50,16 @@ def licence_files(distribution: Distribution) -> list[tuple[PurePosixPath, Path]
         else:
             continue
         found.append((relative, Path(str(entry.locate()))))
+    return sorted(found)
+
+
+def sbom_files(distribution: Distribution) -> list[tuple[PurePosixPath, Path]]:
+    """Returns the SBOMs in a package's .dist-info/sboms/ as (path in the output folder, path on disk) pairs."""
+    found = []
+    for entry in distribution.files or []:
+        parts = PurePosixPath(entry).parts
+        if len(parts) > 2 and parts[0].endswith(".dist-info") and parts[1] == SBOM_FOLDER:
+            found.append((PurePosixPath(*parts[1:]), Path(str(entry.locate()))))
     return sorted(found)
 
 
@@ -71,12 +87,14 @@ def collect(paths: Iterable[str] | None, out: Path) -> None:
         if not files:
             missing.append(f"{name} {version}")
             continue
+        sboms = sbom_files(distribution)
         folder = out / f"{name}-{version}"
-        for relative, source in files:
+        for relative, source in files + sboms:
             target = folder / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        lines.append(f"{name} {version}: {licence_name(distribution)}")
+        sbom_note = f" (compiled libraries listed in {SBOM_FOLDER}/)" if sboms else ""
+        lines.append(f"{name} {version}: {licence_name(distribution)}{sbom_note}")
     if missing:
         raise MissingLicenceError("These packages have no licence file: " + ", ".join(missing))
     out.mkdir(parents=True, exist_ok=True)

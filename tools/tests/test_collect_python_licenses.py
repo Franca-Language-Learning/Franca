@@ -88,6 +88,31 @@ def test_files_in_subfolders_of_licenses_keep_their_paths(site: Path, tmp_path: 
     assert (out / "cryptography-50.0.2" / "vendor" / "openssl" / "LICENSE.txt").read_text() == "OpenSSL\n"
 
 
+def test_the_sboms_of_a_package_are_copied_with_its_licence_files(site: Path, tmp_path: Path) -> None:
+    # Wheels with compiled code, such as cryptography with OpenSSL and its Rust libraries, list that code in a CycloneDX
+    # SBOM in .dist-info/sboms/ (core metadata 2.5, PEP 770).
+    write_distribution(
+        site,
+        "cryptography",
+        "50.0.2",
+        ["License-Expression: Apache-2.0 OR BSD-3-Clause"],
+        {"licenses/LICENSE": "dual\n", "sboms/cryptography.cdx.json": '{"bomFormat": "CycloneDX"}\n'},
+    )
+    out = tmp_path / "out"
+
+    collect_python_licenses.collect([str(site)], out)
+
+    assert (out / "cryptography-50.0.2" / "sboms" / "cryptography.cdx.json").read_text() == '{"bomFormat": "CycloneDX"}\n'
+    assert (out / "packages.txt").read_text() == "cryptography 50.0.2: Apache-2.0 OR BSD-3-Clause (compiled libraries listed in sboms/)\n"
+
+
+def test_a_package_with_an_sbom_and_no_licence_file_stops_the_collection(site: Path, tmp_path: Path) -> None:
+    write_distribution(site, "bare", "1.0", [], {"sboms/bare.cdx.json": "{}\n"})
+
+    with pytest.raises(collect_python_licenses.MissingLicenceError, match=r"bare 1\.0"):
+        collect_python_licenses.collect([str(site)], tmp_path / "out")
+
+
 def test_the_package_list_names_each_package_with_its_licence(site: Path, tmp_path: Path) -> None:
     write_distribution(site, "b-package", "1.0", ["License-Expression: MIT"], {"licenses/LICENSE": "b\n"})
     write_distribution(
