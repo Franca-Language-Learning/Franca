@@ -21,7 +21,11 @@ found can be noticed by tools/check_osv_results.py --lockfile. In GitHub Actions
 lines are written to the log between ::stop-commands:: lines, because they can quote file names and parser messages
 from a pull request, and a line in them could otherwise start a workflow command.
 
-  python3 -I tools/run_osv_scanner.py <osv-scanner program> <json|sarif> <output file>
+With --no-ignores, OSV-Scanner is given an empty config file with --config. A file named with --config is used in
+place of the osv-scanner.toml files next to the lockfiles, so nothing is ignored. This is used for the second scan in
+.github/workflows/osv-scanner.yml, and the reason for that scan is explained in docs/package-updates.md.
+
+  python3 -I tools/run_osv_scanner.py [--no-ignores] <osv-scanner program> <json|sarif> <output file>
 
 Exit codes: 0 when the scan finished with no error, whether or not vulnerabilities were found, and 1 when it did not.
 Only the Python standard library is needed, and the code is kept to syntax that Python 3.10 reads, because the script
@@ -35,7 +39,9 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
+from pathlib import Path
 
 EXIT_FAILED = 1
 EXIT_MEANINGS = {
@@ -46,10 +52,12 @@ EXIT_MEANINGS = {
 }
 
 
-def scan_command(program: str, output_format: str, output_file: str) -> list[str]:
+def scan_command(program: str, output_format: str, output_file: str, config: str | None = None) -> list[str]:
     """The OSV-Scanner command for the checkout in the current folder, with its subfolders. The JSON output lists the
-    packages without findings too, so that a lockfile in which no packages were found can be noticed."""
+    packages without findings too, so that a lockfile in which no packages were found can be noticed. A config file
+    given here is used in place of the osv-scanner.toml files next to the lockfiles."""
     listing = ["--all-packages"] if output_format == "json" else []
+    replacing_config = ["--config", config] if config is not None else []
     return [
         program,
         "scan",
@@ -58,6 +66,7 @@ def scan_command(program: str, output_format: str, output_file: str) -> list[str
         *listing,
         "--verbosity",
         "error",
+        *replacing_config,
         "--format",
         output_format,
         "--output-file",
@@ -92,17 +101,28 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("program", help="the OSV-Scanner program, as installed by tools/install_program.py")
     parser.add_argument("format", choices=["json", "sarif"], help="the format of the output file")
     parser.add_argument("output_file", help="where the results are written")
+    parser.add_argument(
+        "--no-ignores",
+        action="store_true",
+        help="leave out the ignore entries in the osv-scanner.toml files, by giving OSV-Scanner an empty config file",
+    )
     options = parser.parse_args(arguments)
-    try:
-        scan = subprocess.run(
-            scan_command(options.program, options.format, options.output_file),
-            stderr=subprocess.PIPE,
-            text=True,
-            errors="replace",
-            check=False,
-        )
-    except OSError as error:
-        return _report(f"OSV-Scanner could not be started: {error}")
+    with tempfile.TemporaryDirectory(prefix="osv-no-ignores-") as folder:
+        config = None
+        if options.no_ignores:
+            empty_config = Path(folder) / "osv-scanner.toml"
+            empty_config.write_text("", encoding="utf-8")
+            config = str(empty_config)
+        try:
+            scan = subprocess.run(
+                scan_command(options.program, options.format, options.output_file, config),
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
+                check=False,
+            )
+        except OSError as error:
+            return _report(f"OSV-Scanner could not be started: {error}")
     if scan.stderr:
         _pass_on(scan.stderr)
     if scan.returncode > 1 or scan.returncode < 0:

@@ -47,7 +47,9 @@ effectiveUntil = 2027-01-31
 reason = "The affected function is not used by Franca."
 ```
 
-A known malicious package cannot be ignored. An entry that ignores a vulnerability or a package needs an `effectiveUntil` date no more than 90 days after the day it is checked, and the older key `ignoreUntil` is not accepted. These rules are checked by `tools/check_osv_ignores.py`, which is run by `scripts/check` and in the pipeline. To keep an exception after its date, write a new date in a new pull request, so that the finding is looked at again.
+An entry that ignores a vulnerability or a package needs an `effectiveUntil` date no more than 90 days after the day it is checked, and the older key `ignoreUntil` is not accepted. These rules are checked by `tools/check_osv_ignores.py`, which is run by `scripts/check` and in the pipeline. To keep an exception after its date, write a new date in a new pull request, so that the finding is looked at again.
+
+A known malicious package cannot be ignored. An entry with an ID that starts with `MAL-` is refused by `tools/check_osv_ignores.py`. A malicious package can also be in the same group as an advisory with another ID, for example a GitHub advisory, and with an entry for that ID the malicious package would be left out too, because OSV-Scanner leaves out a group with all its IDs when one of them is ignored. For this reason both OSV jobs scan the lockfiles a second time with the `osv-scanner.toml` files left out, and fail when a package is a known malicious package, whatever the entries say. This scan is the step "Scan again with the ignore entries left out and check for malicious packages" in the job's log. Its other findings are not listed there, because they are judged in the first scan with the entries. Its results are not uploaded to code scanning, so on main a malicious package that is found only by this scan is reported in the job's log and not in the **Security and quality** tab, and the job fails.
 
 ## Container images
 

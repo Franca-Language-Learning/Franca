@@ -27,7 +27,12 @@ out of the scanner's output, so it is not listed here either. The rules for thos
 tools/check_osv_ignores.py. In GitHub Actions (GITHUB_ACTIONS=true), a finding that fails the job is also printed as
 an error annotation.
 
+With --malicious-only, the known malicious packages are judged and the other findings are not listed. The option is
+used on the output of the second scan in .github/workflows/osv-scanner.yml, which is run with
+tools/run_osv_scanner.py --no-ignores. The reason for that scan is explained in docs/package-updates.md.
+
   python3 -I tools/check_osv_results.py --lockfile uv.lock --lockfile pnpm-lock.yaml osv-results.json
+  python3 -I tools/check_osv_results.py --malicious-only --lockfile uv.lock osv-results-no-ignores.json
 
 Exit codes: 0 when no finding fails the job, 1 when at least one does, and 2 when the file could not be read. A file
 that is not in the form of OSV-Scanner's JSON output, for example one with no "results" list or with a record that is
@@ -251,6 +256,21 @@ def _annotation(message: str) -> str:
     return f"::error title=Known vulnerability::{escaped}"
 
 
+def _check_malicious(malicious: Sequence[Finding]) -> int:
+    """The verdict on a scan without ignore entries: the job fails for any known malicious package."""
+    if not malicious:
+        print("No known malicious packages in the scanned lockfiles, with the ignore entries in osv-scanner.toml left out.")
+        return 0
+    print(f"Known malicious packages ({len(malicious)}). They fail the job whatever the ignore entries in osv-scanner.toml say:")
+    in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    for finding in malicious:
+        print(f"  {finding}")
+        if in_actions:
+            print(_annotation(str(finding)))
+    print("\nA known malicious package has to be removed, or replaced with a version that is not affected.")
+    return EXIT_FAILS
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("results", type=Path, help="OSV-Scanner's output, written with --format json and --all-packages")
@@ -259,6 +279,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
         action="append",
         default=[],
         help="a lockfile that has to have packages in the output, for example uv.lock (can be given more than once)",
+    )
+    parser.add_argument(
+        "--malicious-only",
+        action="store_true",
+        help="judge the known malicious packages and leave the other findings out, for a scan without ignore entries",
     )
     options = parser.parse_args(arguments)
     try:
@@ -276,6 +301,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         # a value nested so deep that it cannot be turned into text.
         print(f"check_osv_results: {options.results} could not be read: {NOT_OSV_OUTPUT} ({error})", file=sys.stderr)
         return EXIT_UNREADABLE
+    if options.malicious_only:
+        return _check_malicious([finding for finding in found if finding.is_malicious])
     if not found:
         print("No known vulnerabilities in the scanned lockfiles.")
         return 0

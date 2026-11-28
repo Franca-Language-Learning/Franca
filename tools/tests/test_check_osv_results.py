@@ -18,6 +18,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "osv-scanner.yml"
@@ -405,6 +406,111 @@ def test_the_workflow_names_each_lockfile_in_the_repository() -> None:
     runs = [line for line in WORKFLOW.read_text(encoding="utf-8").splitlines() if "python3 -I tools/check_osv_results.py" in line]
 
     assert tracked
-    assert len(runs) == 2
+    # Two jobs, with the scan that reads the ignore entries and the scan that leaves them out.
+    assert len(runs) == 4
     for line in runs:
         assert sorted(re.findall(r"--lockfile (\S+)", line)) == sorted(tracked)
+
+
+# --- The scan with the ignore entries left out
+#
+# The reason for the second scan is explained in docs/package-updates.md. With --malicious-only, the job fails for a
+# known malicious package and for nothing else.
+#
+# The files in osv-results/ are OSV-Scanner v2.7.1's output, recorded with --all-packages, --format json and
+# --offline-vulnerabilities, from a local database with the real records MAL-2025-6794, GHSA-jxr6-qrxx-2ph2 and
+# PYSEC-2025-72 (versions 0.5.15 and 0.5.16 of num2words, which had malware in them) and GHSA-8vj2-vxx3-667w (pillow
+# before 9.0.1, rated critical). The lockfile was a uv.lock with num2words 0.5.15, pillow 9.0.0 and requests 2.32.4.
+# Next to it was an osv-scanner.toml with an [[IgnoredVulns]] entry for GHSA-jxr6-qrxx-2ph2. with-ignore-entries.json
+# was recorded with that file, and without-ignore-entries.json with --config naming an empty file. The folder of the
+# lockfile was replaced with /work.
+
+RECORDED = Path(__file__).resolve().parent / "osv-results"
+
+
+def recorded(name: str) -> Path:
+    return RECORDED / name
+
+
+def test_in_the_recording_the_ignore_entry_under_a_github_id_hides_the_malicious_package() -> None:
+    # This is why there is a second scan. The first scan has no malicious finding to fail on.
+    output = osv.read_results(recorded("with-ignore-entries.json"))
+    assert [finding.ids[0] for finding in osv.findings(output)] == ["GHSA-8vj2-vxx3-667w"]
+    assert not any(finding.is_malicious for finding in osv.findings(output))
+
+
+def test_with_the_ignore_entries_left_out_the_malicious_package_fails_the_job(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = osv.main(["--malicious-only", "--lockfile", "uv.lock", str(recorded("without-ignore-entries.json"))])
+
+    assert result == osv.EXIT_FAILS
+    printed = capsys.readouterr().out
+    assert "MAL-2025-6794 (PYSEC-2025-72, GHSA-jxr6-qrxx-2ph2) in num2words 0.5.15 (PyPI, /work/uv.lock)" in printed
+    assert "whatever the ignore entries" in printed
+    assert "malicious package has to be removed" in printed
+
+
+def test_with_malicious_only_other_findings_are_not_listed(capsys: pytest.CaptureFixture[str]) -> None:
+    # The critical pillow finding with a fixed version is judged by the first scan, with its ignore entries.
+    osv.main(["--malicious-only", str(recorded("without-ignore-entries.json"))])
+
+    printed = capsys.readouterr().out
+    assert "GHSA-8vj2-vxx3-667w" not in printed
+    assert "pillow" not in printed
+    assert "Update the packages" not in printed
+
+
+def test_with_malicious_only_a_scan_with_no_malicious_package_passes(capsys: pytest.CaptureFixture[str]) -> None:
+    result = osv.main(["--malicious-only", "--lockfile", "uv.lock", str(recorded("with-ignore-entries.json"))])
+
+    assert result == 0
+    assert "No known malicious packages in the scanned lockfiles" in capsys.readouterr().out
+
+
+def test_with_malicious_only_a_mal_id_that_is_only_an_alias_fails_the_job(tmp_path: Path) -> None:
+    results = tmp_path / "results.json"
+    output = scan(record("GHSA-0030", fixed="2.0.1", label="LOW", aliases=("MAL-2026-0030",)), grouped=False)
+    output["results"][0]["packages"][0]["groups"] = [{"ids": ["GHSA-0030"], "aliases": ["GHSA-0030"], "max_severity": ""}]
+    results.write_text(json.dumps(output), encoding="utf-8")
+
+    assert osv.main(["--malicious-only", str(results)]) == osv.EXIT_FAILS
+
+
+def test_with_malicious_only_a_lockfile_with_no_packages_cannot_be_read(tmp_path: Path) -> None:
+    results = tmp_path / "results.json"
+    results.write_text(json.dumps({"results": [with_packages("/work/uv.lock")]}), encoding="utf-8")
+
+    assert osv.main(["--malicious-only", "--lockfile", "pnpm-lock.yaml", str(results)]) == osv.EXIT_UNREADABLE
+
+
+def test_with_malicious_only_in_the_pipeline_a_malicious_package_is_an_error_annotation(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    osv.main(["--malicious-only", str(recorded("without-ignore-entries.json"))])
+
+    assert "::error title=Known vulnerability::MAL-2025-6794" in capsys.readouterr().out
+
+
+def test_each_job_checks_the_scan_without_ignore_entries_for_malicious_packages() -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    scans = re.findall(r"tools/run_osv_scanner\.py --no-ignores \S+ json (\S+)", text)
+    checks = re.findall(r"tools/check_osv_results\.py --malicious-only .* (\S+)$", text, flags=re.MULTILINE)
+
+    assert len(scans) == 2
+    assert scans == checks
+    # The first scan keeps its rule.
+    first = [line for line in text.splitlines() if "check_osv_results.py" in line and '"$RUNNER_TEMP/osv-results.json"' in line]
+    assert len(first) == 2
+    assert not any("--malicious-only" in line for line in first)
+
+
+def test_the_scan_without_ignore_entries_also_runs_after_a_failed_step() -> None:
+    # When the first scan fails on a high finding, a malicious package that an ignore entry hides is still named in
+    # the log. Without the condition, GitHub Actions skips the step after a failed step.
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    for name, job in workflow["jobs"].items():
+        steps = [step for step in job["steps"] if "--no-ignores" in step.get("run", "")]
+        assert len(steps) == 1, name
+        assert steps[0].get("if") == "${{ !cancelled() }}", name

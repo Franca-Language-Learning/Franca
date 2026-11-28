@@ -168,4 +168,52 @@ def test_outside_the_pipeline_the_error_lines_are_written_as_they_are(capsys: py
 def test_the_workflow_runs_osv_scanner_through_the_script() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     assert '"$osv_scanner" scan' not in text
-    assert text.count("python3 -I tools/run_osv_scanner.py") == 3
+    # Three scans that read the ignore entries, and one scan in each job that leaves them out.
+    assert text.count("python3 -I tools/run_osv_scanner.py") == 5
+
+
+# --- The scan with the ignore entries left out
+
+
+def config_recording_scanner(tmp_path: Path) -> Path:
+    """A made-up OSV-Scanner that writes its arguments to arguments.json and the text of the file after --config, if
+    there is one, to config.txt."""
+    program = tmp_path / "osv-scanner"
+    program.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "arguments = sys.argv[1:]\n"
+        f"open({str(tmp_path / 'arguments.json')!r}, 'w').write(json.dumps(arguments))\n"
+        "if '--config' in arguments:\n"
+        "    text = open(arguments[arguments.index('--config') + 1]).read()\n"
+        f"    open({str(tmp_path / 'config.txt')!r}, 'w').write(text)\n",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    return program
+
+
+def test_with_no_ignores_osv_scanner_is_given_an_empty_config_file(tmp_path: Path) -> None:
+    # A file named with --config is used in place of the osv-scanner.toml files next to the lockfiles, so with an
+    # empty file nothing is ignored.
+    program = config_recording_scanner(tmp_path)
+    assert runner.main(["--no-ignores", str(program), "json", str(tmp_path / "results.json")]) == 0
+
+    arguments = json.loads((tmp_path / "arguments.json").read_text(encoding="utf-8"))
+    config = Path(arguments[arguments.index("--config") + 1])
+    assert (tmp_path / "config.txt").read_text(encoding="utf-8") == ""
+    assert not config.exists()
+    assert arguments[-1] == "."
+    assert arguments.index("--config") < arguments.index("--format")
+
+
+def test_without_no_ignores_the_osv_scanner_toml_files_are_read(tmp_path: Path) -> None:
+    program = config_recording_scanner(tmp_path)
+    runner.main([str(program), "json", str(tmp_path / "results.json")])
+
+    assert "--config" not in json.loads((tmp_path / "arguments.json").read_text(encoding="utf-8"))
+
+
+def test_with_no_ignores_an_error_still_fails_the_scan(tmp_path: Path) -> None:
+    program = fake_scanner(tmp_path, 130)
+    assert runner.main(["--no-ignores", str(program), "json", str(tmp_path / "results.json")]) == runner.EXIT_FAILED
