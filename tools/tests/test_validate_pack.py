@@ -51,7 +51,11 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket.socket, "connect", refuse)
 
 
-def pack(tmp_path: Path, files: dict[str, str]) -> Path:
+def pack(tmp_path: Path, files: dict[str, str], *, pack_file: bool = True) -> Path:
+    """A pack folder with the given files. The fixture's pack.yaml is added when files has none, unless pack_file is False,
+    so that a test of another file does not also get the missing-pack-file problem."""
+    if pack_file and "pack.yaml" not in files:
+        files = {"pack.yaml": fixture_text("pack.yaml"), **files}
     folder = tmp_path / "pack"
     for relative, text in files.items():
         path = folder / relative
@@ -98,6 +102,42 @@ def test_a_pack_with_problems_exits_with_1_and_counts_them(tmp_path: Path, capsy
     assert code == 1
     assert lines[-1] == "Files checked: 3. Problems: 2."
     assert problems(lines) == ['lexicon/a.yaml: required at ""', 'pack.yaml: required at ""']
+
+
+# --- the files a pack must have
+
+
+def test_a_folder_without_pack_yaml_is_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = pack(tmp_path, {"chunks/nodig-hebben.yaml": fixture_text("chunks/nodig-hebben.yaml")}, pack_file=False)
+    code, lines, _err = run(capsys, str(folder))
+    assert code == 1
+    assert lines == ["pack.yaml: missing-pack-file", "Files checked: 1. Problems: 1."]
+
+
+def test_an_empty_folder_is_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, lines, _err = run(capsys, str(pack(tmp_path, {}, pack_file=False)))
+    assert code == 1
+    assert lines == ["pack.yaml: missing-pack-file", "Files checked: 0. Problems: 1."]
+
+
+def test_a_pack_yaml_in_a_subfolder_does_not_count(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # This is what is seen when the command is run on the root of the content repository instead of the pack folder.
+    folder = pack(tmp_path, {"fixture/pack.yaml": fixture_text("pack.yaml")}, pack_file=False)
+    code, lines, _err = run(capsys, str(folder))
+    assert code == 1
+    assert problems(lines) == ["pack.yaml: missing-pack-file", "fixture/pack.yaml: unknown-file-type"]
+
+
+def test_a_folder_named_pack_yaml_is_reported_as_missing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = pack(tmp_path, {"pack.yaml/a.txt": "\n"}, pack_file=False)
+    code, lines, _err = run(capsys, str(folder))
+    assert (code, lines) == (1, ["pack.yaml: missing-pack-file", "Files checked: 0. Problems: 1."])
+
+
+def test_a_pack_with_pack_yaml_and_no_course_config_has_no_problems(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # contracts/pack/README.md names pack.yaml as the file that makes a folder a pack. No other file is required.
+    code, lines, _err = run(capsys, str(pack(tmp_path, {"pack.yaml": fixture_text("pack.yaml")})))
+    assert (code, lines) == (0, ["Files checked: 1. Problems: 0."])
 
 
 # --- usage errors
@@ -263,7 +303,7 @@ def test_a_value_that_yaml_cannot_read_is_reported_by_line_and_column(
     code, lines, _err = run(capsys, str(pack(tmp_path, {relative: text})))
     assert code == 1
     assert problems(lines) == [f"{relative}: {expected}"]
-    assert lines[-1] == "Files checked: 1. Problems: 1."
+    assert lines[-1] == "Files checked: 2. Problems: 1."
 
 
 @pytest.mark.parametrize("date", ["2026-13-45", "2026-02-30"])
@@ -449,7 +489,7 @@ def test_a_file_name_cannot_start_a_line_or_a_workflow_command(
         pytest.skip("this file system does not allow the name")
     code, lines, _err = run(capsys, str(folder))
     assert code == 1
-    assert lines == [expected, "Files checked: 1. Problems: 1."]
+    assert lines == [expected, "Files checked: 2. Problems: 1."]
 
 
 # --- no network

@@ -1,14 +1,16 @@
 """Checks a language pack folder against the pack schemas in contracts/pack.
 
-The argument is the pack folder (the folder with pack.yaml), not the root of the content repository. The *.yaml files
-under the folder are checked against the schema for their path (FILE_TYPES below), with the format checker, so that a
-date such as 2026-13-45 is a problem. A YAML mapping with a duplicate key is a problem, and so is a key that is read as
-something other than text, such as 2026 or yes. A file whose path matches no file type is reported as an unknown file
-type. A *.yml or *.YAML file is reported in the same way, so that a misnamed file is not passed over. A symlink is
-reported and not followed. A YAML-named entry that is not a regular file, such as a named pipe, is reported and not
-opened. A file over 5 MB (MAX_FILE_BYTES) is reported as too-large and not read, and so is a file with more than a
-million values (MAX_VALUES) when each alias (*name) is counted in full. The checks across files, such as keys that refer
-to other files, belong to the pack builder (story E03-002) and are not made here.
+The argument is the pack folder (the folder with pack.yaml), not the root of the content repository. A folder with no
+pack.yaml at its top is reported as missing-pack-file, with the path pack.yaml, because a pack without it is not
+complete. No other file is required (REQUIRED_FILES below). The *.yaml files under the folder are checked against the
+schema for their path (FILE_TYPES below), with the format checker, so that a date such as 2026-13-45 is a problem. A
+YAML mapping with a duplicate key is a problem, and so is a key that is read as something other than text, such as 2026
+or yes. A file whose path matches no file type is reported as an unknown file type. A *.yml or *.YAML file is reported
+in the same way, so that a misnamed file is not passed over. A symlink is reported and not followed. A YAML-named entry
+that is not a regular file, such as a named pipe, is reported and not opened. A file over 5 MB (MAX_FILE_BYTES) is
+reported as too-large and not read, and so is a file with more than a million values (MAX_VALUES) when each alias
+(*name) is counted in full. The checks across files, such as keys that refer to other files, belong to the pack builder
+(story E03-002) and are not made here.
 
 The real packs are kept in the private repository Franca-Content, and this command is run on them in that
 repository's pipeline. The log of that pipeline can be read by people with access to Franca-Content, who can read the
@@ -17,11 +19,12 @@ example in an issue, without sharing course text. A problem is printed as one li
 `<path>: <rule> at <place>`, where the path is relative to the pack folder. The place is a JSON pointer, with * in place
 of a key that the schemas do not name, or for a YAML error a line and column. The error messages of jsonschema and
 PyYAML quote values and lines from the file, so they are not printed, and neither is the message of an unexpected
-error. The last line has the number of files checked and the number of problems.
+error. The last line has the number of files checked and the number of problems. A missing file is a problem and is not
+counted as a file checked.
 
 Rule names are the JSON Schema keywords, such as required or enum, and these names for problems found outside the
-schemas: duplicate-key, non-string-key, yaml-syntax, yaml-value, too-deep, too-large, encoding, unreadable, symlink,
-not-a-file, unknown-file-type, unresolvable-ref and internal-error-<type>.
+schemas: missing-pack-file, duplicate-key, non-string-key, yaml-syntax, yaml-value, too-deep, too-large, encoding,
+unreadable, symlink, not-a-file, unknown-file-type, unresolvable-ref and internal-error-<type>.
 
 File paths are printed with escapes for characters that cannot be printed, such as \x0a for a new line, and with ./ in
 front of a path that starts with ::, so that a file name cannot start a new line or a GitHub Actions workflow command.
@@ -76,6 +79,10 @@ FILE_TYPES = [
     (r"media/[a-z0-9-]+\.yaml", "media.schema.json"),
     (r"strings/[a-z0-9-]+\.yaml", "strings.schema.json"),
 ]
+
+# The files that a pack folder must have at its top. contracts/pack/README.md names pack.yaml as the file that makes a
+# folder a pack, and requires no other file.
+REQUIRED_FILES = ["pack.yaml"]
 
 USAGE = """Usage: validate_pack.py <pack folder>
 
@@ -399,9 +406,18 @@ def pack_files(folder: Path) -> list[Path]:
     return sorted(path for path in folder.rglob("*") if path.is_symlink() or (path.suffix.lower() in YAML_SUFFIXES and not path.is_dir()))
 
 
+def missing_files(folder: Path, files: Sequence[Path]) -> list[Problem]:
+    """A missing-pack-file problem for each required file that is not at the top of the folder.
+
+    A required name that is a folder counts as missing. A symlink or a named pipe with the name is among the files and is
+    reported as symlink or not-a-file instead.
+    """
+    return [Problem(name, "missing-pack-file") for name in REQUIRED_FILES if folder / name not in files]
+
+
 def check_pack(folder: Path, schemas: Path = SCHEMAS) -> Report:
     files = pack_files(folder)
-    problems: list[Problem] = []
+    problems = missing_files(folder, files)
     for path in files:
         relative = path.relative_to(folder).as_posix()
         try:
