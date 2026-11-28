@@ -18,6 +18,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "osv-scanner.yml"
@@ -413,10 +414,8 @@ def test_the_workflow_names_each_lockfile_in_the_repository() -> None:
 
 # --- The scan with the ignore entries left out
 #
-# When one ID of a vulnerability is ignored in osv-scanner.toml, for example a GitHub advisory ID, a known malicious
-# package in the same group is left out too. Entries under a MAL- ID are refused by tools/check_osv_ignores.py, and
-# entries under other IDs are not. For this reason OSV-Scanner is run a second time in the OSV scan with the ignore
-# entries left out, and with --malicious-only the job fails for a known malicious package and for nothing else.
+# The reason for the second scan is explained in docs/package-updates.md. With --malicious-only, the job fails for a
+# known malicious package and for nothing else.
 #
 # The files in osv-results/ are OSV-Scanner v2.7.1's output, recorded with --all-packages, --format json and
 # --offline-vulnerabilities, from a local database with the real records MAL-2025-6794, GHSA-jxr6-qrxx-2ph2 and
@@ -505,3 +504,13 @@ def test_each_job_checks_the_scan_without_ignore_entries_for_malicious_packages(
     first = [line for line in text.splitlines() if "check_osv_results.py" in line and '"$RUNNER_TEMP/osv-results.json"' in line]
     assert len(first) == 2
     assert not any("--malicious-only" in line for line in first)
+
+
+def test_the_scan_without_ignore_entries_also_runs_after_a_failed_step() -> None:
+    # When the first scan fails on a high finding, a malicious package that an ignore entry hides is still named in
+    # the log. Without the condition, GitHub Actions skips the step after a failed step.
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    for name, job in workflow["jobs"].items():
+        steps = [step for step in job["steps"] if "--no-ignores" in step.get("run", "")]
+        assert len(steps) == 1, name
+        assert steps[0].get("if") == "${{ !cancelled() }}", name

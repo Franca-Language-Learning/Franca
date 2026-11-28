@@ -27,11 +27,9 @@ out of the scanner's output, so it is not listed here either. The rules for thos
 tools/check_osv_ignores.py. In GitHub Actions (GITHUB_ACTIONS=true), a finding that fails the job is also printed as
 an error annotation.
 
-With --malicious-only, the known malicious packages are judged and the other findings are not listed. It is used in
-the OSV scan on a second scan, written by tools/run_osv_scanner.py --no-ignores with the ignore entries left out.
-When one ID of a vulnerability is ignored, for example a GitHub advisory ID, the other IDs of the same group are left
-out too, so a known malicious package could otherwise be hidden by an entry under an ID that does not start with
-MAL-.
+With --malicious-only, the known malicious packages are judged and the other findings are not listed. The option is
+used on the output of the second scan in .github/workflows/osv-scanner.yml, which is run with
+tools/run_osv_scanner.py --no-ignores. The reason for that scan is explained in docs/package-updates.md.
 
   python3 -I tools/check_osv_results.py --lockfile uv.lock --lockfile pnpm-lock.yaml osv-results.json
   python3 -I tools/check_osv_results.py --malicious-only --lockfile uv.lock osv-results-no-ignores.json

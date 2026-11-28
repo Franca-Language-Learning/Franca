@@ -15,11 +15,12 @@
 # format that it does not know as empty. The --lockfile names are compared with the lockfiles in the repository in a
 # test.
 #
-# A known malicious package cannot be ignored. With an ignore entry under another ID of the same vulnerability, for
-# example a GitHub advisory ID, it would be left out of the scan above, because OSV-Scanner leaves out the group with
-# all its IDs. For this reason each job runs OSV-Scanner a second time with the osv-scanner.toml files left out
-# (tools/run_osv_scanner.py --no-ignores), and fails for a known malicious package whatever the ignore entries say
-# (tools/check_osv_results.py --malicious-only). The first scan and its rule are not changed by this.
+# A known malicious package cannot be ignored under any ID. For this reason OSV-Scanner is run a second time in both
+# jobs, with the osv-scanner.toml files left out (tools/run_osv_scanner.py --no-ignores), and the job fails for a known
+# malicious package (tools/check_osv_results.py --malicious-only). Why an ignore entry under another ID could hide a
+# malicious package is explained in docs/package-updates.md, under "Known vulnerabilities in the locked packages". The
+# results of the second scan are not uploaded to code scanning, so on main a malicious package that is found only by
+# this scan is reported in the job's log, and the job fails.
 name: OSV-Scanner
 
 on:

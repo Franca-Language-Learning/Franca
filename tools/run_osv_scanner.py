@@ -22,10 +22,8 @@ lines are written to the log between ::stop-commands:: lines, because they can q
 from a pull request, and a line in them could otherwise start a workflow command.
 
 With --no-ignores, OSV-Scanner is given an empty config file with --config. A file named with --config is used in
-place of the osv-scanner.toml files next to the lockfiles, so nothing is ignored. When one ID of a vulnerability is
-ignored, for example a GitHub advisory ID, the other IDs of the same group are left out too, and a known malicious
-package can be in that group. In the OSV scan, this second scan is checked with tools/check_osv_results.py
---malicious-only, so that the job fails for a known malicious package whatever the ignore entries say.
+place of the osv-scanner.toml files next to the lockfiles, so nothing is ignored. This is used for the second scan in
+.github/workflows/osv-scanner.yml, and the reason for that scan is explained in docs/package-updates.md.
 
   python3 -I tools/run_osv_scanner.py [--no-ignores] <osv-scanner program> <json|sarif> <output file>
 
