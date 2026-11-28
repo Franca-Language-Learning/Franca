@@ -1,0 +1,9 @@
+# Go module versions that have no licence file, with the file in the module where the licence is stated.
+# tools/collect-go-licenses.sh copies that file into the image's licence folder in place of a licence file. A line is
+# for one version. When the module is updated, the build fails until someone has checked the files of the new version
+# and changed the line, or removed it if the new version has a licence file.
+#
+# module@version                                  file
+# In cosign (updater image): README.md names the Apache License 2.0 with Alibaba Cloud's copyright line. The licence
+# text is the same as Franca's LICENSE, which is in the same licence folder.
+github.com/alibabacloud-go/cr-20160607@v1.0.1     README.md

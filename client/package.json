@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node build/check-third-party-licenses.ts dist",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "boundaries": "bash scripts/check-boundaries.sh",

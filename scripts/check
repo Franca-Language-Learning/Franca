@@ -25,6 +25,7 @@ strict_scripts=(
     ../tools/run_osv_scanner.py
     ../tools/check_osv_ignores.py
     ../tools/install_program.py
+    ../tools/collect_python_licenses.py
     ../tools/update_pester_hash.py
     ../tools/validate_pack.py
     ../tools/list_gpl_packages.py

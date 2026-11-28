@@ -38,9 +38,46 @@ gh attestation verify franca-installer.zip \
   --signer-workflow Franca-Language-Learning/Franca/.github/workflows/release.yml
 ```
 
+## Licence notices
+
+The release workflow builds and publishes six images: `franca-app`, `franca-caddy`, `franca-updater`, `franca-backup`, `franca-tailscale` and `franca-status`. The Franca authors have to pass on the licence notices of the third-party software in these images. The image of the socket-proxy container, in the updates profile, is LinuxServer's. It is pulled from lscr.io by digest, as LinuxServer publishes it, so the notices for it are LinuxServer's.
+
+There is a licence folder, `/usr/share/licenses/franca/`, in each published image. Franca's `LICENSE` and `NOTICE` are in it, with a `README.txt` about the folder. The third-party licence files in it are listed in this table:
+
+| Image | Third-party licence files in the folder |
+|---|---|
+| app | `python/`: the licence files of the Python packages in `/app/.venv`, with a list in `python/packages.txt`, and the SBOMs of packages with compiled libraries |
+| caddy | `client/THIRD-PARTY-LICENSES.txt`: the JavaScript packages in the web client. `caddy/`: the Go modules in Caddy. `alpine/`: the Alpine packages |
+| updater | `docker/`, `docker-compose/` and `cosign/`: the Go modules in those programs |
+| backup | `restic/`: the Go modules in restic |
+| tailscale | `tailscale/`: the Go modules in Tailscale. `alpine/`: the Alpine packages |
+| status | `gatus/`: the Go modules in Gatus. `alpine/`: the Alpine packages |
+
+The client's file is also served at `/THIRD-PARTY-LICENSES.txt`. To read a file in an image:
+
+```sh
+docker run --rm --entrypoint cat ghcr.io/franca-language-learning/franca-app@sha256:<digest> /usr/share/licenses/franca/python/packages.txt
+```
+
+### How the files are made
+
+- `THIRD-PARTY-LICENSES.txt` is written during the client build by a Vite plugin in `client/build/third-party-licenses.ts`. It has the name, version, licence and licence files of the npm packages whose code is in the bundle. After the build, the file is compared with the packages in the source maps (`client/build/check-third-party-licenses.ts`), and the build fails if a package is missing.
+- In the app image, the licence files in the `.dist-info` folders of the installed packages are copied by `tools/collect_python_licenses.py`. Some wheels contain compiled libraries from other projects: cryptography has OpenSSL and Rust libraries, and pydantic_core and rpds-py have Rust libraries. These libraries are listed, with their licence names, in an SBOM in the package's `.dist-info/sboms/` folder, which is copied too. The packages do not include the licence texts of these libraries.
+- After a Go program is built for an image, the licence files of the modules in the program are copied from Go's module cache by `tools/collect-go-licenses.sh`. The script reads the modules from the program's build information, so it fails for a program without module information. Docker builds its docker command in GOPATH mode, and a program built that way has no module information. The docker command is therefore built in the updater image from the docker/cli release, in module mode from its vendor folder. Its modules are downloaded for their licence files.
+- The image build stops when a package or module has no licence file. A Go module version whose licence is stated in another file, such as its README, is listed with that file in `tools/go-licence-statements.txt`.
+- In the Alpine images, the installed packages are listed with their licence names in `alpine/packages.txt` by `tools/collect-alpine-licenses.sh`. Licence files in `/usr/share/licenses/` are copied too. Most Alpine packages are published without licence files, or with them in a `-doc` package, and the `-doc` packages are not installed. The script stops if apk's package database is missing or empty.
+
+The Dockerfiles are checked for these steps by `infra/tests/test_image_licenses.py`. The test fails if a file is copied into a final stage from another image or downloaded there, or if a program is copied from a build stage without a licence step for that program. The folder in the built images is checked by `infra/tests/test-bundle.sh` in the *Container bundle* job, and its files are listed in the job's log.
+
+### Software from the base images
+
+The app, backup and updater images are based on Debian, and the other three on Alpine Linux. Debian packages already have their copyright files in `/usr/share/doc/<package>/copyright`, so they are left as they are. Python packages that came with the Debian-based Python image, such as pip, have their licence files in `/usr/local/lib/python3.14/site-packages/<package>.dist-info/`. Alpine packages have their licence names in `/lib/apk/db/installed`, and they are listed in `alpine/packages.txt` in the licence folder. None of the Alpine packages in these images has licence files at present.
+
+Some base-image packages are under the GNU GPL or LGPL, such as bash in Debian and BusyBox in Alpine. Their source code is attached to each release, as described in the next section, and the README in the licence folder points to it. None of Franca's own code in the published images is under the GPL. The `speech/` folder is GPL-3.0-or-later, but the speech container is built in a later story and is not in these images. When it is published, its image needs an offer of the source code of Franca's speech code, for example the release tag, and of the GPL programs in the image, such as espeak-ng.
+
 ## Source of the GPL and LGPL packages
 
-The images are built on Debian and Alpine Linux base images. Some of the packages in them are licensed under the GNU GPL or LGPL, for example glibc in Debian and BusyBox in Alpine. Under these licences, the source code has to be made available to those who receive the programs. The product owner decided on 28 November 2026 that this source is published with each release, so that no written offer of the source is needed.
+Under the GNU GPL and LGPL, the source code of the base-image packages under these licences (see "Software from the base images" above) has to be made available to those who receive the programs. The product owner decided on 28 November 2026 that this source is published with each release, so that no written offer of the source is needed.
 
 These files are attached to the release on GitHub:
 
@@ -53,7 +90,7 @@ The images that share a base image have mostly the same packages, so their files
 
 For a Debian package, the folder is `debian/<source package>_<version>/`. It has the `.dsc` file and the archives named in it, which are the files that `apt-get source` downloads. For an Alpine package, the folder is `alpine/<origin>-<version>/`. It has the folder of the origin in the aports repository (the `APKBUILD`, the patches, and the install and trigger scripts), and the source archives that the `APKBUILD` names.
 
-Each image has the file `/usr/share/licenses/franca/SOURCE.txt` with the address of its release page, `https://github.com/Franca-Language-Learning/Franca/releases/tag/<version>`. Releases and their attachments are kept as long as their images can be pulled from ghcr.io.
+In each image, the licence folder (see "Licence notices" above) has `SOURCE.txt` with the address of the image's release page, `https://github.com/Franca-Language-Learning/Franca/releases/tag/<version>`, and its `README.txt` names these attachments. Releases and their attachments are kept as long as their images can be pulled from ghcr.io.
 
 The archives and manifests have build provenance, made by the release workflow. With the GitHub CLI, in the folder where the files were downloaded:
 

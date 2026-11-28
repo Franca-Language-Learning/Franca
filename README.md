@@ -50,3 +50,5 @@ Franca's own work in this repository is licensed under the Apache License 2.0, i
 The `speech/` folder, for the speech container that is still to be built, was also written by the Franca authors. It is licensed under GPL-3.0-or-later, because espeak-ng, which is used by the Piper voices, has that licence. See [speech/README.md](speech/README.md).
 
 The Apache License does not cover documentation that comes from, or belongs to, the packages and components that Franca uses. Examples are the licence texts and README files that come with a package. Text copied from a package's documentation is not covered either. That documentation keeps its own copyright and licence, as does the packages' code. Franca's course material is kept in a private repository and is not covered by the Apache License.
+
+The licence notices of the third-party packages in the web client and in the container images are described in [docs/verifying-releases.md](docs/verifying-releases.md#licence-notices).
