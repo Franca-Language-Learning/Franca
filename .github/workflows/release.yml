@@ -23,6 +23,9 @@
 #   gitlab.alpinelinux.org:443 (the aports folders) and distfiles.alpinelinux.org:443 (Alpine source archives). An
 #   Alpine source archive that is not on distfiles.alpinelinux.org is downloaded from its own address, which is in the
 #   job's log and in the manifest; that host is needed too.
+#   publish: ghcr.io:443 and pkg-containers.githubusercontent.com:443 (the push), and the Sigstore hosts for cosign and
+#   the attestations (fulcio.sigstore.dev:443, rekor.sigstore.dev:443, tuf-repo-cdn.sigstore.dev:443).
+#   release, for the check that the images are public: ghcr.io:443 and pkg-containers.githubusercontent.com:443.
 #
 # The source of the GPL and LGPL packages in each image is attached to the release (owner's decision of 28 November
 # 2026; docs/verifying-releases.md, "Source of the GPL and LGPL packages"). It is downloaded and packed before any image
@@ -296,12 +299,14 @@ jobs:
             assets/franca-*-gpl-source.manifest.tsv
       # The updater and the installer pull the images without signing in. A new package on ghcr.io is private, so after
       # the first release the owner makes the six packages public (docs/verifying-releases.md). The step warns and does
-      # not stop the release.
+      # not stop the release. A failure of the step itself does not stop the release either.
       - name: Check that the images can be pulled without signing in
+        continue-on-error: true
+        timeout-minutes: 5
         run: |
           for file in assets/digest-*.txt; do
             reference="$(cat "$file")"
-            if skopeo inspect --raw --no-creds "docker://$reference" > /dev/null; then
+            if skopeo --command-timeout 60s inspect --raw --no-creds "docker://$reference" > /dev/null; then
               echo "$reference can be pulled without signing in."
             else
               echo "::warning title=Image not public::$reference cannot be pulled without signing in. See docs/verifying-releases.md, \"Making the images public after the first release\"."

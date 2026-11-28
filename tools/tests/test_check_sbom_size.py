@@ -1,6 +1,6 @@
 """Tests for tools/check-sbom-size.sh.
 
-actions/attest-sbom refuses an SBOM over 16 MB, and in the release workflow that step comes after the image is pushed.
+actions/attest-sbom refuses an SBOM over 16 MiB (16,777,216 bytes), and in the release workflow that step comes after the image is pushed.
 The script prints the size of each SBOM and stops when one is over the limit, so that the release stops before any image
 is pushed, and the Container bundle job shows a growing SBOM before a release.
 """
@@ -12,7 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "check-sbom-size.sh"
-LIMIT = 16_000_000
+# MAX_SBOM_SIZE_BYTES in actions/attest, which actions/attest-sbom uses.
+LIMIT = 16 * 1024 * 1024
 
 
 def run(*paths: Path) -> subprocess.CompletedProcess[str]:

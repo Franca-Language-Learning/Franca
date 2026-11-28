@@ -223,7 +223,12 @@ def test_each_image_has_the_address_of_its_release_page() -> None:
 
 def test_the_release_warns_when_an_image_cannot_be_pulled_without_signing_in() -> None:
     release = steps_by_name(workflow("release.yml")["jobs"]["release"])
-    run = release["Check that the images can be pulled without signing in"]["run"]
+    step = release["Check that the images can be pulled without signing in"]
+    run = step["run"]
+    # A hanging or failing check does not stop the release.
+    assert step["continue-on-error"] is True
+    assert step["timeout-minutes"] <= 10
+    assert "--command-timeout" in run
 
     assert "--no-creds" in run
     assert "::warning title=Image not public::" in run
