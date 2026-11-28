@@ -16,6 +16,7 @@ RUN git clone --quiet --depth 1 --branch v0.19.1 https://github.com/restic/resti
         google.golang.org/grpc@v1.83.2 github.com/go-jose/go-jose/v4@v4.1.6 \
     && go build -ldflags "-s -w -X main.version=0.19.1" -o /out/restic ./cmd/restic
 COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+COPY tools/go-licence-statements.txt /usr/local/share/franca/
 RUN collect-go-licenses /licenses/restic /out/restic /src/restic
 
 FROM python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b

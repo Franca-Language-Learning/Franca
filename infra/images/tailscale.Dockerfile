@@ -23,6 +23,7 @@ RUN git clone --quiet --depth 1 --branch v1.104.7 https://github.com/tailscale/t
             -X tailscale.com/version.gitCommitStamp=cbc74fe48ef1b1649f69a4d9a602319427e25102" \
         ./cmd/tailscale ./cmd/tailscaled ./cmd/containerboot
 COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+COPY tools/go-licence-statements.txt /usr/local/share/franca/
 RUN for program in tailscale tailscaled containerboot; do \
         collect-go-licenses /licenses/tailscale "/out/$program" /src/tailscale || exit 1; \
     done

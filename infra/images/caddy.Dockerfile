@@ -28,6 +28,7 @@ RUN xcaddy build v2.11.9 \
     && test -z "$(getcap /usr/bin/caddy)"
 # xcaddy builds Caddy from a stand-in main module, so Caddy itself is one of the modules and the main module is left out.
 COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+COPY tools/go-licence-statements.txt /usr/local/share/franca/
 RUN collect-go-licenses /licenses/caddy /usr/bin/caddy -
 
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0

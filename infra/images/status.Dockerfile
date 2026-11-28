@@ -17,6 +17,7 @@ RUN git clone --quiet --depth 1 --branch v5.38.0 https://github.com/TwiN/gatus /
         github.com/andybalholm/brotli@v1.2.7 github.com/go-jose/go-jose/v4@v4.1.6 \
     && go build -ldflags "-s -w" -o /out/gatus .
 COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+COPY tools/go-licence-statements.txt /usr/local/share/franca/
 RUN collect-go-licenses /licenses/gatus /out/gatus /src/gatus
 
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2

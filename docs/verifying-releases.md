@@ -64,7 +64,7 @@ docker run --rm --entrypoint cat ghcr.io/franca-language-learning/franca-app@sha
 - `THIRD-PARTY-LICENSES.txt` is written during the client build by a Vite plugin in `client/build/third-party-licenses.ts`. It has the name, version, licence and licence files of the npm packages whose code is in the bundle. After the build, the file is compared with the packages in the source maps (`client/build/check-third-party-licenses.ts`), and the build fails if a package is missing.
 - In the app image, the licence files in the `.dist-info` folders of the installed packages are copied by `tools/collect_python_licenses.py`.
 - After a Go program is built for an image, the licence files of the modules in the program are copied from Go's module cache by `tools/collect-go-licenses.sh`. The docker command is copied from Docker's image, so its modules are downloaded for their licence files. Its own licence is taken from the docker/cli module of the same version.
-- The image build stops when a package or module has no licence file.
+- The image build stops when a package or module has no licence file. A Go module that states its licence in another file, such as its README, is listed with that file in `tools/go-licence-statements.txt`.
 
 The image files are checked for these steps by `infra/tests/test_image_licenses.py`. The folder in the built images is checked by `infra/tests/test-bundle.sh` in the *Container bundle* job.
 

@@ -22,6 +22,7 @@ RUN git clone --quiet --depth 1 --branch v3.1.4 https://github.com/sigstore/cosi
     && go get github.com/klauspost/compress@v1.20.2 \
     && go build -ldflags "-s -w" -o /out/cosign ./cmd/cosign
 COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+COPY tools/go-licence-statements.txt /usr/local/share/franca/
 RUN collect-go-licenses /licenses/docker-compose /out/docker-compose /src/compose \
     && collect-go-licenses /licenses/cosign /out/cosign /src/cosign
 # The docker command is copied from Docker's image, which has no licence files for it. Its modules are read from the

@@ -11,8 +11,9 @@
 #
 # The modules are read from the module cache (`go env GOMODCACHE`), where `go build` left them. A module that is not
 # there, as for a program copied from another image, is downloaded with `go mod download`, which checks it against
-# the Go checksum database. The script fails if a module has no licence file. It is a POSIX shell script, because it
-# runs in Debian's and in Alpine's Go images.
+# the Go checksum database. The script fails if a module has no licence file, unless the module is listed in
+# GO_LICENCE_STATEMENTS (by default tools/go-licence-statements.txt as copied into the image) with the file in the
+# module that has its licence statement. It is a POSIX shell script, because it runs in Debian's and Alpine's Go images.
 set -eu
 
 if [ "$#" -ne 3 ]; then
@@ -22,6 +23,7 @@ fi
 out="$1"
 program="$2"
 main="$3"
+statements="${GO_LICENCE_STATEMENTS:-/usr/local/share/franca/go-licence-statements.txt}"
 modcache="$(go env GOMODCACHE)"
 goroot="$(go env GOROOT)"
 work="$(mktemp -d)"
@@ -34,8 +36,8 @@ escape() {
     printf '%s' "$1" | awk '{ s = ""; for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); if (c ~ /[A-Z]/) s = s "!" tolower(c); else s = s c } printf "%s", s }'
 }
 
-# Copies the licence, copying, notice and patents files at the top of folder $1 to folder $2, and records $3 as missing
-# when there are none.
+# Copies the licence, copying, notice and patents files at the top of folder $1 to folder $2. When there are none, the
+# file named for module $4 in the statements list is copied, and $3 is recorded as missing if there is no such file.
 copy_licences() {
     copied=0
     for file in "$1"/*; do
@@ -49,6 +51,14 @@ copy_licences() {
                 ;;
         esac
     done
+    if [ "$copied" -eq 0 ] && [ -n "${4:-}" ] && [ -f "$statements" ]; then
+        statement="$(awk -v module="$4" '$1 == module { print $2 }' "$statements")"
+        if [ -n "$statement" ] && [ -f "$1/$statement" ]; then
+            mkdir -p "$2"
+            cp "$1/$statement" "$2/$(basename "$statement")"
+            copied=1
+        fi
+    fi
     if [ "$copied" -eq 0 ]; then
         echo "$3" >> "$work/missing"
     fi
@@ -100,7 +110,7 @@ while read -r kind path version; do
                 echo "$path (replaced by a local folder)" >> "$work/missing"
                 continue
             fi
-            copy_licences "$(module_folder "$path" "$version")" "$out/$path@$version" "$path $version"
+            copy_licences "$(module_folder "$path" "$version")" "$out/$path@$version" "$path $version" "$path"
             echo "$path $version" >> "$out/modules.txt.new"
             ;;
     esac

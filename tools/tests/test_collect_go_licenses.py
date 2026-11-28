@@ -74,8 +74,9 @@ def fake_go(tmp_path: Path) -> Path:
     return root
 
 
-def run(fake_go: Path, out: Path, main: str) -> subprocess.CompletedProcess[str]:
+def run(fake_go: Path, out: Path, main: str, statements: Path | None = None) -> subprocess.CompletedProcess[str]:
     env = {"PATH": f"{fake_go / 'bin'}:/usr/bin:/bin", "FAKE_GO": str(fake_go), "HOME": str(fake_go)}
+    env["GO_LICENCE_STATEMENTS"] = str(statements or fake_go / "no-statements.txt")
     return subprocess.run(["sh", str(SCRIPT), str(out), "/out/program", main], capture_output=True, text=True, env=env, check=False)
 
 
@@ -161,3 +162,18 @@ def test_a_module_without_a_licence_file_fails_the_script(fake_go: Path, tmp_pat
 
     assert result.returncode == 1
     assert "golang.org/x/net v0.62.0" in result.stderr
+
+
+def test_a_module_listed_with_a_licence_statement_gets_that_file(fake_go: Path, tmp_path: Path) -> None:
+    net = fake_go / "modcache" / "golang.org" / "x" / "net@v0.62.0"
+    os.remove(net / "LICENSE")
+    os.remove(net / "PATENTS")
+    write(net / "README.md", "## License\nBSD-3-Clause\n")
+    statements = tmp_path / "statements.txt"
+    statements.write_text("# module and file\ngolang.org/x/net README.md\n")
+
+    result = run(fake_go, tmp_path / "out", str(fake_go / "source"), statements=statements)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    copied = tmp_path / "out" / "golang.org" / "x" / "net@v0.62.0" / "README.md"
+    assert copied.read_text() == "## License\nBSD-3-Clause\n"

@@ -69,3 +69,10 @@ def test_the_caddy_image_has_the_client_licences() -> None:
 def test_the_updater_image_has_the_docker_cli_licences() -> None:
     dockerfile = (IMAGES / "updater.Dockerfile").read_text()
     assert "collect-go-licenses /licenses/docker /out/docker" in dockerfile
+
+
+@pytest.mark.parametrize("image", published_images())
+def test_the_list_of_licence_statements_is_copied_with_the_go_script(image: str) -> None:
+    dockerfile = (IMAGES / f"{image}.Dockerfile").read_text()
+    scripts = dockerfile.count("COPY tools/collect-go-licenses.sh ")
+    assert dockerfile.count("COPY tools/go-licence-statements.txt /usr/local/share/franca/") == scripts
