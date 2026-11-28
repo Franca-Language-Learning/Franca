@@ -1,6 +1,7 @@
-# Release (story E01-006): builds the images from a version tag, pushes them to the GitHub container registry,
-# scans them, signs them with cosign and attaches an SBOM and build provenance. The updater installs only images
-# signed by this workflow for a version tag (story E01-007). docs/verifying-releases.md has the commands to check.
+# Release (story E01-006): builds the images from a version tag, scans them, downloads the source of their GPL and
+# LGPL packages, pushes them to the GitHub container registry, signs them with cosign and attaches an SBOM and build
+# provenance. The updater installs only images signed by this workflow for a version tag (story E01-007).
+# docs/verifying-releases.md has the commands to check.
 #
 # A release is made by pushing a tag such as v0.1.0. The jobs run in the "release" environment, which accepts tags
 # starting with v only; the id-token permission (for keyless signing) is given in this workflow only.
@@ -9,15 +10,16 @@
 # not known. After the first release (v0.1.0), the endpoints will be taken from its logs and the jobs switched to block
 # mode, as in ci.yml. Until then, audit mode in this file is accepted by tools/check_harden_runner.py.
 #
-# Hosts to allow when the jobs are switched to block mode, to be checked against the logs of v0.1.0:
-#   gpl-source: deb.debian.org:443 and snapshot.debian.org:443 (Debian source packages), gitlab.alpinelinux.org:443
-#   (APKBUILDs and patches from aports), distfiles.alpinelinux.org:443 (Alpine source archives), and ghcr.io:443 and
-#   pkg-containers.githubusercontent.com:443 (the image, whose shell reads the APKBUILDs). An Alpine source archive
-#   that is not on distfiles.alpinelinux.org is downloaded from its own address, which is in the job's log and in
-#   the manifest; that host is needed too.
+# Hosts to allow when the jobs are switched to block mode, to be checked against the logs of v0.1.0. They are needed
+# in addition to the GitHub hosts that every job uses (github.com, api.github.com and the artifact storage):
+#   images, for the GPL source: deb.debian.org:443 and snapshot.debian.org:443 (Debian source packages),
+#   gitlab.alpinelinux.org:443 (the aports folders) and distfiles.alpinelinux.org:443 (Alpine source archives). An
+#   Alpine source archive that is not on distfiles.alpinelinux.org is downloaded from its own address, which is in the
+#   job's log and in the manifest; that host is needed too.
 #
 # The source of the GPL and LGPL packages in each image is attached to the release (owner's decision of 28 November
-# 2026; docs/verifying-releases.md, "Source of the GPL and LGPL packages").
+# 2026; docs/verifying-releases.md, "Source of the GPL and LGPL packages"). It is downloaded before the image is
+# pushed, so a release whose source cannot be found leaves nothing on ghcr.io.
 name: Release
 
 on:
@@ -34,7 +36,8 @@ jobs:
   images:
     name: Image ${{ matrix.image }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The download of the GPL source takes up to about 10 minutes for the Debian images.
+    timeout-minutes: 45
     environment: release
     strategy:
       fail-fast: true
@@ -61,117 +64,46 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push
-        id: build
+      # The image is built once, into Docker for the steps that run it and into an OCI archive that is scanned and then
+      # pushed as it is, so the pushed digest is the digest of the scanned image. Nothing is pushed before the scan,
+      # the SBOM and the GPL source have passed.
+      - name: Build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: infra/images/${{ matrix.image }}.Dockerfile
           build-args: FRANCA_VERSION=${{ env.VERSION }}
           tags: ${{ env.IMAGE }}:${{ env.VERSION }}
-          push: true
+          outputs: |
+            type=docker
+            type=oci,dest=image-oci.tar
           # Provenance and the SBOM are attached below as signed attestations.
           provenance: false
           sbom: false
-      # Grype and Syft are downloaded and checked against their SHA-256 in tools/programs.txt. They read the image from
-      # the registry, with the login above.
-      - name: Scan for known vulnerabilities (the image is not signed if this fails)
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+      # Grype and Syft are downloaded and checked against their SHA-256 in tools/programs.txt.
+      - name: Scan for known vulnerabilities (the image is not pushed if this fails)
         run: |
           grype="$(python3 -I tools/install_program.py grype)"
           "$grype" version
-          "$grype" "registry:$IMAGE@$DIGEST" --fail-on high --only-fixed --output table
+          "$grype" oci-archive:image-oci.tar --fail-on high --only-fixed --output table
       - name: Make the SBOM
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
           IMAGE_NAME: ${{ matrix.image }}
         run: |
           syft="$(python3 -I tools/install_program.py syft)"
           "$syft" version
-          "$syft" scan "registry:$IMAGE@$DIGEST" --output "spdx-json=sbom-$IMAGE_NAME.spdx.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sbom-${{ matrix.image }}.spdx.json
-          path: sbom-${{ matrix.image }}.spdx.json
-          retention-days: 7
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
-      - name: Sign the image
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
-      - name: Attach the build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
-      - name: Attach the SBOM
-        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
-        with:
-          subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest }}
-          sbom-path: sbom-${{ matrix.image }}.spdx.json
-          push-to-registry: true
-      - name: Record the digest
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: echo "$IMAGE@$DIGEST" > "digest-${{ matrix.image }}.txt"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: digest-${{ matrix.image }}
-          path: digest-${{ matrix.image }}.txt
-          retention-days: 7
-
-  # The source of the GPL and LGPL packages in each image, from the image's SBOM (tools/gpl-source-bundle.sh). The job
-  # downloads from Debian's and Alpine's servers, so it has read permissions only, and the APKBUILDs are run by the
-  # image's shell in a container with no network. The script stops when the exact source of a package is not found,
-  # and the release is then not published.
-  gpl-source:
-    name: GPL source ${{ matrix.image }}
-    needs: images
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: true
-      matrix:
-        image: [app, caddy, updater, backup, tailscale, status]
-    permissions:
-      contents: read
-      packages: read
-    env:
-      VERSION: ${{ github.ref_name }}
-    steps:
-      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sbom-${{ matrix.image }}.spdx.json
-          path: inputs
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: digest-${{ matrix.image }}
-          path: inputs
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Download the source of the GPL and LGPL packages
+          "$syft" scan oci-archive:image-oci.tar --output "spdx-json=sbom-$IMAGE_NAME.spdx.json"
+      # The source of the GPL and LGPL packages in the image (tools/gpl-source-bundle.sh). The step downloads from
+      # Debian's and Alpine's servers, and the APKBUILDs are run by the image's shell in a container with no network.
+      # The registry login comes after this step, and the variables for requesting an id-token are removed from the
+      # step's environment. The step stops when a source package is missing from the SBOM, when a package has no
+      # licence, or when the exact source of a package is not found, and the image is then not pushed.
+      - name: Download the source of the GPL and LGPL packages (the image is not pushed if this fails)
         env:
           IMAGE_NAME: ${{ matrix.image }}
         run: |
-          reference="$(cat "inputs/digest-$IMAGE_NAME.txt")"
-          tools/gpl-source-bundle.sh "inputs/sbom-$IMAGE_NAME.spdx.json" "$IMAGE_NAME" "$VERSION" gpl-source "$reference"
+          unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
+          tools/gpl-source-bundle.sh "sbom-$IMAGE_NAME.spdx.json" "$IMAGE_NAME" "$VERSION" gpl-source "$IMAGE:$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gpl-source-${{ matrix.image }}
@@ -180,10 +112,62 @@ jobs:
           # The archives are mostly compressed files already.
           compression-level: 0
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.image }}.spdx.json
+          path: sbom-${{ matrix.image }}.spdx.json
+          retention-days: 7
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Skopeo is installed on the runner. With --preserve-digests the manifest is pushed unchanged, and the step checks
+      # that the registry's digest is the digest in the OCI archive.
+      - name: Push
+        id: push
+        run: |
+          skopeo --version
+          expected="$(tar -xOf image-oci.tar index.json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["manifests"][0]["digest"])')"
+          skopeo copy --preserve-digests --digestfile pushed-digest.txt \
+            --dest-authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" oci-archive:image-oci.tar "docker://$IMAGE:$VERSION"
+          pushed="$(cat pushed-digest.txt)"
+          if [[ "$pushed" != "$expected" ]]; then
+            echo "The registry has $pushed, and the scanned image is $expected." >&2
+            exit 1
+          fi
+          echo "digest=$pushed" >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - name: Sign the image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+      - name: Attach the build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Attach the SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom-${{ matrix.image }}.spdx.json
+          push-to-registry: true
+      - name: Record the digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: echo "$IMAGE@$DIGEST" > "digest-${{ matrix.image }}.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.image }}
+          path: digest-${{ matrix.image }}.txt
+          retention-days: 7
 
   release:
     name: GitHub release
-    needs: [images, gpl-source]
+    needs: images
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -201,8 +185,25 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: sbom-*
           path: assets
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gpl-source-*
+          path: gpl-source
+          merge-multiple: true
+      # One archive for each distribution release, with the source that the images share, and a manifest for each image
+      # (tools/pack_gpl_sources.py).
+      - name: Pack the GPL source
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: python3 -I tools/pack_gpl_sources.py gpl-source --version "$VERSION" --out assets
       # The installer for Windows (story E01-011): the Windows script, the Linux part, the updater it uses to read and
       # check the release, and the bundle's compose.yaml, from this version's tag.
       - name: Make the installer package
@@ -212,10 +213,13 @@ jobs:
             infra/updater/franca_updater.py infra/compose.yaml docs/installing-franca.md franca-installer/
           (cd franca-installer && zip -q -r "../assets/franca-installer.zip" .)
           sha256sum assets/franca-installer.zip > assets/franca-installer.zip.sha256
-      - name: Attach the build provenance of the installer package
+      - name: Attach the build provenance of the installer package and the GPL source
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: assets/franca-installer.zip
+          subject-path: |
+            assets/franca-installer.zip
+            assets/franca-*-gpl-source-*.tar
+            assets/franca-*-gpl-source.manifest.tsv
       - name: Publish the release with the image digests, SBOMs and GPL source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,7 +231,8 @@ jobs:
             echo
             sed 's/^/    /' assets/digest-*.txt
             echo
-            echo "The franca-<image>-$VERSION-gpl-source.tar files have the source of the GPL and LGPL packages in each image,"
-            echo "and the .manifest.tsv files list those files with their licences and SHA-256 checksums."
+            echo "The franca-$VERSION-gpl-source-<distribution>-<release>.tar files have the source of the GPL and LGPL packages"
+            echo "in the images. The franca-<image>-$VERSION-gpl-source.manifest.tsv files list the files of each image with their"
+            echo "licences, SHA-256 checksums and the archive that each file is in."
           } > notes.md
           gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file notes.md assets/*

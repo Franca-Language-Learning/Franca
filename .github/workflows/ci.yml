@@ -16,14 +16,15 @@ on:
   push:
     branches: [main]
   merge_group:
-  # Weekly, on Monday morning: the download of the GPL source in the Container bundle job (see that step).
+  # CI is also run on Monday mornings, for the download of the GPL source in the Container bundle job (see that step).
   schedule:
     - cron: "17 4 * * 1"
 
 permissions: {}
 
+# The weekly run has a group of its own, so that a push to main does not cancel it while it waits.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'schedule' || 'change' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -214,23 +215,31 @@ jobs:
             storage.googleapis.com:443
             sum.golang.org:443
             toolbox-data.anchore.io:443
-      # Two commits, so that the files changed by a pull request can be read from the merge commit and its first parent.
+      # Two commits are fetched, so that the files changed by a pull request can be read from the merge commit and its
+      # first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
-      # TEMPORARY (PR #50, review item M2): the SBOM entries of the Debian runtime libraries, to be removed.
-      - name: TEMPORARY look at the SBOM entries of gcc-14 and libxcrypt
+      # TEMPORARY (PR #50): the build and push commands of release.yml, tried on a small image, to be removed.
+      - name: TEMPORARY try the release workflow's build and push commands
         env:
-          BASE_IMAGE: "python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b"  # renovate: image
+          BUILDKIT_IMAGE: "moby/buildkit:buildx-stable-1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"  # renovate: image
         run: |
-          syft="$(python3 -I tools/install_program.py syft)"
-          base="$BASE_IMAGE"
-          mkdir -p m2
-          docker pull -q "$base"
-          "$syft" scan "docker:$base" --output "spdx-json=m2/python-base.spdx.json"
-          ls -l m2
-          docker run --rm --network none --entrypoint sh "$base" -c 'for f in gcc-14-base libcrypt1 debian-archive-keyring; do echo "=== $f"; sha256sum /usr/share/doc/$f/copyright; grep -n -i "gpl\|general public\|licen" /usr/share/doc/$f/copyright | head -40; done; echo "=== keyring"; cat /usr/share/doc/debian-archive-keyring/copyright'
+          mkdir -p rehearsal && cd rehearsal
+          printf 'FROM scratch\nCOPY file /file\n' > Dockerfile
+          echo made-up > file
+          docker buildx create --name rehearsal --driver docker-container --driver-opt "image=$BUILDKIT_IMAGE"
+          docker buildx build --builder rehearsal --tag rehearsal/image:1 --output type=docker --output type=oci,dest=image-oci.tar .
+          docker image inspect rehearsal/image:1 --format '{{.Id}}'
+          skopeo --version
+          expected="$(tar -xOf image-oci.tar index.json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["manifests"][0]["digest"])')"
+          skopeo copy --preserve-digests --digestfile pushed-digest.txt oci-archive:image-oci.tar dir:copied
+          echo "expected $expected, copied $(cat pushed-digest.txt)"
+          test "$(cat pushed-digest.txt)" = "$expected"
+          syft="$(python3 -I ../tools/install_program.py syft)"
+          "$syft" scan oci-archive:image-oci.tar --output spdx-json=/dev/null
+          docker buildx rm rehearsal
       # The same check is run with the server's tests. In this job the registries can be reached, so the digest of an
       # image that has none is printed in the log.
       - name: Check that images and sources are pinned
@@ -269,16 +278,16 @@ jobs:
             "$grype" "docker:franca/$image:0.1.0-dev" --fail-on high --only-fixed --output table || status=1
           done
           exit "$status"
-      # The release attaches the source of the GPL and LGPL packages in each image (docs/verifying-releases.md). The same
-      # script is run here on the images built above, so that a package whose exact source cannot be found is seen
-      # before a release. Nothing is attached, and the archives are deleted after their size is printed. It is run in
-      # the weekly run and on pull requests that change the scripts or release.yml. Pull requests that update the images
-      # (mostly from Renovate) are left to the weekly run, so that a slow or refusing mirror does not hold them up.
+      # The source of the GPL and LGPL packages in the images is attached to each release (docs/verifying-releases.md). The
+      # same scripts are run here on the images built above, so that a package whose exact source cannot be found is seen
+      # before a release. Nothing is attached, and the archives are deleted after their size is printed. It is run once a
+      # week and on pull requests that change the scripts, release.yml or this workflow. Pull requests that update the
+      # images (mostly from Renovate) are left to the weekly run, so that a slow or refusing mirror does not hold them up.
       - name: Check whether the GPL source needs to be tried
         id: gpl-source-changes
         if: github.event_name == 'pull_request'
         run: |
-          if git diff --name-only HEAD^1 HEAD | grep -qE '^(tools/(list_gpl_packages\.py|fetch_gpl_sources\.py|gpl-source-bundle\.sh)|\.github/workflows/release\.yml)$'; then
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^(tools/(list_gpl_packages\.py|fetch_gpl_sources\.py|pack_gpl_sources\.py|gpl-source-bundle\.sh|gpl_licence_reviewed\.txt)|\.github/workflows/(release|ci)\.yml)$'; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Download the source of the GPL and LGPL packages in each image (nothing is attached)
@@ -288,17 +297,19 @@ jobs:
           "$syft" version
           for image in app caddy updater backup tailscale status; do
             echo "::group::franca/$image:0.1.0-dev"
+            docker run --rm --network none --entrypoint cat "franca/$image:0.1.0-dev" /usr/share/licenses/franca/SOURCE.txt
             "$syft" scan "docker:franca/$image:0.1.0-dev" --quiet --output "spdx-json=sbom-$image.spdx.json"
             tools/gpl-source-bundle.sh "sbom-$image.spdx.json" "$image" 0.1.0-dev gpl-source "franca/$image:0.1.0-dev"
             echo "::endgroup::"
           done
-          ls -l gpl-source
-          du -ch gpl-source/*.tar | tail -n 1
+          python3 -I tools/pack_gpl_sources.py gpl-source --version 0.1.0-dev --out gpl-source-packed
+          ls -l gpl-source-packed
+          du -ch gpl-source-packed/*.tar | tail -n 1
           for image in app caddy updater backup tailscale status; do
-            echo "== franca-$image manifest"
-            cut -f3,4,5 "gpl-source/franca-$image-0.1.0-dev-gpl-source.manifest.tsv" | tail -n +3 | sort -u
+            echo "== franca-$image manifest: archive, package, version, licence"
+            cut -f1,4,5,6 "gpl-source-packed/franca-$image-0.1.0-dev-gpl-source.manifest.tsv" | tail -n +3 | sort -u
           done
-          rm -f gpl-source/*.tar
+          rm -rf gpl-source gpl-source-packed
 
   api-contract:
     name: API contract changes

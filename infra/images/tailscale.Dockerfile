@@ -32,6 +32,12 @@ RUN addgroup -g 10004 -S tailscale && adduser -u 10004 -S -G tailscale -H tailsc
 COPY infra/tailscale/serve.json /etc/franca/serve.json
 COPY infra/tailscale/entrypoint.sh /usr/local/bin/franca-tailscale
 ENV TS_SERVE_CONFIG=/etc/franca/serve.json
+# The address of the release page with the source of the GPL and LGPL packages in this image
+# (docs/verifying-releases.md, "Source of the GPL and LGPL packages").
+ARG FRANCA_VERSION=0.1.0-dev
+RUN mkdir -p /usr/share/licenses/franca \
+    && printf 'The source of the GPL and LGPL packages in this image is attached to the Franca release %s:\nhttps://github.com/Franca-Language-Learning/Franca/releases/tag/%s\n' \
+        "$FRANCA_VERSION" "$FRANCA_VERSION" > /usr/share/licenses/franca/SOURCE.txt
 USER 10004:10004
 # The container counts as healthy once the node is signed in to the tailnet.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

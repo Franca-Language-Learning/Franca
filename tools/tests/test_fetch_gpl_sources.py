@@ -220,8 +220,18 @@ def test_a_file_name_with_a_path_in_the_dsc_is_refused(tmp_path: Path) -> None:
 TARBALL = b"made-up busybox tarball"
 PATCH = b"--- a/made-up.c\n+++ b/made-up.c\n"
 CONFIG = b"CONFIG_MADE_UP=y\n"
-COMMITS = "https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository/commits?ref_name=3.23-stable&path=main%2Fbusybox%2FAPKBUILD&per_page=100"
-FILES_API = "https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository/files/"
+POST_INSTALL = b"#!/bin/sh\nmade-up post-install script\n"
+TRIGGER = b"#!/bin/sh\nmade-up trigger\n"
+API = "https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository/"
+FILES_API = API + "files/"
+
+
+def commits(repository: str = "main", page: int = 1) -> str:
+    return f"{API}commits?ref_name=3.23-stable&path={repository}%2Fbusybox%2FAPKBUILD&per_page=100&page={page}"
+
+
+def tree(commit: str, repository: str = "main") -> str:
+    return f"{API}tree?path={repository}%2Fbusybox&ref={commit}&recursive=true&per_page=100&page=1"
 
 
 def aports_file(commit: str, path: str) -> str:
@@ -232,17 +242,22 @@ def aports_file(commit: str, path: str) -> str:
 
 NEW = "a" * 40
 OLD = "b" * 40
+BUILT = "c" * 40
+DISTFILE = "https://distfiles.alpinelinux.org/distfiles/v3.23/busybox-1.37.0.tar.bz2"
 
 
-def apkbuild(pkgrel: int, tarball: bytes = TARBALL) -> bytes:
-    """A made-up APKBUILD with a remote archive, a patch, a renamed download and a file for one architecture."""
-    return f"""# Maintainer: made up
+def apkbuild(pkgrel: int, tarball: bytes = TARBALL, comment: str = "") -> bytes:
+    """A made-up APKBUILD with a remote archive, a patch, a renamed download, a file for one architecture and an
+    install script."""
+    return f"""# Maintainer: made up{comment}
 pkgname=busybox
 pkgver=1.37.0
 pkgrel={pkgrel}
 _minor=${{pkgver%.*}}
 url="https://busybox.net"
 license="GPL-2.0-only"
+install="$pkgname.post-install"
+triggers="$pkgname.trigger=/bin:/usr/bin"
 source="https://busybox.net/downloads/busybox-$pkgver.tar.bz2
 	0001-made-up.patch
 	"
@@ -262,18 +277,33 @@ sha512sums="
 """.encode()
 
 
+def folder_files(commit: str, text: bytes, repository: str = "main") -> dict[str, bytes]:
+    """The aports folder of busybox at a commit: its tree listing and its files."""
+    files = {"APKBUILD": text, "0001-made-up.patch": PATCH, "busybox.post-install": POST_INSTALL, "busybox.trigger": TRIGGER}
+    listing = [{"type": "blob", "name": name, "path": f"{repository}/busybox/{name}"} for name in files]
+    return {
+        tree(commit, repository): json.dumps(listing).encode(),
+        **{aports_file(commit, f"{repository}/busybox/{name}"): data for name, data in files.items()},
+    }
+
+
 def alpine_web(extra: dict[str, bytes] | None = None) -> FakeWeb:
+    """aports with the APKBUILD of r19 at BUILT (the commit in the package database) and OLD, and of r20 at NEW."""
     return FakeWeb(
         {
-            COMMITS: json.dumps([{"id": NEW}, {"id": OLD}]).encode(),
-            aports_file(NEW, "main/busybox/APKBUILD"): apkbuild(20),
-            aports_file(OLD, "main/busybox/APKBUILD"): apkbuild(19),
-            aports_file(OLD, "main/busybox/0001-made-up.patch"): PATCH,
-            "https://distfiles.alpinelinux.org/distfiles/v3.23/busybox-1.37.0.tar.bz2": TARBALL,
+            commits(): json.dumps([{"id": NEW}, {"id": OLD}]).encode(),
+            **folder_files(NEW, apkbuild(20)),
+            **folder_files(OLD, apkbuild(19)),
+            **folder_files(BUILT, apkbuild(19)),
+            DISTFILE: TARBALL,
             "https://example.org/config-1.37": CONFIG,
             **(extra or {}),
         }
     )
+
+
+def built_package(version: str = "1.37.0-r19", commit: str = BUILT) -> dict[str, Any]:
+    return {**alpine_package(version=version), "commit": commit}
 
 
 def test_an_apkbuild_is_read_by_a_shell_with_its_variables_expanded() -> None:
@@ -288,32 +318,90 @@ def test_an_apkbuild_is_read_by_a_shell_with_its_variables_expanded() -> None:
     assert parsed.sha512["0001-made-up.patch"] == sha512(PATCH)
 
 
-def test_the_apkbuild_of_the_installed_version_is_found_in_the_branch_history(tmp_path: Path) -> None:
+def test_the_aports_folder_is_downloaded_at_the_commit_that_the_package_was_built_from(tmp_path: Path) -> None:
     web = alpine_web()
 
-    rows = fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
+    rows = fetch.fetch_sources([built_package()], tmp_path, web, SHELL)
 
     folder = tmp_path / "alpine" / "busybox-1.37.0-r19"
-    assert sorted(p.name for p in folder.iterdir()) == ["0001-made-up.patch", "APKBUILD", "busybox-1.37.0.tar.bz2", "busyboxconfig"]
-    assert (folder / "APKBUILD").read_bytes() == apkbuild(19)
-    assert [row.address for row in rows] == [
-        aports_file(OLD, "main/busybox/APKBUILD"),
-        "https://distfiles.alpinelinux.org/distfiles/v3.23/busybox-1.37.0.tar.bz2",
-        aports_file(OLD, "main/busybox/0001-made-up.patch"),
-        "https://example.org/config-1.37",
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "0001-made-up.patch",
+        "APKBUILD",
+        "busybox-1.37.0.tar.bz2",
+        "busybox.post-install",
+        "busybox.trigger",
+        "busyboxconfig",
     ]
+    assert [(row.file.rsplit("/", 1)[1], row.check, row.address) for row in rows] == [
+        ("APKBUILD", f"pkgver and pkgrel; aports commit {BUILT}", aports_file(BUILT, "main/busybox/APKBUILD")),
+        ("0001-made-up.patch", "SHA-512 in the APKBUILD", aports_file(BUILT, "main/busybox/0001-made-up.patch")),
+        ("busybox.post-install", f"aports commit {BUILT}", aports_file(BUILT, "main/busybox/busybox.post-install")),
+        ("busybox.trigger", f"aports commit {BUILT}", aports_file(BUILT, "main/busybox/busybox.trigger")),
+        ("busybox-1.37.0.tar.bz2", "SHA-512 in the APKBUILD", DISTFILE),
+        ("busyboxconfig", "SHA-512 in the APKBUILD", "https://example.org/config-1.37"),
+    ]
+    # The commit is known, so the history is not read.
+    assert not any("/commits?" in address for address in web.requested)
+    assert not list(folder.glob(".*"))
+
+
+def test_an_apkbuild_at_the_build_commit_with_another_version_stops_the_script(tmp_path: Path) -> None:
+    with pytest.raises(fetch.SourceNotFound, match=rf"busybox 1\.37\.0-r19.*{NEW}.*1\.37\.0-r20"):
+        fetch.fetch_sources([built_package(commit=NEW)], tmp_path, alpine_web(), SHELL)
+
+
+def test_a_build_commit_that_is_not_a_commit_id_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(fetch.SourceNotFound, match="not an aports commit"):
+        fetch.fetch_sources([built_package(commit="../../evil")], tmp_path, alpine_web(), SHELL)
 
 
 def test_a_package_in_the_community_repository_is_found_there(tmp_path: Path) -> None:
-    community = COMMITS.replace("main%2F", "community%2F")
-    web = alpine_web({COMMITS: b"[]", community: json.dumps([{"id": OLD}]).encode()})
-    web.files = {
-        k.replace("main%2Fbusybox%2F", "community%2Fbusybox%2F") if k.startswith(FILES_API) else k: v for k, v in web.files.items()
-    }
+    web = FakeWeb({**folder_files(BUILT, apkbuild(19), "community"), DISTFILE: TARBALL, "https://example.org/config-1.37": CONFIG})
+
+    rows = fetch.fetch_sources([built_package()], tmp_path, web, SHELL)
+
+    assert rows[0].address == aports_file(BUILT, "community/busybox/APKBUILD")
+
+
+def test_without_the_commit_the_oldest_commit_of_the_version_in_the_branch_history_is_used(tmp_path: Path) -> None:
+    """A version is built from the commit that brought it in. Later commits with the same version, such as a new
+    maintainer line, are not built."""
+    later = "d" * 40
+    web = alpine_web(
+        {
+            commits(): json.dumps([{"id": NEW}, {"id": later}, {"id": OLD}]).encode(),
+            **folder_files(later, apkbuild(19, comment=" (a later commit)")),
+        }
+    )
 
     rows = fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
 
-    assert rows[0].address == aports_file(OLD, "community/busybox/APKBUILD")
+    assert rows[0].address == aports_file(OLD, "main/busybox/APKBUILD")
+
+
+def test_two_commits_of_the_version_with_different_checksums_stop_the_script(tmp_path: Path) -> None:
+    """A tarball that upstream rolled again gets a new checksum in a later commit with the same version. The built
+    tarball is the old one, so the script cannot tell which source is in the image."""
+    rerolled = "e" * 40
+    web = alpine_web(
+        {
+            commits(): json.dumps([{"id": rerolled}, {"id": OLD}]).encode(),
+            **folder_files(rerolled, apkbuild(19, tarball=b"rolled again")),
+            "https://busybox.net/downloads/busybox-1.37.0.tar.bz2": b"rolled again",
+        }
+    )
+
+    with pytest.raises(fetch.SourceNotFound, match=rf"busybox 1\.37\.0-r19.*{rerolled}.*{OLD}"):
+        fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
+
+
+def test_the_branch_history_is_read_on_later_pages(tmp_path: Path) -> None:
+    others = [{"id": f"{n:040x}"} for n in range(100)]
+    web = alpine_web({commits(): json.dumps(others).encode(), commits(page=2): json.dumps([{"id": OLD}]).encode()})
+
+    rows = fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
+
+    assert rows[0].address == aports_file(OLD, "main/busybox/APKBUILD")
 
 
 def test_an_alpine_version_that_is_not_in_the_branch_history_stops_the_script(tmp_path: Path) -> None:
@@ -322,28 +410,51 @@ def test_an_alpine_version_that_is_not_in_the_branch_history_stops_the_script(tm
 
 
 def test_an_archive_whose_checksum_differs_from_the_apkbuild_stops_the_script(tmp_path: Path) -> None:
-    web = alpine_web({"https://distfiles.alpinelinux.org/distfiles/v3.23/busybox-1.37.0.tar.bz2": b"another tarball"})
+    web = alpine_web({DISTFILE: b"another tarball"})
 
     with pytest.raises(fetch.SourceNotFound, match=r"busybox 1\.37\.0-r19.*busybox-1\.37\.0\.tar\.bz2"):
-        fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
+        fetch.fetch_sources([built_package()], tmp_path, web, SHELL)
 
 
 def test_an_archive_that_is_not_in_distfiles_is_downloaded_from_its_own_address(tmp_path: Path) -> None:
     web = alpine_web()
-    del web.files["https://distfiles.alpinelinux.org/distfiles/v3.23/busybox-1.37.0.tar.bz2"]
+    del web.files[DISTFILE]
     web.files["https://busybox.net/downloads/busybox-1.37.0.tar.bz2"] = TARBALL
 
-    rows = fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
+    rows = fetch.fetch_sources([built_package()], tmp_path, web, SHELL)
 
-    assert rows[1].address == "https://busybox.net/downloads/busybox-1.37.0.tar.bz2"
+    assert rows[4].address == "https://busybox.net/downloads/busybox-1.37.0.tar.bz2"
 
 
 def test_a_source_file_with_no_checksum_in_the_apkbuild_stops_the_script(tmp_path: Path) -> None:
     text = apkbuild(19).decode().replace(f"{sha512(PATCH)}  0001-made-up.patch\n", "")
-    web = alpine_web({aports_file(OLD, "main/busybox/APKBUILD"): text.encode()})
 
     with pytest.raises(fetch.SourceNotFound, match=r"0001-made-up\.patch"):
+        fetch.fetch_sources([built_package()], tmp_path, alpine_web(folder_files(BUILT, text.encode())), SHELL)
+
+
+def test_a_patch_that_is_not_in_the_aports_folder_stops_the_script(tmp_path: Path) -> None:
+    web = alpine_web()
+    listing = [entry for entry in json.loads(web.files[tree(BUILT)]) if entry["name"] != "0001-made-up.patch"]
+    web.files[tree(BUILT)] = json.dumps(listing).encode()
+
+    with pytest.raises(fetch.SourceNotFound, match=r"0001-made-up\.patch.*not in main/busybox"):
+        fetch.fetch_sources([built_package()], tmp_path, web, SHELL)
+
+
+def test_an_answer_that_cannot_be_read_stops_the_script_with_the_package_name(tmp_path: Path) -> None:
+    web = alpine_web({commits(): b"<html>a page for people</html>"})
+
+    with pytest.raises(fetch.SourceNotFound, match=r"busybox 1\.37\.0-r19.*JSONDecodeError"):
         fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
+
+
+def test_a_truncated_dsc_stops_the_script_with_the_package_name(tmp_path: Path) -> None:
+    truncated = dsc("bash", "5.2.37-2", BASH_FILES, signed=False).replace(f" {len(ORIG)} bash_5.2.37.orig.tar.xz".encode(), b"")
+    web = FakeWeb({POOL + "bash_5.2.37-2.dsc": truncated})
+
+    with pytest.raises(fetch.SourceNotFound, match=r"bash 5\.2\.37-2.*ValueError"):
+        fetch.fetch_sources([debian_package()], tmp_path, web, SHELL)
 
 
 # Manifest and command
@@ -358,7 +469,18 @@ def test_the_manifest_lists_each_file_with_its_package_licence_and_checksum(tmp_
     lines = (tmp_path / "manifest.tsv").read_text(encoding="utf-8").splitlines()
     assert lines[0].startswith("# Source of the GPL and LGPL packages in franca-app 0.1.0")
     header = lines[1].split("\t")
-    assert header == ["distribution", "release", "package", "version", "licence", "file", "bytes", "sha256", "downloaded from"]
+    assert header == [
+        "distribution",
+        "release",
+        "package",
+        "version",
+        "licence",
+        "file",
+        "bytes",
+        "sha256",
+        "checked with",
+        "downloaded from",
+    ]
     orig = dict(zip(header, lines[3].split("\t"), strict=True))
     assert orig == {
         "distribution": "debian",
@@ -369,6 +491,7 @@ def test_the_manifest_lists_each_file_with_its_package_licence_and_checksum(tmp_
         "file": "debian/bash_5.2.37-2/bash_5.2.37.orig.tar.xz",
         "bytes": str(len(ORIG)),
         "sha256": sha256(ORIG),
+        "checked with": "size and SHA-256 in the .dsc",
         "downloaded from": POOL + "bash_5.2.37.orig.tar.xz",
     }
 
@@ -405,11 +528,11 @@ class RefusingWeb(FakeWeb):
 
 
 def test_a_refused_download_stops_the_script_with_the_package_and_the_address(tmp_path: Path) -> None:
-    patch = aports_file(OLD, "main/busybox/0001-made-up.patch")
+    patch = aports_file(BUILT, "main/busybox/0001-made-up.patch")
     web = RefusingWeb(alpine_web().files, patch, 418)
 
     with pytest.raises(fetch.SourceNotFound, match=rf"busybox 1\.37\.0-r19.*{re.escape(patch)}.*HTTP 418"):
-        fetch.fetch_sources([alpine_package()], tmp_path, web, SHELL)
+        fetch.fetch_sources([built_package()], tmp_path, web, SHELL)
 
 
 class FakeOpener:
@@ -435,7 +558,9 @@ def http_error(code: int, retry_after: str | None = None) -> urllib.error.HTTPEr
 
 
 @pytest.mark.parametrize("code", [403, 418, 429, 503])
-def test_a_temporary_refusal_is_tried_again_after_a_wait(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+def test_a_temporary_refusal_is_tried_again_after_a_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], code: int
+) -> None:
     opener = FakeOpener([http_error(code), http_error(code)])
     monkeypatch.setattr(fetch.urllib.request, "urlopen", opener)
     waits: list[float] = []
@@ -445,6 +570,8 @@ def test_a_temporary_refusal_is_tried_again_after_a_wait(tmp_path: Path, monkeyp
     assert (tmp_path / "file").read_bytes() == b"content"
     assert opener.calls == 3
     assert waits == [5, 15]
+    # Each wait is in the log with its reason.
+    assert f"https://example.org/file: HTTP {code} refused; trying again in 5 s" in capsys.readouterr().err
 
 
 def test_the_wait_named_in_retry_after_is_used_up_to_a_minute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

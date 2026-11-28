@@ -32,6 +32,11 @@ ENV PATH=/app/.venv/bin:$PATH \
     FRANCA_VERSION=$FRANCA_VERSION \
     FRANCA_ENVIRONMENT=production \
     FRANCA_DATABASE_PATH=/data/franca.db
+# The address of the release page with the source of the GPL and LGPL packages in this image
+# (docs/verifying-releases.md, "Source of the GPL and LGPL packages").
+RUN mkdir -p /usr/share/licenses/franca \
+    && printf 'The source of the GPL and LGPL packages in this image is attached to the Franca release %s:\nhttps://github.com/Franca-Language-Learning/Franca/releases/tag/%s\n' \
+        "$FRANCA_VERSION" "$FRANCA_VERSION" > /usr/share/licenses/franca/SOURCE.txt
 USER 10001:10001
 WORKDIR /app
 EXPOSE 8000

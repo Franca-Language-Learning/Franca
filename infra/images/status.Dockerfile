@@ -28,6 +28,12 @@ COPY --from=gatus /out/gatus /usr/local/bin/gatus
 COPY infra/status/gatus.yaml /etc/franca/gatus.yaml
 COPY infra/status/entrypoint.sh /usr/local/bin/franca-status
 ENV GATUS_CONFIG_PATH=/etc/franca/gatus.yaml FRANCA_NTFY_URL=https://ntfy.sh
+# The address of the release page with the source of the GPL and LGPL packages in this image
+# (docs/verifying-releases.md, "Source of the GPL and LGPL packages").
+ARG FRANCA_VERSION=0.1.0-dev
+RUN mkdir -p /usr/share/licenses/franca \
+    && printf 'The source of the GPL and LGPL packages in this image is attached to the Franca release %s:\nhttps://github.com/Franca-Language-Learning/Franca/releases/tag/%s\n' \
+        "$FRANCA_VERSION" "$FRANCA_VERSION" > /usr/share/licenses/franca/SOURCE.txt
 USER 10005:10005
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

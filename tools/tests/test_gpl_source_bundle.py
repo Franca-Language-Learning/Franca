@@ -1,9 +1,9 @@
-"""Tests for tools/gpl-source-bundle.sh and the steps in the workflows that run it.
+"""Tests for tools/gpl-source-bundle.sh, the steps in the workflows that run it, and the address file in the images.
 
-The script makes the release attachments for one image: an archive with the source of the image's GPL and LGPL
-packages, and a manifest of the files in it. The release workflow attaches them, and the Container bundle job in
-ci.yml runs the same script on the images it builds, without attaching anything. The SBOM in these tests is made up and
-has no GPL packages, so nothing is downloaded.
+The script downloads the source of one image's GPL and LGPL packages into a folder, and tools/pack_gpl_sources.py
+makes the release attachments from the folders of all the images. The release workflow runs both before an image is
+pushed, and the Container bundle job in ci.yml runs them on the images it builds, without attaching anything. The SBOMs
+in these tests are made up, so nothing is downloaded.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -31,64 +30,124 @@ def run_steps(job: dict[str, Any]) -> str:
     return "\n".join(str(step.get("run", "")) for step in job["steps"])
 
 
-def test_the_script_writes_an_archive_and_a_manifest_named_after_the_image_and_version(tmp_path: Path) -> None:
+def run_script(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(SCRIPT), *arguments], capture_output=True, text=True, env={"PATH": os.environ["PATH"]}, check=False)
+
+
+def os_package(name: str, purl: str, licence: str = "NOASSERTION") -> dict[str, Any]:
+    return {"name": name, "licenseDeclared": licence, "externalRefs": [{"referenceType": "purl", "referenceLocator": purl}]}
+
+
+def test_the_script_writes_a_folder_named_after_the_image_and_version(tmp_path: Path) -> None:
     sbom = tmp_path / "sbom.spdx.json"
-    musl = {
-        "name": "musl",
-        "licenseDeclared": "MIT",
-        "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:apk/alpine/musl@1.2.5-r10?arch=x86_64&distro=alpine-3.23.0"}],
-    }
+    musl = os_package("musl", "pkg:apk/alpine/musl@1.2.5-r10?arch=x86_64&distro=alpine-3.23.0", "MIT")
     sbom.write_text(json.dumps({"spdxVersion": "SPDX-2.3", "packages": [musl]}), encoding="utf-8")
     out = tmp_path / "out"
 
-    result = subprocess.run(
-        ["bash", str(SCRIPT), str(sbom), "caddy", "v0.1.0", str(out)],
-        capture_output=True,
-        text=True,
-        env={"PATH": os.environ["PATH"]},
-        check=False,
-    )
+    result = run_script(str(sbom), "caddy", "v0.1.0", str(out))
 
     assert result.returncode == 0, result.stderr
-    assert sorted(p.name for p in out.iterdir()) == ["franca-caddy-v0.1.0-gpl-source.manifest.tsv", "franca-caddy-v0.1.0-gpl-source.tar"]
-    with tarfile.open(out / "franca-caddy-v0.1.0-gpl-source.tar") as archive:
-        assert sorted(archive.getnames()) == [
-            "franca-caddy-v0.1.0-gpl-source",
-            "franca-caddy-v0.1.0-gpl-source/MANIFEST.tsv",
-            "franca-caddy-v0.1.0-gpl-source/packages.json",
-        ]
-    manifest = (out / "franca-caddy-v0.1.0-gpl-source.manifest.tsv").read_text(encoding="utf-8")
-    assert manifest.startswith("# Source of the GPL and LGPL packages in franca-caddy v0.1.0.")
+    folder = out / "franca-caddy-v0.1.0-gpl-source"
+    assert sorted(p.name for p in folder.iterdir()) == ["MANIFEST.tsv", "packages.json"]
+    assert (folder / "MANIFEST.tsv").read_text(encoding="utf-8").startswith("# Source of the GPL and LGPL packages in franca-caddy v0.1.0.")
+    assert "alpine 3.23 musl 1.2.5-r10  MIT" in result.stdout
 
 
 def test_the_script_stops_when_the_sbom_cannot_be_read(tmp_path: Path) -> None:
     sbom = tmp_path / "sbom.spdx.json"
     sbom.write_text("not json", encoding="utf-8")
 
-    result = subprocess.run(
-        ["bash", str(SCRIPT), str(sbom), "app", "v0.1.0", str(tmp_path / "out")], capture_output=True, text=True, check=False
+    assert run_script(str(sbom), "app", "v0.1.0", str(tmp_path / "out")).returncode != 0
+
+
+def test_the_script_stops_on_a_package_with_no_licence_that_is_not_in_the_reviewed_list(tmp_path: Path) -> None:
+    sbom = tmp_path / "sbom.spdx.json"
+    sbom.write_text(
+        json.dumps({"packages": [os_package("made-up", "pkg:deb/debian/made-up@1.0-1?arch=amd64&distro=debian-13")]}), encoding="utf-8"
     )
 
+    result = run_script(str(sbom), "app", "v0.1.0", str(tmp_path / "out"))
+
     assert result.returncode != 0
+    assert "::warning title=No licence in SBOM::debian made-up NOASSERTION (made-up 1.0-1)" in result.stdout
 
 
-def test_the_release_makes_the_source_attachments_for_each_image_before_the_release_is_published() -> None:
+def test_the_script_and_the_packing_script_make_the_release_attachments(tmp_path: Path) -> None:
+    sbom = tmp_path / "sbom.spdx.json"
+    sbom.write_text(json.dumps({"packages": []}), encoding="utf-8")
+    for image in ("app", "status"):
+        assert run_script(str(sbom), image, "v0.1.0", str(tmp_path / "folders")).returncode == 0
+
+    subprocess.run(
+        [
+            "python3",
+            "-I",
+            str(ROOT / "tools" / "pack_gpl_sources.py"),
+            str(tmp_path / "folders"),
+            "--version",
+            "v0.1.0",
+            "--out",
+            str(tmp_path / "assets"),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    assert sorted(p.name for p in (tmp_path / "assets").iterdir()) == [
+        "franca-app-v0.1.0-gpl-source.manifest.tsv",
+        "franca-status-v0.1.0-gpl-source.manifest.tsv",
+    ]
+
+
+def steps_by_name(job: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {str(step.get("name", step.get("uses", ""))): step for step in job["steps"]}
+
+
+def test_the_release_downloads_the_source_before_the_image_is_pushed() -> None:
     jobs = workflow("release.yml")["jobs"]
-    source = jobs["gpl-source"]
+    images = jobs["images"]
+    names = [str(step.get("name", step.get("uses", ""))) for step in images["steps"]]
+    source = next(n for n in names if n.startswith("Download the source of the GPL"))
+    login = next(n for n in names if n.startswith("docker/login-action"))
 
-    assert source["needs"] == "images"
-    assert source["strategy"]["matrix"]["image"] == IMAGES == jobs["images"]["strategy"]["matrix"]["image"]
-    assert "tools/gpl-source-bundle.sh" in run_steps(source)
-    assert "gpl-source" in jobs["release"]["needs"]
-    # The job downloads files from outside GitHub, so it has no write permission and no id-token.
-    assert source["permissions"] == {"contents": "read", "packages": "read"}
+    assert names.index(source) < names.index("Push") < names.index("Sign the image")
+    # The registry login, and with it a token that can push, comes after the downloads from outside GitHub.
+    assert names.index(source) < names.index(login)
+    run = steps_by_name(images)[source]["run"]
+    assert "tools/gpl-source-bundle.sh" in run
+    assert "unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL" in run
+    assert "gpl-source" not in jobs
+    assert jobs["release"]["needs"] == "images"
 
 
-def test_the_container_bundle_job_runs_the_script_on_the_images_it_builds() -> None:
+def test_the_pushed_image_is_the_scanned_oci_archive() -> None:
+    images = workflow("release.yml")["jobs"]["images"]
+    steps = steps_by_name(images)
+
+    assert "type=oci,dest=image-oci.tar" in steps["Build"]["with"]["outputs"]
+    assert steps["Build"]["with"].get("push") in (None, False)
+    assert "oci-archive:image-oci.tar" in steps["Make the SBOM"]["run"]
+    assert "--preserve-digests" in steps["Push"]["run"]
+    for name in ("Sign the image", "Record the digest"):
+        assert "steps.push.outputs.digest" in steps[name]["env"]["DIGEST"]
+
+
+def test_the_release_packs_the_source_and_attests_the_attachments() -> None:
+    release = workflow("release.yml")["jobs"]["release"]
+    steps = steps_by_name(release)
+
+    assert "tools/pack_gpl_sources.py" in steps["Pack the GPL source"]["run"]
+    attest = next(step for name, step in steps.items() if name.startswith("Attach the build provenance"))
+    subjects = attest["with"]["subject-path"].split()
+    assert subjects == ["assets/franca-installer.zip", "assets/franca-*-gpl-source-*.tar", "assets/franca-*-gpl-source.manifest.tsv"]
+
+
+def test_the_container_bundle_job_runs_the_scripts_on_the_images_it_builds() -> None:
     job = workflow("ci.yml")["jobs"]["container-bundle"]
     steps = run_steps(job)
 
     assert "tools/gpl-source-bundle.sh" in steps
+    assert "tools/pack_gpl_sources.py" in steps
     for image in IMAGES:
         assert image in steps
     assert "gh release" not in steps
@@ -98,12 +157,31 @@ def test_the_container_bundle_job_tries_the_source_weekly_and_on_pull_requests_t
     ci = workflow("ci.yml")
     # PyYAML reads the key on: as True.
     assert "schedule" in ci[True]
+    # A push to main does not cancel a weekly run that waits in the same group.
+    assert "schedule" in ci["concurrency"]["group"]
     steps = {step.get("name", ""): step for step in ci["jobs"]["container-bundle"]["steps"]}
     changes = next(step for name, step in steps.items() if name.startswith("Check whether the GPL source"))
     download = next(step for name, step in steps.items() if name.startswith("Download the source of the GPL"))
     assert "github.event_name == 'schedule'" in download["if"]
-    for path in ("list_gpl_packages", "fetch_gpl_sources", "gpl-source-bundle", "release"):
+    for path in (
+        "list_gpl_packages",
+        "fetch_gpl_sources",
+        "pack_gpl_sources",
+        "gpl-source-bundle",
+        "gpl_licence_reviewed",
+        "release",
+        "ci",
+    ):
         assert path in changes["run"]
     # Image updates from Renovate are frequent, and a slow or refusing mirror would hold them up, so they are left to
     # the weekly run and the release.
     assert "infra/images" not in changes["run"]
+
+
+def test_each_image_has_the_address_of_its_release_page() -> None:
+    for image in IMAGES:
+        text = (ROOT / "infra" / "images" / f"{image}.Dockerfile").read_text(encoding="utf-8")
+        final_stage = text[text.rindex("\nFROM ") :]
+        assert "ARG FRANCA_VERSION" in final_stage, image
+        assert "https://github.com/Franca-Language-Learning/Franca/releases/tag/%s" in final_stage, image
+        assert final_stage.index("/usr/share/licenses/franca/SOURCE.txt") < final_stage.index("\nUSER "), image

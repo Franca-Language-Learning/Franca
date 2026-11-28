@@ -1,0 +1,20 @@
+# Licences of OS packages for which the SBOM has no licence information (tools/list_gpl_packages.py --reviewed).
+#
+# Syft names a Debian copyright file that it cannot match to SPDX identifiers by its SHA-256, as LicenseRef-<SHA-256>,
+# and leaves the text out of the SBOM. The licence of such a package was read in the copyright file by a person and is
+# written here. A changed copyright file has another SHA-256, so its package is reported again and needs a new review.
+#
+# Columns, separated by spaces: distribution, source package, licence reference in the SBOM (NOASSERTION for a
+# package with no licence at all), and the licence as an SPDX expression. The comment above each line names the file.
+
+# /usr/share/doc/gcc-14-base/copyright (libgcc-s1, libstdc++6, gcc-14-base), read on 28 November 2026: the runtime
+# libraries are under the GPL version 3 or later with the GCC Runtime Library Exception 3.1.
+debian  gcc-14  LicenseRef-20390f8a6f3b1e4d7cb45dd8652dabb259bbef688cbad839bcdb0b9ba7252f79  GPL-3.0-or-later WITH GCC-exception-3.1
+
+# /usr/share/doc/libcrypt1/copyright, read on 28 November 2026: "The overall license for libxcrypt is the GNU Lesser
+# General Public License, version 2.1 (or, at your option, any later version)".
+debian  libxcrypt  LicenseRef-5a5e7ca0e9f3f9679977e3a3e9ede45ad92885a3297ea78e766979f9866c5a16  LGPL-2.1-or-later
+
+# /usr/share/doc/debian-archive-keyring/copyright, read on 28 November 2026: the keys are not under copyright, and the
+# support files are under the GPL version 2 or later.
+debian  debian-archive-keyring  LicenseRef-8f918c0bebd1454a084698a95c09d9a03cec8453dad1fc6eab9e6427da9d33a9  GPL-2.0-or-later

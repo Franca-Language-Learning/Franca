@@ -39,6 +39,12 @@ RUN addgroup -g 10002 -S caddyuser && adduser -u 10002 -S -G caddyuser -H caddyu
 COPY infra/caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=client /src/client/dist /srv/client
 ENV XDG_DATA_HOME=/data XDG_CONFIG_HOME=/config
+# The address of the release page with the source of the GPL and LGPL packages in this image
+# (docs/verifying-releases.md, "Source of the GPL and LGPL packages").
+ARG FRANCA_VERSION=0.1.0-dev
+RUN mkdir -p /usr/share/licenses/franca \
+    && printf 'The source of the GPL and LGPL packages in this image is attached to the Franca release %s:\nhttps://github.com/Franca-Language-Learning/Franca/releases/tag/%s\n' \
+        "$FRANCA_VERSION" "$FRANCA_VERSION" > /usr/share/licenses/franca/SOURCE.txt
 USER 10002:10002
 EXPOSE 8080 8443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
