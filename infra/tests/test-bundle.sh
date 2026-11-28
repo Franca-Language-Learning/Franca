@@ -197,6 +197,14 @@ for image in app caddy updater backup tailscale status; do
             fail "the $image image lacks Franca's $file in $licences, or it differs from the repository's"
         fi
     done
+    # SOURCE.txt has the address of the release page with the source of the GPL and LGPL packages. The version in it
+    # is the FRANCA_VERSION build argument, which the release workflow gives to each image.
+    release_pages="https://github.com/Franca-Language-Learning/Franca/releases/tag/"
+    if docker run --rm --entrypoint cat "$ref" "$licences/SOURCE.txt" | grep -qF "$release_pages"; then
+        pass "the $image image's $licences/SOURCE.txt has the address of its release page"
+    else
+        fail "the $image image lacks $licences/SOURCE.txt with an address under $release_pages"
+    fi
     for list in ${licence_lists[$image]}; do
         if ! docker run --rm --entrypoint test "$ref" -s "$licences/$list"; then
             fail "the $image image lacks $licences/$list"

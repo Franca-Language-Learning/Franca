@@ -15,6 +15,9 @@ NOTICE      Franca's attribution notices.
 
 README.txt  This file.
 
+SOURCE.txt  The address of the Franca release page with the source of the GPL and LGPL
+            packages in this image.
+
 python/     In the app image: the licence files of the Python packages in /app/.venv,
             in a folder for each package. packages.txt lists the packages with their
             licences. Some packages contain compiled libraries from other projects,
@@ -54,10 +57,10 @@ base image has them:
 - Alpine packages have their names, versions and licence names in /lib/apk/db/installed,
   and in alpine/packages.txt in this folder.
 
-Some of these packages are licensed under the GNU General Public License, such as bash
-in Debian and BusyBox in Alpine. The Debian source packages of the versions listed in
-the files above are in the Debian snapshot archive, https://snapshot.debian.org/. For
-Alpine, the build files and patches are in https://gitlab.alpinelinux.org/alpine/aports,
-in the branch of the Alpine version (for example 3.23-stable). The source archives are
-at https://distfiles.alpinelinux.org/distfiles/, in the folder of the Alpine version
-(for example v3.23).
+Some of these packages are licensed under the GNU General Public License or the GNU
+Lesser General Public License, such as bash in Debian and BusyBox in Alpine. Their source
+code, at the versions in this image, is attached to the Franca release with the same
+version as this image's tag. SOURCE.txt has the address of that release page. There,
+the files franca-<version>-gpl-source-<distribution>-<release>.tar have the source, and
+franca-<image>-<version>-gpl-source.manifest.tsv lists the files of this image with
+their licences and SHA-256 checksums, and the archive that each one is in.

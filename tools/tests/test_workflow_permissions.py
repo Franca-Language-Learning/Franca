@@ -44,7 +44,7 @@ def test_no_workflow_gives_permissions_to_all_its_jobs() -> None:
 
 def test_only_the_release_jobs_have_the_id_token_permission() -> None:
     with_id_token = {(name, job_id) for name, job_id, job in jobs() if has_id_token(job)}
-    assert with_id_token == {("release.yml", "images"), ("release.yml", "release")}
+    assert with_id_token == {("release.yml", "publish"), ("release.yml", "release")}
 
 
 def test_the_jobs_with_the_id_token_permission_run_in_the_release_environment() -> None:

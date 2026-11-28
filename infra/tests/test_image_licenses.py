@@ -22,7 +22,7 @@ LICENCE_FOLDER = "/usr/share/licenses/franca/"
 
 def published_images() -> list[str]:
     release = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
-    images: list[str] = release["jobs"]["images"]["strategy"]["matrix"]["image"]
+    images: list[str] = release["jobs"]["build"]["strategy"]["matrix"]["image"]
     return images
 
 

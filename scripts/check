@@ -28,6 +28,9 @@ strict_scripts=(
     ../tools/collect_python_licenses.py
     ../tools/update_pester_hash.py
     ../tools/validate_pack.py
+    ../tools/list_gpl_packages.py
+    ../tools/fetch_gpl_sources.py
+    ../tools/pack_gpl_sources.py
     ../infra/updater/franca_updater.py
     ../infra/backup/franca_backup.py
     ../infra/tests/rehearse_update.py

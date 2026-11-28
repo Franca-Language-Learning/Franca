@@ -16,11 +16,15 @@ on:
   push:
     branches: [main]
   merge_group:
+  # CI is also run on Monday mornings, for the download of the GPL source in the Container bundle job (see that step).
+  schedule:
+    - cron: "17 4 * * 1"
 
 permissions: {}
 
+# The weekly run has a group of its own, so that a push to main does not cancel it while it waits.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'schedule' || 'change' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -173,26 +177,31 @@ jobs:
   container-bundle:
     name: Container bundle
     runs-on: ubuntu-24.04
-    # The job takes 22 to 25 minutes, of which the image builds take 6 to 10, depending on the runner.
-    timeout-minutes: 30
+    # The job takes 22 to 25 minutes, of which the image builds take 6 to 10, depending on the runner. The download of
+    # the GPL source, on pull requests that change it, takes longer.
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
       # The hosts are for the image builds (Docker Hub, ghcr.io, lscr.io, Debian, Alpine, PyPI, npm, and Go's module
-      # proxy, whose downloads come from storage.googleapis.com) and for the downloads of uv, cosign and Grype. Grype's
-      # database is on anchore.io. Apart from the image pulls and builds, no host on the internet is needed by the
-      # rehearsals.
+      # proxy, whose downloads come from storage.googleapis.com) and for the downloads of uv, cosign, Grype and Syft.
+      # Grype's database is on anchore.io. Apart from the image pulls and builds, no host on the internet is needed by
+      # the rehearsals. The GPL source step downloads from deb.debian.org, snapshot.debian.org, gitlab.alpinelinux.org
+      # and distfiles.alpinelinux.org.
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
             auth.docker.io:443
+            deb.debian.org:443
             deb.debian.org:80
+            distfiles.alpinelinux.org:443
             dl-cdn.alpinelinux.org:443
             docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
             files.pythonhosted.org:443
             ghcr.io:443
             github.com:443
+            gitlab.alpinelinux.org:443
             grype.anchore.io:443
             lscr.io:443
             pkg-containers.githubusercontent.com:443
@@ -202,11 +211,15 @@ jobs:
             registry.npmjs.org:443
             release-assets.githubusercontent.com:443
             releases.astral.sh:443
+            snapshot.debian.org:443
             storage.googleapis.com:443
             sum.golang.org:443
             toolbox-data.anchore.io:443
+      # Two commits are fetched, so that the files changed by a pull request can be read from the merge commit and its
+      # first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       # The same check is run with the server's tests. In this job the registries can be reached, so the digest of an
       # image that has none is printed in the log.
@@ -246,6 +259,40 @@ jobs:
             "$grype" "docker:franca/$image:0.1.0-dev" --fail-on high --only-fixed --output table || status=1
           done
           exit "$status"
+      # The source of the GPL and LGPL packages in the images is attached to each release (docs/verifying-releases.md). The
+      # same scripts are run here on the images built above, so that a package whose exact source cannot be found is seen
+      # before a release. Nothing is attached, and the archives are deleted after their size is printed. It is run once a
+      # week and on pull requests that change the scripts, release.yml or this workflow. Pull requests that update the
+      # images (mostly from Renovate) are left to the weekly run, so that they are not held up when a mirror is slow or
+      # refuses downloads.
+      - name: Check whether the GPL source needs to be tried
+        id: gpl-source-changes
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^(tools/(list_gpl_packages\.py|fetch_gpl_sources\.py|pack_gpl_sources\.py|gpl-source-bundle\.sh|gpl_licence_reviewed\.txt)|\.github/workflows/(release|ci)\.yml)$'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download the source of the GPL and LGPL packages in each image (nothing is attached)
+        if: github.event_name == 'schedule' || steps.gpl-source-changes.outputs.changed == 'true'
+        run: |
+          syft="$(python3 -I tools/install_program.py syft)"
+          "$syft" version
+          for image in app caddy updater backup tailscale status; do
+            echo "::group::franca/$image:0.1.0-dev"
+            docker run --rm --network none --entrypoint cat "franca/$image:0.1.0-dev" /usr/share/licenses/franca/SOURCE.txt
+            "$syft" scan "docker:franca/$image:0.1.0-dev" --quiet --output "spdx-json=sbom-$image.spdx.json"
+            tools/check-sbom-size.sh "sbom-$image.spdx.json"
+            tools/gpl-source-bundle.sh "sbom-$image.spdx.json" "$image" 0.1.0-dev gpl-source "franca/$image:0.1.0-dev"
+            echo "::endgroup::"
+          done
+          python3 -I tools/pack_gpl_sources.py gpl-source --version 0.1.0-dev --out gpl-source-packed
+          ls -l gpl-source-packed
+          du -ch gpl-source-packed/*.tar | tail -n 1
+          for image in app caddy updater backup tailscale status; do
+            echo "== franca-$image manifest: archive, package, version, licence"
+            cut -f1,4,5,6 "gpl-source-packed/franca-$image-0.1.0-dev-gpl-source.manifest.tsv" | tail -n +3 | sort -u
+          done
+          rm -rf gpl-source gpl-source-packed
 
   api-contract:
     name: API contract changes

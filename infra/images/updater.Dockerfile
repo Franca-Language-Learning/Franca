@@ -68,6 +68,11 @@ ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     FRANCA_VERSION=$FRANCA_VERSION
+# The address of the release page with the source of the GPL and LGPL packages in this image
+# (docs/verifying-releases.md, "Source of the GPL and LGPL packages").
+RUN mkdir -p /usr/share/licenses/franca \
+    && printf 'The source of the GPL and LGPL packages in this image is attached to the Franca release %s:\nhttps://github.com/Franca-Language-Learning/Franca/releases/tag/%s\n' \
+        "$FRANCA_VERSION" "$FRANCA_VERSION" > /usr/share/licenses/franca/SOURCE.txt
 USER 10003:10003
 HEALTHCHECK --interval=60s --timeout=5s --retries=3 CMD ["python", "-c", "import os; os.kill(1, 0)"]
 CMD ["python", "/app/franca_updater.py"]

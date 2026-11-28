@@ -73,10 +73,119 @@ The Dockerfiles are checked for these steps by `infra/tests/test_image_licenses.
 
 The app, backup and updater images are based on Debian, and the other three on Alpine Linux. Debian packages already have their copyright files in `/usr/share/doc/<package>/copyright`, so they are left as they are. Python packages that came with the Debian-based Python image, such as pip, have their licence files in `/usr/local/lib/python3.14/site-packages/<package>.dist-info/`. Alpine packages have their licence names in `/lib/apk/db/installed`, and they are listed in `alpine/packages.txt` in the licence folder. None of the Alpine packages in these images has licence files at present.
 
-Some base-image packages are under the GNU GPL, such as bash in Debian and BusyBox in Alpine. The README in the licence folder has the addresses of their source code: the Debian snapshot archive (snapshot.debian.org), and for Alpine the aports repository for the build files and patches and distfiles.alpinelinux.org for the source archives. None of Franca's own code in the published images is under the GPL. The `speech/` folder is GPL-3.0-or-later, but the speech container is built in a later story and is not in these images. When it is published, its image needs an offer of the source code of Franca's speech code, for example the release tag, and of the GPL programs in the image, such as espeak-ng.
+Some base-image packages are under the GNU GPL or LGPL, such as bash in Debian and BusyBox in Alpine. Their source code is attached to each release, as described in the next section, and the README in the licence folder points to it. None of Franca's own code in the published images is under the GPL. The `speech/` folder is GPL-3.0-or-later, but the speech container is built in a later story and is not in these images. When it is published, its image needs an offer of the source code of Franca's speech code, for example the release tag, and of the GPL programs in the image, such as espeak-ng.
+
+## Source of the GPL and LGPL packages
+
+Under the GNU GPL and LGPL, the source code of the base-image packages under these licences (see "Software from the base images" above) has to be made available to those who receive the programs. The product owner decided on 28 November 2026 that this source is published with each release, so that no written offer of the source is needed.
+
+These files are attached to the release on GitHub:
+
+| File | What is in it |
+|---|---|
+| `franca-<version>-gpl-source-<distribution>-<release>.tar` | The source of the packages under the GPL, LGPL or AGPL in the images built on that release, for example `debian-13` for app, updater and backup. There is a folder for each source package, at the version in the images. There are also `MANIFEST.tsv`, which names the images that have each file, and `images/<image>.packages.json`, the list that the files of each image were downloaded from. |
+| `franca-<image>-<version>-gpl-source.manifest.tsv` | The files of one image: the archive that each file is in, and its package, version, licence, size, SHA-256, what it was checked against, and the address it was downloaded from. |
+
+The images that share a base image have mostly the same packages, so their files are in one archive. Each image's manifest lists what is in that image.
+
+For a Debian package, the folder is `debian/<source package>_<version>/`. It has the `.dsc` file and the archives named in it, which are the files that `apt-get source` downloads. For an Alpine package, the folder is `alpine/<origin>-<version>/`. It has the folder of the origin in the aports repository (the `APKBUILD`, the patches, and the install and trigger scripts), and the source archives that the `APKBUILD` names.
+
+In each image, the licence folder (see "Licence notices" above) has `SOURCE.txt` with the address of the image's release page, `https://github.com/Franca-Language-Learning/Franca/releases/tag/<version>`, and its `README.txt` names these attachments. Releases and their attachments are kept as long as their images can be pulled from ghcr.io.
+
+The archives and manifests have build provenance, made by the release workflow. With the GitHub CLI, in the folder where the files were downloaded:
+
+```sh
+gh attestation verify franca-v0.1.0-gpl-source-debian-13.tar \
+  --repo Franca-Language-Learning/Franca \
+  --signer-workflow Franca-Language-Learning/Franca/.github/workflows/release.yml
+```
+
+### How the source is found
+
+In the release workflow, `tools/gpl-source-bundle.sh` is run in the `build` job for each image, after the image is built and scanned. `tools/pack_gpl_sources.py` then makes the attachments in the `pack` job. The images are pushed to ghcr.io in the `publish` job, after both have passed for all six images, so there is nothing on ghcr.io after a failure in either of them. A failure after the pushes is described in "When a release run fails" below.
+
+1. The packages are read from the image's SBOM by `tools/list_gpl_packages.py`. A Debian or Alpine package is listed when its declared and concluded licences, read together, name the GPL, LGPL or AGPL, in any version, with or without an exception, and also in a combined licence such as `MIT AND GPL-2.0-only` or `BSD-3-Clause OR GPL-2.0-only`. Syft gives a Debian package every licence in its copyright file, so a package is also listed when a small part of it is under the GPL (openssl is an example). The packages are grouped by source package, with the source version. The OS source packages that are not listed are printed in the job's log with their licences.
+2. The image's package database (`/var/lib/dpkg/status` or `/lib/apk/db/installed`) is compared with the SBOM. When an installed source package is missing from the SBOM, the step fails.
+3. When Syft cannot match a Debian copyright file to licence identifiers, the SBOM names the file by its SHA-256 and leaves its text out. Such a package, and a package with no licence at all, needs a licence in `tools/gpl_licence_reviewed.txt`, unless another of its licences is in the GPL family. The licence there is read from the copyright file by a person. Each one without it is shown as a warning on the run's summary page, and the step fails. A changed copyright file has another SHA-256, so it needs a new review. At present the list has gcc-14 (the GCC runtime libraries) and libxcrypt, and debian-archive-keyring.
+4. The source is downloaded by `tools/fetch_gpl_sources.py`. Debian source packages are downloaded from deb.debian.org, or from snapshot.debian.org when the version is no longer on deb.debian.org. For Alpine, the aports folder is downloaded from gitlab.alpinelinux.org at the commit that the package was built from, which is recorded in the image's package database. The source archives are downloaded from distfiles.alpinelinux.org. When an archive is not on distfiles.alpinelinux.org, it is downloaded from the address in the `APKBUILD`.
+5. The files are checked against the checksums in the `.dsc` file or the `APKBUILD`. The `.dsc` file and the `APKBUILD` are taken as they are from deb.debian.org and gitlab.alpinelinux.org over HTTPS, and checked against the source version or the pkgver and pkgrel in the image. The files from snapshot.debian.org are also checked against their SHA-1. The install and trigger scripts in an aports folder have no checksum in the `APKBUILD` and are checked by the commit only. When the exact source of a package cannot be found, there is an error that names the package. A file of another version is not used in its place.
+
+The same scripts are run in the *Container bundle* job on the images built there, once a week and on pull requests that change these scripts or the workflows. Nothing is attached. A package whose source cannot be found is then seen before a release. Pull requests that update the images are not held up by this step, because the servers with the source are sometimes slow or refuse downloads for a while.
+
+## Making a release
+
+A release is made by pushing a version tag, such as `v0.1.0`, to GitHub. The tag starts the release workflow. When its jobs have passed, the images are on ghcr.io and the release is on the repository's *Releases* page. Because of the tag ruleset "Version tags", a `v` tag can be made or deleted by people with the Admin role on the repository and by the organisation's owners only. The product owner has the Admin role. Below, `<version>` is the version, for example `v0.1.0`.
+
+### Making the tag with GitHub Desktop
+
+1. Open GitHub Desktop. If the Franca repository is not in it yet, choose *File* > *Clone repository*, select Franca-Language-Learning/Franca on the *GitHub.com* tab, and choose *Clone*.
+2. In the bar at the top, open *Current branch* and choose *main*.
+3. In the bar at the top, choose *Fetch origin*. If the button then shows *Pull origin*, choose it too, so that the latest commits on main are on your computer.
+4. In the left sidebar, choose the *History* tab. The commit at the top is the latest commit on main, which is normally the merge of the last pull request.
+5. Right-click that commit and choose *Create Tag…*.
+6. In the *Create a Tag* dialog, type the version, for example `v0.1.0`, and choose *Create Tag*.
+7. In the bar at the top, choose *Push origin*. The tag is pushed to GitHub with it. If GitHub refuses the push because of a rule, the GitHub account in GitHub Desktop does not have the Admin role on the repository.
+
+To release a commit other than the latest one, right-click that commit in step 5.
+
+### Making the tag with git commands
+
+1. In a terminal, in your checkout of the repository, run `git fetch origin`.
+2. Run `git tag <version> origin/main`. This tags the latest commit on main. To release another commit, use its ID in place of `origin/main`. On GitHub, the IDs are on the repository's *Commits* page, which is opened from the number of commits on the repository's main page. The copy button next to a commit copies its full ID.
+3. Run `git push origin <version>`. If the push is refused because of a rule, the GitHub account in use does not have the Admin role on the repository.
+
+### Following the run
+
+1. On GitHub, open the repository's *Actions* tab and choose the *Release* workflow in the left sidebar. The run for the tag is at the top of the list. Open it.
+2. If the run shows *Review deployments*, choose it, select *release* and choose *Approve and deploy*. This happens when the `release` environment has required reviewers in the repository's settings, and it can happen twice: before the *Publish* jobs and before the *GitHub release* job.
+3. When all the jobs have a green tick, the release is on the repository's *Releases* page. If a job has a red cross, see "When a release run fails" below.
+
+### Making the images public after the first release
+
+The six packages on ghcr.io are created by the first release: franca-app, franca-caddy, franca-updater, franca-backup, franca-tailscale and franca-status. A new package is private. The updater and the installer download the images without signing in to GitHub, so they can only download public packages. The *GitHub release* job prints a warning titled "Image not public" for each image that cannot be downloaded without signing in. After the first release, do these steps for each of the six packages:
+
+1. On GitHub, open the organisation's main page (Franca-Language-Learning) and choose the *Packages* tab.
+2. Choose the package, for example franca-app.
+3. Check that the package page names the repository Franca-Language-Learning/Franca. If it does not, choose *Connect repository* below the package versions, select the Franca repository and choose *Connect repository*. The release workflow pushes with the repository's own token and labels the images with the repository's address, so the package is normally connected already.
+4. Choose *Package settings*, on the right of the package page.
+5. Under *Danger Zone* at the bottom of the page, choose *Change visibility* and choose *Public*. Type the package's name and choose *I understand the consequences, change package visibility*. A public package cannot be made private again.
+
+If *Public* cannot be chosen, the organisation does not allow public packages. An organisation owner allows them with these steps, and then does step 5 again:
+
+1. On GitHub, open the organisation's main page and choose *Settings*.
+2. In the left sidebar, choose *Packages*.
+3. Under *Package creation*, select *Public* and choose *Save*.
+
+The packages stay public for later releases, so these steps are needed once.
+
+### When a release run fails
+
+How a failed run is finished depends on the job that failed. The jobs of a run are shown when the run is opened on the *Actions* tab.
+
+There is nothing on ghcr.io after a failure in a *Build* job or in the *GPL source attachments* job. *Re-run failed jobs* is not used then, because the build jobs that were cancelled may already have uploaded some of their files. When the cause has been fixed, release the fix with the next version, for example `v0.1.1`, as in "Making a release". The tag of the failed version stays on GitHub without a release, which does no harm.
+
+To use the same version again, the tag has to be deleted first. GitHub Desktop cannot delete a tag that is on GitHub, so this needs git commands:
+
+1. In a terminal, in your checkout of the repository, run `git push origin --delete <version>` and then `git tag -d <version>`.
+2. Make the tag again as in "Making the tag with git commands". When the fix is a new commit on main, `origin/main` is that commit after `git fetch origin`.
+
+After a failure in a *Publish* job or in the *GitHub release* job, there can be images on ghcr.io with the version's tag and no release. The *Publish* jobs are not cancelled when one of them fails, so the other images are pushed and signed. The image of a failed *Publish* job can be pushed and not signed, or signed and without its attestations. These images are not offered by the updater or the installer, which read the latest release, and the updater refuses an unsigned image. Their source is in the run's `gpl-attachments` artifact, which is deleted 7 days after the run. To finish the release within those 7 days:
+
+1. If the *GitHub release* job failed, open the repository's *Releases* page. If there is a draft release for the version, open it and delete it.
+2. Open the run on the *Actions* tab. At the top right, open the *Re-run jobs* menu, choose *Re-run failed jobs*, and confirm with *Re-run jobs*. A push of an image that is already on ghcr.io gives the same digest.
+
+If the run cannot be finished within the 7 days, delete the images with the version's tag from ghcr.io before the artifacts are deleted. Their source is not attached anywhere else. This needs admin access to the packages, which the product owner has. For each of the six packages that has a version with the version's tag:
+
+1. On GitHub, open the organisation's main page and choose the *Packages* tab.
+2. Choose the package, for example franca-app.
+3. Under *Recent Versions*, choose *View and manage all versions*.
+4. Find the version with the version's tag. Open the menu with three dots to the right of it and choose *Delete version*.
+5. Type the package's name to confirm, and choose *I understand the consequences, delete this version*.
+
+The versions named `sha256-…` next to it are its signature and attestations, and they can be left. If there is a draft release for the version, delete it as in step 1 above. Then release the fix with the next version, as described above for a failed build.
 
 ## What else is checked in the release workflow
 
-- The image is scanned with Grype, and it is not signed if there is a known vulnerability of high or critical severity that has a fix.
+- The images are scanned with Grype in the `build` job. No image is pushed if one of them has a known vulnerability of high or critical severity that has a fix.
 - The SBOM is made with Syft and is attached to the GitHub release as well.
 - The same scan runs on every pull request, in the *Container bundle* job.

@@ -45,6 +45,11 @@ ENV HOME=/tmp \
     RESTIC_PASSWORD_FILE=/run/secrets/backup_password \
     RESTIC_CACHE_DIR=/cache/restic \
     FRANCA_VERSION=$FRANCA_VERSION
+# The address of the release page with the source of the GPL and LGPL packages in this image
+# (docs/verifying-releases.md, "Source of the GPL and LGPL packages").
+RUN mkdir -p /usr/share/licenses/franca \
+    && printf 'The source of the GPL and LGPL packages in this image is attached to the Franca release %s:\nhttps://github.com/Franca-Language-Learning/Franca/releases/tag/%s\n' \
+        "$FRANCA_VERSION" "$FRANCA_VERSION" > /usr/share/licenses/franca/SOURCE.txt
 USER 10001:10001
 # Healthy until the first backup is tried, then while the last successful backup is less than two days old.
 HEALTHCHECK --interval=5m --timeout=10s --retries=1 CMD ["python", "/app/franca_backup.py", "health"]
