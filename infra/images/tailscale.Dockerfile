@@ -22,9 +22,18 @@ RUN git clone --quiet --depth 1 --branch v1.104.7 https://github.com/tailscale/t
             -X tailscale.com/version.longStamp=1.104.7-tcbc74fe48 \
             -X tailscale.com/version.gitCommitStamp=cbc74fe48ef1b1649f69a4d9a602319427e25102" \
         ./cmd/tailscale ./cmd/tailscaled ./cmd/containerboot
+COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+RUN for program in tailscale tailscaled containerboot; do \
+        collect-go-licenses /licenses/tailscale "/out/$program" /src/tailscale || exit 1; \
+    done
 
 FROM tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
 COPY --from=tailscale /out/tailscale /out/tailscaled /out/containerboot /usr/local/bin/
+# The licence folder (docs/verifying-releases.md): Franca's LICENSE and NOTICE, a README that describes the folder,
+# and the licence files of the third-party software that is built or copied into this image.
+COPY LICENSE NOTICE /usr/share/licenses/franca/
+COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.txt
+COPY --from=tailscale /licenses/ /usr/share/licenses/franca/
 # Security fixes from Alpine that came out after the base image was built are installed here.
 RUN apk upgrade --no-cache
 RUN addgroup -g 10004 -S tailscale && adduser -u 10004 -S -G tailscale -H tailscale \

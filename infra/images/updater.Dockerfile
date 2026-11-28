@@ -21,6 +21,15 @@ RUN git clone --quiet --depth 1 --branch v3.1.4 https://github.com/sigstore/cosi
     && test "$(git rev-parse HEAD)" = 0e48502cf5ef34e2e60bbd3617aa19945712f705 \
     && go get github.com/klauspost/compress@v1.20.2 \
     && go build -ldflags "-s -w" -o /out/cosign ./cmd/cosign
+COPY tools/collect-go-licenses.sh /usr/local/bin/collect-go-licenses
+RUN collect-go-licenses /licenses/docker-compose /out/docker-compose /src/compose \
+    && collect-go-licenses /licenses/cosign /out/cosign /src/cosign
+# The docker command is copied from Docker's image, which has no licence files for it. Its modules are read from the
+# program and downloaded here, and its own licence and notice come from the docker/cli module of the same version.
+COPY --from=docker-cli /usr/local/bin/docker /out/docker
+RUN version="$(/out/docker --version | sed -n 's/^Docker version \([^,]*\),.*/\1/p')" \
+    && test -n "$version" \
+    && collect-go-licenses /licenses/docker /out/docker "github.com/docker/cli@v$version+incompatible"
 
 FROM python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
 ARG FRANCA_VERSION=0.1.0-dev
@@ -31,6 +40,11 @@ RUN apt-get update \
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=tools /out/docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
 COPY --from=tools /out/cosign /usr/local/bin/cosign
+# The licence folder (docs/verifying-releases.md): Franca's LICENSE and NOTICE, a README that describes the folder,
+# and the licence files of the third-party software that is built or copied into this image.
+COPY LICENSE NOTICE /usr/share/licenses/franca/
+COPY infra/images/licence-folder-README.txt /usr/share/licenses/franca/README.txt
+COPY --from=tools /licenses/ /usr/share/licenses/franca/
 # /restore-test is shared with the backup and the one-off app container of the monthly restore test, which write
 # there as user 10001. A new volume takes the owner of the folder in the image that mounts it first.
 RUN useradd --uid 10003 --user-group --no-create-home --shell /usr/sbin/nologin updater \

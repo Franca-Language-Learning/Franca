@@ -14,6 +14,7 @@ Franca runs as a set of containers, which are small separate programs that Docke
 | `images/backup.Dockerfile` | The image for the backup, with restic |
 | `images/tailscale.Dockerfile` | The image for the private network: Tailscale's image with a user other than root and the forwarding to Caddy |
 | `images/status.Dockerfile` | The image for the status container: Gatus on Alpine, with its start script |
+| `images/licence-folder-README.txt` | The README of the licence folder, `/usr/share/licenses/franca/`, in each image (`docs/verifying-releases.md`) |
 | `status/gatus.yaml` | The checks, the reports from the nightly jobs and the alerts |
 | `status/entrypoint.sh` | The start script, which passes the alert topic and the push token from the secret files to Gatus |
 | `tailscale/entrypoint.sh` | The tailscale container's start script, which opens the health port on the bundle's network |

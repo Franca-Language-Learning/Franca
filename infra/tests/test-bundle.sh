@@ -41,6 +41,7 @@ if curl -fsS "$base/api/v1/health" | grep -q '"status":"ok"'; then pass "the API
 if curl -fsS "$base/" | grep -q '<div id="root">'; then pass "the client is served"; else fail "the client is not served"; fi
 if curl -fsS "$base/some/client/route" | grep -q '<div id="root">'; then pass "client routes fall back to index.html"; else fail "client routes do not fall back to index.html"; fi
 if curl -fsSI "$base/" | grep -qi '^x-content-type-options: nosniff'; then pass "the nosniff security header is sent"; else fail "the nosniff security header is missing"; fi
+if curl -fsS "$base/THIRD-PARTY-LICENSES.txt" | grep -q '^Package: react$'; then pass "the client's licence notices are served"; else fail "the client's licence notices are not served at /THIRD-PARTY-LICENSES.txt"; fi
 
 if "${compose[@]}" exec -T app python -c "import sqlite3; c = sqlite3.connect('/data/franca.db'); c.execute('SELECT count(*) FROM identity_learner')" ; then
     pass "the database in the app's volume has the schema"
@@ -92,6 +93,35 @@ if build_log="$("${compose[@]}" --profile monitoring build status 2>&1)"; then p
 status_image="franca/status:${FRANCA_VERSION:-0.1.0-dev}"
 if docker run --rm --entrypoint test "$status_image" -x /usr/local/bin/gatus; then pass "the status image has Gatus"; else fail "the status image lacks Gatus"; fi
 if [[ "$(docker inspect --format '{{.Config.User}}' "$status_image")" == "10005:10005" ]]; then pass "the status container runs as user 10005"; else fail "the status container does not run as user 10005"; fi
+
+# The licence folder in each image that Franca publishes (docs/verifying-releases.md): Franca's LICENSE and NOTICE, the
+# same as in the repository, and the list of the third-party software that was built or copied into the image.
+declare -A licence_lists=(
+    [app]="python/packages.txt"
+    [caddy]="client/THIRD-PARTY-LICENSES.txt caddy/modules.txt"
+    [updater]="docker/modules.txt docker-compose/modules.txt cosign/modules.txt"
+    [backup]="restic/modules.txt"
+    [tailscale]="tailscale/modules.txt"
+    [status]="gatus/modules.txt"
+)
+licences=/usr/share/licenses/franca
+for image in app caddy updater backup tailscale status; do
+    ref="franca/$image:${FRANCA_VERSION:-0.1.0-dev}"
+    for file in LICENSE NOTICE; do
+        if docker run --rm --entrypoint cat "$ref" "$licences/$file" | cmp -s - "$file"; then
+            pass "the $image image has Franca's $file in $licences"
+        else
+            fail "the $image image lacks Franca's $file in $licences, or it differs from the repository's"
+        fi
+    done
+    for list in ${licence_lists[$image]}; do
+        if docker run --rm --entrypoint test "$ref" -s "$licences/$list"; then
+            pass "the $image image has $licences/$list"
+        else
+            fail "the $image image lacks $licences/$list"
+        fi
+    done
+done
 
 if [[ "$failures" -ne 0 ]]; then
     "${compose[@]}" logs --no-color | tail -50
