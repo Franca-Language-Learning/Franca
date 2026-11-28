@@ -50,7 +50,7 @@ copy_licences() {
         name="$(basename "$file")"
         lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
         case "$lower" in
-            *.go | *.s | *.c | *.h | *.py | *.js | *.json | *.yaml | *.yml) continue ;;
+            *.go | *.s | *.c | *.cc | *.cpp | *.h | *.py | *.js | *.ts | *.json | *.yaml | *.yml | *.toml | *.rs | *.sh | *.java | *.rb | *.proto | *.tmpl) continue ;;
         esac
         case "$lower" in
             licen[cs]e* | copying* | notice* | patents* | copyright* | unlicense*)

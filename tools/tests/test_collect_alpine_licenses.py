@@ -109,3 +109,23 @@ def test_no_packages_are_installed_or_downloaded(fake_apk: Path, tmp_path: Path)
     run(fake_apk, tmp_path / "out")
 
     assert not (fake_apk / "calls.txt").exists()
+
+
+def test_a_missing_package_database_stops_the_script(fake_apk: Path, tmp_path: Path) -> None:
+    database = fake_apk / "root" / "lib" / "apk" / "db" / "installed"
+    database.unlink()
+
+    result = run(fake_apk, tmp_path / "out")
+
+    assert result.returncode == 1
+    assert str(database) in result.stderr
+
+
+def test_an_empty_package_database_stops_the_script(fake_apk: Path, tmp_path: Path) -> None:
+    database = fake_apk / "root" / "lib" / "apk" / "db" / "installed"
+    database.write_text("")
+
+    result = run(fake_apk, tmp_path / "out")
+
+    assert result.returncode == 1
+    assert str(database) in result.stderr

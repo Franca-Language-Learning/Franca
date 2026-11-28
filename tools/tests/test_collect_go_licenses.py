@@ -150,7 +150,9 @@ def test_a_module_without_a_licence_file_fails_the_script(fake_go: Path, tmp_pat
     assert "golang.org/x/net v0.62.0" in result.stderr
 
 
-@pytest.mark.parametrize("source_file", ["license.go", "notice_test.go", "LICENSE.json"])
+@pytest.mark.parametrize(
+    "source_file", ["license.go", "notice_test.go", "LICENSE.json", "license.rs", "notice.sh", "license.ts", "license.proto"]
+)
 def test_a_source_file_named_like_a_licence_is_not_counted_as_a_licence_file(fake_go: Path, tmp_path: Path, source_file: str) -> None:
     net = fake_go / "modcache" / "golang.org" / "x" / "net@v0.62.0"
     os.remove(net / "LICENSE")

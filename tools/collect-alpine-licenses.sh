@@ -19,7 +19,14 @@ fi
 out="$1"
 root="${APK_ROOT:-}"
 licences="$root/usr/share/licenses"
+database="$root/lib/apk/db/installed"
 mkdir -p "$out"
+
+# The list below is made with a pipe, and sh has no pipefail, so a missing database is checked here.
+if [ ! -s "$database" ]; then
+    echo "$database is missing or empty, so the installed packages cannot be listed." >&2
+    exit 1
+fi
 
 # One line for each installed package: name, version and licence. The licence comes last, as it can have spaces.
 awk '
@@ -28,7 +35,7 @@ awk '
     /^L:/ { licence = substr($0, 3) }
     /^$/ { if (name != "") print name " " version ": " licence; name = version = licence = "" }
     END { if (name != "") print name " " version ": " licence }
-' "$root/lib/apk/db/installed" | sort > "$out/packages.txt"
+' "$database" | sort > "$out/packages.txt"
 
 # Franca's own folder is in the same place, and is not copied into itself.
 for folder in "$licences"/*; do
