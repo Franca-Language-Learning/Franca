@@ -29,9 +29,9 @@ RUN git clone --quiet --depth 1 --branch v29.10.0 https://github.com/docker/cli 
     && cd /src/docker-cli \
     && test "$(git rev-parse HEAD)" = fdd4b8e5da335e1d0d83d29af5045f57280cd694 \
     && ln -s vendor.mod go.mod && ln -s vendor.sum go.sum \
-    && version="$(git describe --tags --exact-match | sed 's/^v//')" \
+    && tag="$(git describe --tags --exact-match)" \
     && go build -mod=vendor -tags grpcnotrace -o /out/docker \
-        -ldflags "-s -w -X github.com/docker/cli/cli/version.Version=$version \
+        -ldflags "-s -w -X github.com/docker/cli/cli/version.Version=${tag#v} \
             -X github.com/docker/cli/cli/version.GitCommit=$(git rev-parse --short HEAD)" \
         ./cmd/docker \
     && go version -m /out/docker | head -4

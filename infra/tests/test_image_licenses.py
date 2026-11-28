@@ -171,8 +171,9 @@ def test_the_updater_image_has_the_docker_command_built_with_its_licences() -> N
 def test_the_version_stamps_of_the_docker_command_are_read_from_the_checkout() -> None:
     """Renovate updates the tag and the commit of docker/cli, and a version typed into the build flags would be left behind."""
     dockerfile = (IMAGES / "updater.Dockerfile").read_text()
-    assert "version=\"$(git describe --tags --exact-match | sed 's/^v//')\"" in dockerfile
-    assert "github.com/docker/cli/cli/version.Version=$version" in dockerfile
+    # Without a pipe, a failed git describe stops the build instead of leaving the version empty.
+    assert 'tag="$(git describe --tags --exact-match)"' in dockerfile
+    assert "github.com/docker/cli/cli/version.Version=${tag#v}" in dockerfile
     assert "github.com/docker/cli/cli/version.GitCommit=$(git rev-parse --short HEAD)" in dockerfile
 
 
