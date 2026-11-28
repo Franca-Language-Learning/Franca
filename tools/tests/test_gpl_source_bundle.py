@@ -116,6 +116,10 @@ def test_no_image_is_pushed_before_all_the_images_and_the_packing_have_passed() 
     assert jobs["pack"]["needs"] == "build"
     assert jobs["publish"]["needs"] == "pack"
     assert jobs["release"]["needs"] == "publish"
+    # A condition such as always() or !cancelled() would let a later job run after a failed build or pack job.
+    for job_id in ("pack", "publish", "release"):
+        assert "if" not in jobs[job_id], job_id
+        assert all("if" not in step for step in jobs[job_id]["steps"] if "skopeo copy" in str(step.get("run", ""))), job_id
     assert jobs["build"]["strategy"]["matrix"]["image"] == IMAGES == jobs["publish"]["strategy"]["matrix"]["image"]
     for job_id, job in jobs.items():
         pushes = "skopeo copy" in run_steps(job) or any("login-action" in str(step.get("uses", "")) for step in job["steps"])
@@ -215,3 +219,28 @@ def test_each_image_has_the_address_of_its_release_page() -> None:
         assert "ARG FRANCA_VERSION" in final_stage, image
         assert "https://github.com/Franca-Language-Learning/Franca/releases/tag/%s" in final_stage, image
         assert final_stage.index("/usr/share/licenses/franca/SOURCE.txt") < final_stage.index("\nUSER "), image
+
+
+def test_the_release_warns_when_an_image_cannot_be_pulled_without_signing_in() -> None:
+    release = steps_by_name(workflow("release.yml")["jobs"]["release"])
+    run = release["Check that the images can be pulled without signing in"]["run"]
+
+    assert "--no-creds" in run
+    assert "::warning title=Image not public::" in run
+    docs = (ROOT / "docs" / "verifying-releases.md").read_text(encoding="utf-8")
+    assert "### Making the images public after the first release" in docs
+    assert "Making the images public after the first release" in run
+
+
+def test_the_sbom_size_is_checked_before_any_image_is_pushed_and_in_the_container_bundle_job() -> None:
+    build = steps_by_name(workflow("release.yml")["jobs"]["build"])
+    assert "tools/check-sbom-size.sh" in build["Make the SBOM"]["run"]
+    ci = steps_by_name(workflow("ci.yml")["jobs"]["container-bundle"])
+    download = next(step for name, step in ci.items() if name.startswith("Download the source of the GPL"))
+    assert "tools/check-sbom-size.sh" in download["run"]
+
+
+def test_the_images_are_labelled_with_the_repository_so_that_their_packages_are_connected() -> None:
+    build = steps_by_name(workflow("release.yml")["jobs"]["build"])
+
+    assert build["Build"]["with"]["labels"] == "org.opencontainers.image.source=https://github.com/${{ github.repository }}"

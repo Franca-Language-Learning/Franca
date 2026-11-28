@@ -5,7 +5,8 @@
 # written here. A changed copyright file has another SHA-256, so its package is reported again and needs a new review.
 #
 # Columns, separated by spaces: distribution, source package, licence reference in the SBOM (NOASSERTION for a
-# package with no licence at all), and the licence as an SPDX expression. The comment above each line names the file.
+# package with no licence at all), and the licence as an SPDX expression. Several licence references of one package are
+# joined with +, in the order that tools/list_gpl_packages.py prints them. The comment above each line names the file.
 
 # /usr/share/doc/gcc-14-base/copyright (libgcc-s1, libstdc++6, gcc-14-base), read on 28 November 2026: the runtime
 # libraries are under the GPL version 3 or later with the GCC Runtime Library Exception 3.1.

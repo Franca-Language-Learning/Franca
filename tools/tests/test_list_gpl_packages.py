@@ -478,3 +478,17 @@ def test_the_declared_and_the_concluded_licences_are_read_together() -> None:
     assert gpl.gpl_packages(document).unknown == [f"debian made-up {CHECKSUM} (made-up 1.0-1)"]
     concluded_gpl = sbom(package(f"pkg:deb/debian/sed@4.9-2?{DEBIAN}", declared="MIT", concluded="GPL-3.0-or-later"))
     assert [p.licences for p in gpl.gpl_packages(concluded_gpl).packages] == [["(MIT) AND (GPL-3.0-or-later)"]]
+
+
+def test_a_package_with_two_unread_copyright_files_can_be_reviewed(tmp_path: Path) -> None:
+    """The references are joined with +, so that the key is one field in the reviewed list."""
+    other = "LicenseRef-" + "e" * 64
+    extracted = [*CHECKSUM_INFO, {"licenseId": other, "name": "sha256:" + "e" * 64, "extractedText": "NOASSERTION"}]
+    document = sbom(package(f"pkg:deb/debian/made-up@1.0-1?{DEBIAN}", declared=other, concluded=CHECKSUM), extracted=extracted)
+    key = f"{CHECKSUM}+{other}"
+
+    assert gpl.gpl_packages(document).unknown == [f"debian made-up {key} (made-up 1.0-1)"]
+    listing = tmp_path / "reviewed.txt"
+    listing.write_text(f"debian made-up {key} GPL-2.0-only\n", encoding="utf-8")
+    found = gpl.gpl_packages(document, reviewed=gpl.read_reviewed(listing))
+    assert [(p.source, p.licences) for p in found.packages] == [("made-up", ["GPL-2.0-only"])]

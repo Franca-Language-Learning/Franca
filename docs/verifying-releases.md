@@ -112,15 +112,51 @@ In the release workflow, `tools/gpl-source-bundle.sh` is run in the `build` job 
 
 The same scripts are run in the *Container bundle* job on the images built there, once a week and on pull requests that change these scripts or the workflows. Nothing is attached. A package whose source cannot be found is then seen before a release. Pull requests that update the images are not held up by this step, because the servers with the source are sometimes slow or refuse downloads for a while.
 
+## Making a release
+
+A release is made by pushing a version tag, such as `v0.1.0`, to GitHub. The release workflow then builds, checks and publishes the images and makes the release. The tag ruleset "Version tags" stops anyone without the Admin role on the repository from making, moving or deleting a `v` tag. The product owner has the Admin role, so the rule does not stop the owner. In the commands below, `<version>` is the version, for example `v0.1.0`, and `<commit>` is the commit to release.
+
+1. In a terminal, in your checkout of the repository, run `git tag <version> <commit>`.
+2. Run `git push origin <version>`. If the push is refused because of a rule, the GitHub account in use does not have the Admin role on the repository.
+3. On GitHub, open the repository's *Actions* tab and choose the *Release* workflow in the left sidebar. The run for the tag is at the top of the list. When all its jobs have a green tick, the release is on the repository's *Releases* page.
+
+### Making the images public after the first release
+
+The first release creates the six packages on ghcr.io: franca-app, franca-caddy, franca-updater, franca-backup, franca-tailscale and franca-status. GitHub makes a new package private. The updater and the installer download the images without signing in to GitHub, so they can only download public packages. The *GitHub release* job prints a warning titled "Image not public" for each image that cannot be downloaded without signing in. After the first release, do these steps for each of the six packages:
+
+1. On GitHub, open the organisation's main page (Franca-Language-Learning) and choose the *Packages* tab.
+2. Choose the package, for example franca-app.
+3. Check that the package page names the repository Franca-Language-Learning/Franca. If it does not, choose *Connect repository* below the package versions, select the Franca repository and choose *Connect repository*. The release workflow pushes with the repository's own token and labels the images with the repository's address, so the package is normally connected already.
+4. Choose *Package settings*, on the right of the package page.
+5. Under *Danger Zone* at the bottom of the page, choose *Change visibility*, choose *Public*, and confirm in the dialog. A public package cannot be made private again.
+
+If *Public* cannot be chosen, the organisation does not allow public packages. An organisation owner can allow them in the organisation's *Settings*, under *Packages*, in the *Package creation* section, by selecting *Public*.
+
+The packages stay public for later releases, so these steps are needed once.
+
 ### When a release run fails
 
-There is nothing on ghcr.io after a failure in the `build` or `pack` job. When the cause is fixed, the tag can be deleted and pushed again.
+How a failed run is finished depends on the job that failed. The jobs of a run are shown when the run is opened on the *Actions* tab.
 
-After a failure in the `publish` or `release` job, there can be images on ghcr.io with the version's tag and no release. The `publish` jobs are not cancelled when one of them fails, so the other images are pushed and signed. The image of a failed `publish` job can be pushed and not signed, or signed and without its attestations. These images are not offered by the updater or the installer, which read the latest release, and the updater refuses an unsigned image. Their source is in the run's `gpl-attachments` artifact. To finish the release:
+There is nothing on ghcr.io after a failure in a *Build* job or in the *GPL source attachments* job. *Re-run failed jobs* is not used then, because the build jobs that were cancelled may already have uploaded some of their files. When the cause has been fixed, start a new run by deleting the tag and making it again, on the commit with the fix when there is one:
 
-1. If a draft release for the tag was left by the failed `release` job, delete it on the repository's *Releases* page.
-2. In the run on GitHub, choose *Re-run failed jobs*, within 7 days, while the run's artifacts are kept. A push of an image that is already on ghcr.io gives the same digest.
-3. If the run cannot be finished, delete the tag's package versions of the six images on ghcr.io (the package's settings, *Manage versions*) before the tag is pushed again.
+1. In a terminal, in your checkout of the repository, run `git push origin --delete <version>` and then `git tag -d <version>`.
+2. Make the tag again as in "Making a release", steps 1 and 2, with the commit that has the fix.
+
+After a failure in a *Publish* job or in the *GitHub release* job, there can be images on ghcr.io with the version's tag and no release. The *Publish* jobs are not cancelled when one of them fails, so the other images are pushed and signed. The image of a failed *Publish* job can be pushed and not signed, or signed and without its attestations. These images are not offered by the updater or the installer, which read the latest release, and the updater refuses an unsigned image. Their source is in the run's `gpl-attachments` artifact, which is deleted 7 days after the run. To finish the release within those 7 days:
+
+1. If the *GitHub release* job failed, open the repository's *Releases* page. If there is a draft release for the version, open it and delete it.
+2. Open the run on the *Actions* tab. At the top right, open the *Re-run jobs* menu, choose *Re-run failed jobs*, and confirm with *Re-run jobs*. A push of an image that is already on ghcr.io gives the same digest.
+
+If the run cannot be finished within the 7 days, delete the images with the version's tag from ghcr.io before the artifacts are deleted. Their source is not attached anywhere else. This needs admin access to the packages, which the product owner has. For each of the six packages:
+
+1. On GitHub, open the organisation's main page and choose the *Packages* tab.
+2. Choose the package, for example franca-app.
+3. Under *Recent Versions*, choose *View and manage all versions*.
+4. Find the version with the version's tag. Open the menu next to it and choose *Delete version*.
+5. Type the package's name to confirm, and choose *I understand the consequences, delete this version*.
+
+The versions named `sha256-…` next to it are its signature and attestations, and they can be left. When the six images are deleted, make the tag again as described above for a failed build.
 
 ## What else is checked in the release workflow
 

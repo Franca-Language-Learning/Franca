@@ -281,6 +281,7 @@ jobs:
             echo "::group::franca/$image:0.1.0-dev"
             docker run --rm --network none --entrypoint cat "franca/$image:0.1.0-dev" /usr/share/licenses/franca/SOURCE.txt
             "$syft" scan "docker:franca/$image:0.1.0-dev" --quiet --output "spdx-json=sbom-$image.spdx.json"
+            tools/check-sbom-size.sh "sbom-$image.spdx.json"
             tools/gpl-source-bundle.sh "sbom-$image.spdx.json" "$image" 0.1.0-dev gpl-source "franca/$image:0.1.0-dev"
             echo "::endgroup::"
           done

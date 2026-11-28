@@ -79,6 +79,9 @@ jobs:
           file: infra/images/${{ matrix.image }}.Dockerfile
           build-args: FRANCA_VERSION=${{ env.VERSION }}
           tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          # The label connects the package on ghcr.io to this repository (docs/verifying-releases.md, "Making the images
+          # public after the first release").
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           outputs: |
             type=docker
             type=oci,dest=image-oci.tar
@@ -98,6 +101,7 @@ jobs:
           syft="$(python3 -I tools/install_program.py syft)"
           "$syft" version
           "$syft" scan oci-archive:image-oci.tar --output "spdx-json=sbom-$IMAGE_NAME.spdx.json"
+          tools/check-sbom-size.sh "sbom-$IMAGE_NAME.spdx.json"
       # The source of the GPL and LGPL packages in the image (tools/gpl-source-bundle.sh). The step downloads from
       # Debian's and Alpine's servers, and the APKBUILDs are run by the image's shell in a container with no network.
       # The step stops when the image has a source package that is not in the SBOM or a package with no licence. It also
@@ -120,7 +124,7 @@ jobs:
           path: sbom-${{ matrix.image }}.spdx.json
           retention-days: 7
           if-no-files-found: error
-      # The scanned image, for the publish job. Its layers are compressed already.
+      # The scanned image is uploaded for the publish job. Its layers are compressed already.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oci-${{ matrix.image }}
@@ -131,8 +135,8 @@ jobs:
 
   # One archive for each distribution release, with the source that the images share, and a manifest for each image
   # (tools/pack_gpl_sources.py). The job stops when two images have different files at the same path, or when a file
-  # does not match its image's manifest. It is not in the release environment, so that the images are not pushed before
-  # it has passed.
+  # does not match its image's manifest. It pushes nothing and has read permission only, so it is not in the release
+  # environment.
   pack:
     name: GPL source attachments
     needs: build
@@ -290,6 +294,19 @@ jobs:
             assets/franca-installer.zip
             assets/franca-*-gpl-source-*.tar
             assets/franca-*-gpl-source.manifest.tsv
+      # The updater and the installer pull the images without signing in. A new package on ghcr.io is private, so after
+      # the first release the owner makes the six packages public (docs/verifying-releases.md). The step warns and does
+      # not stop the release.
+      - name: Check that the images can be pulled without signing in
+        run: |
+          for file in assets/digest-*.txt; do
+            reference="$(cat "$file")"
+            if skopeo inspect --raw --no-creds "docker://$reference" > /dev/null; then
+              echo "$reference can be pulled without signing in."
+            else
+              echo "::warning title=Image not public::$reference cannot be pulled without signing in. See docs/verifying-releases.md, \"Making the images public after the first release\"."
+            fi
+          done
       - name: Publish the release with the image digests, SBOMs and GPL source
         env:
           GH_TOKEN: ${{ github.token }}

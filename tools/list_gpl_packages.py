@@ -1,11 +1,11 @@
 """Lists the Debian and Alpine source packages under the GPL, LGPL or AGPL in an image's SPDX SBOM.
 
-The source of these packages is attached to each Franca release (docs/verifying-releases.md, "Source of the GPL and
-LGPL packages"). This script reads the SBOM that Syft writes for an image (spdx-json) and finds the OS packages, the
-packages whose purl starts with pkg:deb/ or pkg:apk/. A package is listed when its declared and concluded licences,
-read together, name a GPL, LGPL or AGPL licence of any version, alone or in a combined expression (AND, OR, WITH). Licences that
-Syft could not match to an SPDX identifier are written as LicenseRef-<name>, and those are read by their name and by
-their text in the SBOM. Exceptions such as the GCC Runtime Library Exception do not matter: the package is listed.
+The source of these packages is attached to each Franca release (docs/verifying-releases.md, "Source of the GPL and LGPL
+packages"). This script reads the SBOM that Syft writes for an image (spdx-json) and finds the OS packages, the packages
+whose purl starts with pkg:deb/ or pkg:apk/. A package is listed when its declared and concluded licences, read
+together, name a GPL, LGPL or AGPL licence of any version, alone or in a combined expression (AND, OR, WITH). Licences
+that Syft could not match to an SPDX identifier are written as LicenseRef-<name>, and those are read by their name and
+by their text in the SBOM. Exceptions such as the GCC Runtime Library Exception do not matter: the package is listed.
 
 Syft names a Debian copyright file that it cannot match to SPDX identifiers by its SHA-256, as
 LicenseRef-<SHA-256>, and leaves its text out of the SBOM. That is no licence information, so such a package is
@@ -179,7 +179,8 @@ def unread_copyright_files(expression: str, texts: LicenceTexts) -> list[str]:
 
 def read_reviewed(path: Path) -> Reviewed:
     """Reads tools/gpl_licence_reviewed.txt: distribution, source package, licence reference and the licence, on one
-    line, separated by spaces. Lines starting with # are comments."""
+    line, separated by spaces. Several licence references of one package are joined with +. Lines starting with # are
+    comments."""
     reviewed: Reviewed = {}
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip() or line.lstrip().startswith("#"):
@@ -292,7 +293,8 @@ def gpl_packages(document: dict[str, Any], installed: list[Installed] | None = N
         readable = has_licence_information(licence, texts)
         unread = unread_copyright_files(licence, texts)
         if not readable or (unread and not is_gpl_family(licence, texts)):
-            reference = " ".join(unread) or licence or "NOASSERTION"
+            # Several references are joined with + so that the key stays one field in the reviewed list.
+            reference = "+".join(unread) or licence or "NOASSERTION"
             licence_from_review = (reviewed or {}).get((distribution, key[2], reference), "")
             if not licence_from_review:
                 unknown.setdefault((distribution, key[2], reference), []).append(f"{name} {version}")
