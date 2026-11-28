@@ -223,21 +223,31 @@ jobs:
       - name: TEMPORARY look at the SBOM entries of gcc-14 and libxcrypt
         run: |
           syft="$(python3 -I tools/install_program.py syft)"
-          base="python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b"
-          docker pull -q "$base"
+          base="python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b"  # renovate: image
           mkdir -p m2
-          "$syft" scan "docker:$base" --quiet --output "spdx-json=m2/python-base.spdx.json" --output "syft-json=m2/python-base.syft.json"
-          docker run --rm --entrypoint sh "$base" -c 'ls -la /usr/share/doc | head -400; for p in libgcc-s1 libstdc++6 gcc-14-base libcrypt1; do echo "== $p"; ls -la /usr/share/doc/$p/ || true; dpkg -L $p | grep -i doc || true; done; head -60 /usr/share/doc/libcrypt1/copyright; head -40 /usr/share/doc/gcc-14-base/copyright; cat /etc/dpkg/dpkg.cfg.d/* || true' > m2/python-base-docs.txt 2>&1 || true
-          docker run --rm --entrypoint dpkg-query "$base" -W -f '${binary:Package}\t${source:Package}\t${Version}\t${source:Version}\n' > m2/python-base-dpkg.tsv
-          jq '.packages[] | select(.name|test("^(libgcc-s1|libstdc\\+\\+6|gcc-14-base|libcrypt1|libc6|bash)$"))' m2/python-base.spdx.json
-          jq '[.packages[] | .name] | length' m2/python-base.spdx.json
-          wc -l m2/python-base-dpkg.tsv
-          cat m2/python-base-docs.txt | tail -150
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: m2-temporary
-          path: m2/
-          retention-days: 3
+          "$syft" scan "registry:$base" --quiet --output "spdx-json=m2/python-base.spdx.json"
+          python3 -I - m2/python-base.spdx.json <<'PY'
+          import json, re, sys
+          document = json.load(open(sys.argv[1]))
+          infos = {i["licenseId"]: i for i in document.get("hasExtractedLicensingInfos", [])}
+          gpl = re.compile(r"(?i)general public licen[cs]e|\b[al]?gpl")
+          for entry in document["packages"]:
+              purl = next((r["referenceLocator"] for r in entry.get("externalRefs", []) if r["referenceType"] == "purl"), "")
+              if not purl.startswith("pkg:deb/"):
+                  continue
+              licence = entry.get("licenseDeclared") if entry.get("licenseDeclared") not in (None, "NOASSERTION", "NONE") else entry.get("licenseConcluded")
+              refs = re.findall(r"LicenseRef-[0-9a-f]{64}", licence or "")
+              if refs:
+                  text = " ".join(str(infos.get(r, {}).get("extractedText", "")) for r in refs)
+                  names = [infos.get(r, {}).get("name") for r in refs]
+                  print("HASHREF", entry["name"], purl.split("upstream=")[-1], "names=", names, "gpl-in-text=", bool(gpl.search(text)), "chars=", len(text))
+          for wanted in ("libgcc-s1", "libcrypt1"):
+              entry = next(e for e in document["packages"] if e["name"] == wanted)
+              for ref in re.findall(r"LicenseRef-[0-9a-f]{64}", entry.get("licenseConcluded", "")):
+                  print("=== EXTRACTED", wanted, json.dumps({k: v for k, v in infos[ref].items() if k != "extractedText"}))
+                  print(infos[ref].get("extractedText", ""))
+                  print("=== END", wanted)
+          PY
       # The same check is run with the server's tests. In this job the registries can be reached, so the digest of an
       # image that has none is printed in the log.
       - name: Check that images and sources are pinned
