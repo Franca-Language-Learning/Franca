@@ -345,6 +345,213 @@ def test_a_path_with_dots_or_empty_parts_is_fingerprinted(path: str) -> None:
     assert guard.is_fingerprinted(path)
 
 
+# --- line fingerprints for text files, whatever their extension
+
+VTT = f"WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n{LONG_LINE}\n"
+SRT = f"1\n00:00:01,000 --> 00:00:04,000\n{LONG_LINE}\n\n"
+NO_EXTENSION = f"Notities voor les drie\n{LONG_LINE}\n"
+
+
+def line_values(values: set[str]) -> set[str]:
+    return {value for value in values if value.startswith("line:")}
+
+
+@pytest.mark.parametrize(
+    "path,text",
+    [
+        ("media-notes/les-01.vtt", VTT),
+        ("media-notes/les-01.srt", SRT),
+        ("notes/LES-DRIE", NO_EXTENSION),
+        ("notes/woorden.po", f'msgid "kaas"\nmsgstr "{LONG_LINE}"\n'),
+        ("notes/liedje.lrc", f"[00:12.00]{LONG_LINE}\n"),
+        ("notes/les.ass", f"Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{LONG_LINE}\n"),
+        ("notes/words.tsv", f"kaas\t{LONG_LINE}\n"),
+        # Scripts can hold word lists or course text, so their lines are fingerprinted.
+        ("tools/words.py", f'WORDS = ["{LONG_LINE}"]\n'),
+        ("scripts/make-lesson.sh", f'echo "{LONG_LINE}"\n'),
+        ("tools/words.toml", f'zin = "{LONG_LINE}"\n'),
+        ("tools/words.cfg", f"zin = {LONG_LINE}\n"),
+    ],
+    ids=["vtt", "srt", "no-extension", "po", "lrc", "ass", "tsv", "py", "sh", "toml", "cfg"],
+)
+def test_the_lines_of_a_text_file_are_fingerprinted_whatever_its_extension(tmp_path: Path, path: str, text: str) -> None:
+    root = content_checkout(tmp_path / "content", {path: text})
+    values = guard.make_fingerprints(root, KEY)
+    assert values == values_of(text)
+    assert line_values(values)
+
+
+def checkout_with_file(root: Path, path: str, data: bytes) -> Path:
+    """A made-up checkout of franca-content with one file of these bytes added to the index."""
+    content_checkout(root, {})
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_bytes(data)
+    git(root, "add", "--", path)
+    return root
+
+
+def prints_made_from(root: Path) -> guard.Fingerprints:
+    """The fingerprints made from a checkout of franca-content."""
+    return guard.Fingerprints(key=KEY, values=frozenset(guard.make_fingerprints(root, KEY)))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [PNG + f"\n{LONG_LINE}\n".encode(), b"%PDF-1.4\n" + f"{LONG_LINE}\n".encode() * 3],
+    ids=["png", "pdf-without-nul"],
+)
+def test_a_binary_file_with_a_text_extension_has_a_whole_file_fingerprint_only(tmp_path: Path, data: bytes) -> None:
+    root = checkout_with_file(tmp_path / "content", "notes/les.txt", data)
+    values = guard.make_fingerprints(root, KEY)
+    assert values == {guard.Fingerprints(key=KEY, values=frozenset()).of_file(data)}
+    assert line_values(values) == set()
+
+
+def test_a_text_file_that_is_not_utf_8_is_fingerprinted_line_by_line(tmp_path: Path) -> None:
+    # Subtitles from the web are often in Windows-1252. A line that is copied byte for byte is read as UTF-8 with
+    # replacement characters in both repositories. A line that is saved again as UTF-8 has its accented letters, and it
+    # is found because the refresh also reads the file as Windows-1252.
+    data = f"1\n00:00:01,000 --> 00:00:04,000\n{LONG_LINE}\n".encode("cp1252")
+    root = checkout_with_file(tmp_path / "content", "les.srt", data)
+    copied_line = data.decode("utf-8", errors="replace").splitlines()[2]
+    assert guard.Fingerprints(key=KEY, values=frozenset()).of_line(copied_line) <= guard.make_fingerprints(root, KEY)
+    assert check("docs/notes.txt", b"intro\n" + LONG_LINE.encode("cp1252") + b"\n", prints_made_from(root))
+    assert check("docs/notes.txt", b"intro\n" + LONG_LINE.encode() + b"\n", prints_made_from(root))
+
+
+def test_a_utf_16_text_file_is_fingerprinted_line_by_line(tmp_path: Path) -> None:
+    data = f"Les drie\n{LONG_LINE}\nEinde\n".encode("utf-16")
+    root = checkout_with_file(tmp_path / "content", "notes/les.txt", data)
+    assert check("docs/notes.txt", b"intro\n" + LONG_LINE.encode() + b"\n", prints_made_from(root))
+    assert check("docs/notes.txt", f"Andere titel\n{LONG_LINE}\nEinde\n".encode("utf-16"), prints_made_from(root))
+
+
+ACCENTED_LINES = [f"Zin {number}: één café met crème brûlée, en daarna nog een lange zin." for number in range(3)]
+
+
+def test_a_utf_8_file_with_one_windows_1252_line_is_read_as_windows_1252_for_that_line_only(tmp_path: Path) -> None:
+    stray = LONG_LINE.encode("cp1252")
+    data = "".join(f"{line}\n" for line in ACCENTED_LINES).encode() + stray + b"\n"
+    root = checkout_with_file(tmp_path / "content", "les.srt", data)
+    fp = guard.Fingerprints(key=KEY, values=frozenset())
+    expected = {v for line in ACCENTED_LINES for v in fp.of_line(line)} | {fp.of_file(data)}
+    expected |= fp.of_line(stray.decode("utf-8", errors="replace")) | fp.of_line(stray.decode("cp1252"))
+    assert guard.make_fingerprints(root, KEY) == expected
+
+
+SCHEMA_COMMENT_WITH_ACCENTS = "# Opmerking bij de proefles: één schema voor alle lessen, gemaakt voor de tests"
+
+
+def test_a_comment_line_of_a_windows_1252_lesson_in_the_fixture_pack_is_left_out(tmp_path: Path) -> None:
+    lesson = f"{SCHEMA_COMMENT_WITH_ACCENTS}\nprompt: {LONG_LINE}\n".encode("cp1252")
+    content = checkout_with_file(tmp_path / "content", "packs/nl/l.yaml", lesson)
+    git(content, "commit", "-q", "-m", "start")
+    public = public_checkout(tmp_path / "franca", {"packs/fixture/l.yaml": f"{SCHEMA_COMMENT_WITH_ACCENTS}\n"})
+    values, message = refresh(content, public)
+    assert values is not None, message
+    assert "packs/fixture/l.yaml has lines that are in packs/nl/l.yaml" in message
+
+
+@pytest.mark.parametrize("name", ["uv.lock", "pyproject.toml", ".gitignore", ".gitattributes", "tools/pyproject.toml"])
+def test_the_lines_of_package_lists_and_git_files_are_not_fingerprinted(tmp_path: Path, name: str) -> None:
+    text = text_with_long_lines()
+    root = content_checkout(tmp_path / "content", {name: text})
+    assert guard.make_fingerprints(root, KEY) == {guard.Fingerprints(key=KEY, values=frozenset()).of_file(text.encode())}
+
+
+@pytest.mark.parametrize(
+    "name", ["LICENSE", "LICENCE", "NOTICE", "COPYING", "LICENSE.md", "COPYING.LESSER", "tools/vendor/LICENSE.txt", "packs/nl/NOTICE"]
+)
+def test_the_lines_of_licence_files_are_not_fingerprinted(tmp_path: Path, name: str) -> None:
+    # Licence texts are standard text that is in franca as well.
+    text = "Licensed under the Apache License, Version 2.0 (the License); you may not use this file except in compliance.\n"
+    root = content_checkout(tmp_path / "content", {name: text})
+    assert guard.make_fingerprints(root, KEY) == {guard.Fingerprints(key=KEY, values=frozenset()).of_file(text.encode())}
+
+
+@pytest.mark.parametrize("name", ["LICENSES.md", "license", "notes/NOTICES.txt"])
+def test_files_with_names_close_to_licence_files_are_fingerprinted_line_by_line(tmp_path: Path, name: str) -> None:
+    text = text_with_long_lines()
+    root = content_checkout(tmp_path / "content", {name: text})
+    assert guard.make_fingerprints(root, KEY) == values_of(text)
+
+
+def test_a_short_line_of_a_utf_16_file_has_no_value_from_its_utf_8_reading(tmp_path: Path) -> None:
+    # In the UTF-8 reading, each character of UTF-16 text has a NUL byte next to it, so a time line of 29 characters
+    # would count as 58 characters if the NUL characters were kept.
+    data = "1\n00:00:01,000 --> 00:00:04,500\nKort\n".encode("utf-16")
+    root = checkout_with_file(tmp_path / "content", "les.srt", data)
+    assert line_values(guard.make_fingerprints(root, KEY)) == set()
+
+
+def test_nul_characters_are_left_out_of_a_line_before_it_is_fingerprinted() -> None:
+    fp = guard.Fingerprints(key=KEY, values=frozenset())
+    assert fp.of_line(LONG_LINE.replace(" ", " \0")) == fp.of_line(LONG_LINE)
+
+
+UV_LOCK_LINE_A = '    { url = "https://files.example.invalid/packages/alpha-1.0.0-py3-none-any.whl", hash = "sha256:' + "a" * 64 + '" },\n'
+UV_LOCK_LINE_B = '    { url = "https://files.example.invalid/packages/bravo-2.0.0-py3-none-any.whl", hash = "sha256:' + "b" * 64 + '" },\n'
+
+
+def test_a_package_that_franca_locks_after_the_refresh_is_not_refused(tmp_path: Path) -> None:
+    # The uv.lock of franca-content has packages A and B, and the uv.lock of franca has A. Later B is added in franca
+    # too, in a Renovate pull request or with uv add. The line of B is in the private uv.lock only, but the public
+    # uv.lock may have it.
+    content = committed_checkout(tmp_path / "content", {"uv.lock": "version = 1\n" + UV_LOCK_LINE_A + UV_LOCK_LINE_B})
+    public = public_checkout(tmp_path / "franca", {"uv.lock": "version = 1\n" + UV_LOCK_LINE_A})
+    values, message = refresh(content, public)
+    assert values is not None, message
+    later = ("version = 1\nrevision = 3\n" + UV_LOCK_LINE_A + UV_LOCK_LINE_B).encode()
+    assert check("uv.lock", later, guard.Fingerprints(key=KEY, values=frozenset(values))) == []
+
+
+@pytest.mark.parametrize(
+    "data,expected",
+    [
+        (b"", True),
+        (VTT.encode(), True),
+        (b"\xef\xbb\xbf" + SRT.encode(), True),  # with a UTF-8 byte order mark
+        (LONG_LINE.encode("cp1252"), True),
+        (LONG_LINE.encode("utf-16"), True),
+        (b"\xfe\xff" + LONG_LINE.encode("utf-16-be"), True),
+        (b"\xff\xfe" + bytes(range(256)) * 4, False),
+        (("x" * 50).encode("utf-32"), False),
+        (PNG, False),
+        (b"%PDF-1.4\n" + b"x" * 100, False),
+        (b"PK\x03\x04" + b"x" * 100, False),
+        (b"text\x00more text", False),
+        (b"a" * 7999 + b"\x00", False),
+        (b"a" * 8000 + b"\x00", True),  # a NUL byte after the first part, as Git decides
+    ],
+    ids=[
+        "empty",
+        "vtt",
+        "bom",
+        "cp1252",
+        "utf-16-le",
+        "utf-16-be",
+        "ff-fe-binary",
+        "utf-32",
+        "png",
+        "pdf",
+        "zip",
+        "nul",
+        "nul-at-limit",
+        "nul-after-limit",
+    ],
+)
+def test_text_is_told_from_binary_data_by_its_content(data: bytes, expected: bool) -> None:
+    assert guard.looks_like_text(data) is expected
+
+
+def test_a_line_of_a_subtitle_file_in_the_fixture_pack_stops_the_refresh(tmp_path: Path) -> None:
+    content = committed_checkout(tmp_path / "content", {"media-notes/les-01.vtt": VTT})
+    public = public_checkout(tmp_path / "franca", {"packs/fixture/a.yaml": f"prompt: {LONG_LINE}\n"})
+    values, message = refresh(content, public)
+    assert values is None
+    assert "packs/fixture/a.yaml has lines that are in media-notes/les-01.vtt" in message
+
+
 # --- files that are tracked but not in the work tree
 
 
