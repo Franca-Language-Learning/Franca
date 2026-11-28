@@ -230,28 +230,7 @@ jobs:
           docker pull -q "$base"
           "$syft" scan "docker:$base" --output "spdx-json=m2/python-base.spdx.json"
           ls -l m2
-          python3 -I - m2/python-base.spdx.json <<'PY'
-          import json, re, sys
-          document = json.load(open(sys.argv[1]))
-          infos = {i["licenseId"]: i for i in document.get("hasExtractedLicensingInfos", [])}
-          gpl = re.compile(r"(?i)general public licen[cs]e|\b[al]?gpl")
-          for entry in document["packages"]:
-              purl = next((r["referenceLocator"] for r in entry.get("externalRefs", []) if r["referenceType"] == "purl"), "")
-              if not purl.startswith("pkg:deb/"):
-                  continue
-              licence = entry.get("licenseDeclared") if entry.get("licenseDeclared") not in (None, "NOASSERTION", "NONE") else entry.get("licenseConcluded")
-              refs = re.findall(r"LicenseRef-[0-9a-f]{64}", licence or "")
-              if refs:
-                  text = " ".join(str(infos.get(r, {}).get("extractedText", "")) for r in refs)
-                  names = [infos.get(r, {}).get("name") for r in refs]
-                  print("HASHREF", entry["name"], purl.split("upstream=")[-1], "names=", names, "gpl-in-text=", bool(gpl.search(text)), "chars=", len(text))
-          for wanted in ("libgcc-s1", "libcrypt1"):
-              entry = next(e for e in document["packages"] if e["name"] == wanted)
-              for ref in re.findall(r"LicenseRef-[0-9a-f]{64}", entry.get("licenseConcluded", "")):
-                  print("=== EXTRACTED", wanted, json.dumps({k: v for k, v in infos[ref].items() if k != "extractedText"}))
-                  print(infos[ref].get("extractedText", ""))
-                  print("=== END", wanted)
-          PY
+          docker run --rm --network none --entrypoint sh "$base" -c 'for f in gcc-14-base libcrypt1 debian-archive-keyring; do echo "=== $f"; sha256sum /usr/share/doc/$f/copyright; grep -n -i "gpl\|general public\|licen" /usr/share/doc/$f/copyright | head -40; done; echo "=== keyring"; cat /usr/share/doc/debian-archive-keyring/copyright'
       # The same check is run with the server's tests. In this job the registries can be reached, so the digest of an
       # image that has none is printed in the log.
       - name: Check that images and sources are pinned
