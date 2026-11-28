@@ -46,7 +46,9 @@ if curl -fsS "$base/api/v1/health" | grep -q '"status":"ok"'; then pass "the API
 if curl -fsS "$base/" | grep -q '<div id="root">'; then pass "the client is served"; else fail "the client is not served"; fi
 if curl -fsS "$base/some/client/route" | grep -q '<div id="root">'; then pass "client routes fall back to index.html"; else fail "client routes do not fall back to index.html"; fi
 if curl -fsSI "$base/" | grep -qi '^x-content-type-options: nosniff'; then pass "the nosniff security header is sent"; else fail "the nosniff security header is missing"; fi
-if curl -fsS "$base/THIRD-PARTY-LICENSES.txt" | grep -q '^Package: react$'; then pass "the client's licence notices are served"; else fail "the client's licence notices are not served at /THIRD-PARTY-LICENSES.txt"; fi
+# grep reads all of the 50 kB file here. With grep -q, grep can stop at the match while curl is still writing, and the
+# pipeline then fails under pipefail, because curl cannot finish writing.
+if curl -fsS "$base/THIRD-PARTY-LICENSES.txt" | grep '^Package: react$' >/dev/null; then pass "the client's licence notices are served"; else fail "the client's licence notices are not served at /THIRD-PARTY-LICENSES.txt"; fi
 
 if "${compose[@]}" exec -T app python -c "import sqlite3; c = sqlite3.connect('/data/franca.db'); c.execute('SELECT count(*) FROM identity_learner')" ; then
     pass "the database in the app's volume has the schema"
