@@ -271,7 +271,7 @@ class Feedback(BaseModel):
 
 
 class ScheduledCard(BaseModel):
-    """A review card whose schedule was changed by an answer."""
+    """A review card of an answer, with its grade and whether the answer moved its schedule."""
 
     itemKey: str
     direction: Direction
@@ -286,5 +286,9 @@ class ScheduledCard(BaseModel):
     )
     gradeChangeable: bool = Field(
         description="Whether the learner may change the grade (story E05-011). False for a grade from step by step, so no change link is shown"
+    )
+    scheduleUpdated: bool = Field(
+        description="Whether this answer moved the card's schedule. The schedule of an item is updated once in the learner's day, by the "
+        "first scheduled answer of the day. A redo or preview later that day saves the answer and leaves the card as it is"
     )
     nextDueAt: Timestamp

@@ -66,6 +66,7 @@ SCHEDULED: JsonDict = {
     "grade": 1,
     "gradeSource": "auto",
     "gradeChangeable": True,
+    "scheduleUpdated": True,
     "nextDueAt": "2026-12-01T09:17:12.000Z",
 }
 WRONG_ANSWER: JsonDict = {

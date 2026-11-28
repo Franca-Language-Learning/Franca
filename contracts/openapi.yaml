@@ -317,7 +317,8 @@ components:
       - attemptUuid: a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d
         choices: []
         feedback:
-        - errorType: word_choice
+        - &id001
+          errorType: word_choice
           layer: pack_rule
           message:
             en: Fixture feedback on the answer.
@@ -329,7 +330,7 @@ components:
           - 4
           stepKey: fx:grammar:niet-geen-rule#ng-1
           suggestion: null
-        ladder:
+        ladder: &id002
           next: 1
           rung: 0
         scheduled:
@@ -339,10 +340,29 @@ components:
           gradeSource: auto
           itemKey: fx:grammar:niet-geen
           nextDueAt: '2026-12-01T09:17:12.000Z'
+          scheduleUpdated: true
         slots:
-        - expected: null
+        - &id003
+          expected: null
           slot: 0
           verdict: wrong
+        steps: []
+        verdict: wrong
+      - attemptUuid: b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e
+        choices: []
+        feedback:
+        - *id001
+        ladder: *id002
+        scheduled:
+        - direction: recall
+          grade: 1
+          gradeChangeable: true
+          gradeSource: auto
+          itemKey: fx:grammar:niet-geen
+          nextDueAt: '2026-12-02T09:00:00.000Z'
+          scheduleUpdated: false
+        slots:
+        - *id003
         steps: []
         verdict: wrong
       properties:
@@ -362,7 +382,8 @@ components:
         ladder:
           $ref: '#/components/schemas/Ladder'
         scheduled:
-          description: Review cards made or scheduled by this answer. Empty in preview
+          description: The review cards of the activity's production targets, with
+            whether this answer moved each one. Empty in preview
           items:
             $ref: '#/components/schemas/ScheduledCard'
           title: Scheduled
@@ -524,7 +545,7 @@ components:
       examples:
       - courses:
         - direction: ltr
-          enrolment: &id001
+          enrolment: &id004
             dailyMinutes: 30
             language: fx
             ruleDepth: full
@@ -613,7 +634,7 @@ components:
               position: 2
               role: core
               status: not_started
-              title: &id004
+              title: &id007
                 en: Fixture lesson three in English
                 tl: Fixture lesson three
               type: lesson
@@ -623,7 +644,7 @@ components:
             position: 4
             role: null
             status: started
-            title: &id005
+            title: &id008
               en: Fixture unit five in English
               tl: Fixture unit five
             type: unit
@@ -697,7 +718,7 @@ components:
     Enrolment:
       description: The learner's enrolment in a course (study_enrolment).
       examples:
-      - *id001
+      - *id004
       properties:
         dailyMinutes:
           title: Dailyminutes
@@ -1315,14 +1336,14 @@ components:
         - activities:
           - content:
               kind: media
-              media: &id003
+              media: &id006
                 alt: null
                 durationMs: 1800
                 expiresAt: '2026-12-01T10:00:00.000Z'
                 height: null
                 mime: audio/ogg
                 sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
-                speaker: &id002
+                speaker: &id005
                   name: Speaker one
                   variety: fx-north
                   varietyName: Northern fixture
@@ -1331,7 +1352,7 @@ components:
                 width: null
               photos: []
               speakers:
-              - *id002
+              - *id005
               transcript:
               - en: Fixture line one in English.
                 endMs: 1800
@@ -1372,7 +1393,7 @@ components:
             type: rule_card
           step: notice
         - activities:
-          - content: &id009
+          - content: &id012
               en: Fixture sentence in English.
               kind: typed
               segments:
@@ -1424,14 +1445,14 @@ components:
               tl: null
             type: structured_input
           - content:
-              audio: *id003
+              audio: *id006
               cue:
                 en: Fixture gloss
                 tl: null
               direction: recall
               itemKey: fx:lexeme:zakje
               kind: retrieval
-              picture: &id011
+              picture: &id014
                 alt:
                   en: Fixture picture description
                   tl: Fixture alt text
@@ -1470,22 +1491,22 @@ components:
             type: role_play
           step: your-turn
         teaches:
-        - &id006
+        - &id009
           key: fx:grammar:niet-geen
           kind: grammar_point
           label:
             en: Fixture grammar point in English
             tl: Fixture grammar point
-        - &id007
+        - &id010
           key: fx:lexeme:zakje
           kind: lexeme
           label:
             en: Fixture gloss
             tl: fixture word
-        title: *id004
-        unit: &id010
+        title: *id007
+        unit: &id013
           key: fx:unit:a1-u05
-          title: *id005
+          title: *id008
           type: unit
       properties:
         buildsOn:
@@ -1758,8 +1779,8 @@ components:
         lessonKey: fx:lesson:a1-u05-l03
         mode: learn
         newItems:
-        - *id006
-        - *id007
+        - *id009
+        - *id010
         next:
           key: fx:lesson:a1-u05-l04
           title:
@@ -1769,7 +1790,7 @@ components:
         ownSentence: Fixture own sentence.
         runUuid: 6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60
         startedAt: '2026-12-01T09:00:00.000Z'
-        title: *id004
+        title: *id007
       properties:
         answers:
           $ref: '#/components/schemas/AnswerCounts'
@@ -2206,7 +2227,7 @@ components:
     PasskeyList:
       examples:
       - passkeys:
-        - &id008
+        - &id011
           createdAt: '2026-12-01T09:00:00.000Z'
           id: Ab3kN0pQ2rS4tU6vW8xY0zA1bC3dE5fG7hI9jK1lM3n
           label: Phone
@@ -2224,7 +2245,7 @@ components:
       type: object
     PasskeyOut:
       examples:
-      - *id008
+      - *id011
       properties:
         createdAt:
           title: Createdat
@@ -2718,7 +2739,7 @@ components:
           prompt: null
           state: review
         - cardId: 42
-          content: *id009
+          content: *id012
           direction: recall
           dueAt: '2026-12-02T08:00:00.000Z'
           itemKey: fx:grammar:niet-geen
@@ -2783,6 +2804,7 @@ components:
           next: null
           rung: 0
         nextDueAt: '2026-12-06T08:00:00.000Z'
+        scheduleUpdated: true
         slots:
         - expected: fixture word
           slot: 0
@@ -2849,6 +2871,11 @@ components:
           pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
           title: Nextdueat
           type: string
+        scheduleUpdated:
+          description: Whether this answer moved the card's schedule. False when the
+            item's schedule was updated earlier in the learner's day
+          title: Scheduleupdated
+          type: boolean
         slots:
           items:
             $ref: '#/components/schemas/SlotResult'
@@ -2893,6 +2920,7 @@ components:
       - gradeSource
       - gradeChangeable
       - state
+      - scheduleUpdated
       - nextDueAt
       - dueCount
       title: ReviewResult
@@ -3073,7 +3101,7 @@ components:
           bodyTlMd: Fixture list in the target language.
           depth: full
           section: common_errors
-        grammar: *id006
+        grammar: *id009
         level: a1
         rules:
         - examples:
@@ -3292,7 +3320,8 @@ components:
       title: RuleStep
       type: object
     ScheduledCard:
-      description: A review card whose schedule was changed by an answer.
+      description: A review card of an answer, with its grade and whether the answer
+        moved its schedule.
       properties:
         direction:
           enum:
@@ -3334,12 +3363,20 @@ components:
           pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
           title: Nextdueat
           type: string
+        scheduleUpdated:
+          description: Whether this answer moved the card's schedule. The schedule
+            of an item is updated once in the learner's day, by the first scheduled
+            answer of the day. A redo or preview later that day saves the answer and
+            leaves the card as it is
+          title: Scheduleupdated
+          type: boolean
       required:
       - itemKey
       - direction
       - grade
       - gradeSource
       - gradeChangeable
+      - scheduleUpdated
       - nextDueAt
       title: ScheduledCard
       type: object
@@ -3940,11 +3977,11 @@ components:
           role: core
           status: not_started
           teaches:
-          - *id006
-          - *id007
-          title: *id004
+          - *id009
+          - *id010
+          title: *id007
         level: a1
-        title: *id005
+        title: *id008
       properties:
         canDos:
           items:
@@ -3998,8 +4035,8 @@ components:
           estimatedMinutes: 30
           key: fx:lesson:a1-u05-l03
           runUuid: null
-          title: *id004
-          unit: *id010
+          title: *id007
+          unit: *id013
         reason: next
       properties:
         lesson:
@@ -4104,7 +4141,7 @@ components:
         key: fx:lexeme:zakje
         lemma: fixture word
         pronunciations:
-        - audio: *id003
+        - audio: *id006
           ipa: fixture
           variety: fx-north
         review:
@@ -4117,7 +4154,7 @@ components:
           key: fx:lexeme:zakje#1
           'no': 1
           pictures:
-          - *id011
+          - *id014
           register: neutral
           variety: null
         varietyNote:

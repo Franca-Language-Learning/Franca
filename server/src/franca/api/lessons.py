@@ -127,12 +127,20 @@ class AttemptResult(ResultFields):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
-                {"attemptUuid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", **examples.WRONG_ANSWER, "scheduled": [examples.SCHEDULED]}
+                {"attemptUuid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", **examples.WRONG_ANSWER, "scheduled": [examples.SCHEDULED]},
+                # A redo later the same day: the answer is saved, and the card keeps the schedule from the first answer.
+                {
+                    "attemptUuid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+                    **examples.WRONG_ANSWER,
+                    "scheduled": [examples.SCHEDULED | {"scheduleUpdated": False, "nextDueAt": "2026-12-02T09:00:00.000Z"}],
+                },
             ]
         }
     )
 
-    scheduled: list[ScheduledCard] = Field(description="Review cards made or scheduled by this answer. Empty in preview")
+    scheduled: list[ScheduledCard] = Field(
+        description="The review cards of the activity's production targets, with whether this answer moved each one. Empty in preview"
+    )
 
 
 # --- the end of the lesson

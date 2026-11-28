@@ -1032,7 +1032,54 @@ export interface components {
          *           "gradeChangeable": true,
          *           "gradeSource": "auto",
          *           "itemKey": "fx:grammar:niet-geen",
-         *           "nextDueAt": "2026-12-01T09:17:12.000Z"
+         *           "nextDueAt": "2026-12-01T09:17:12.000Z",
+         *           "scheduleUpdated": true
+         *         }
+         *       ],
+         *       "slots": [
+         *         {
+         *           "expected": null,
+         *           "slot": 0,
+         *           "verdict": "wrong"
+         *         }
+         *       ],
+         *       "steps": [],
+         *       "verdict": "wrong"
+         *     }
+         * @example {
+         *       "attemptUuid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+         *       "choices": [],
+         *       "feedback": [
+         *         {
+         *           "errorType": "word_choice",
+         *           "layer": "pack_rule",
+         *           "message": {
+         *             "en": "Fixture feedback on the answer.",
+         *             "tl": null
+         *           },
+         *           "ruleKey": "fx:grammar:niet-geen-rule",
+         *           "slot": 0,
+         *           "span": [
+         *             0,
+         *             4
+         *           ],
+         *           "stepKey": "fx:grammar:niet-geen-rule#ng-1",
+         *           "suggestion": null
+         *         }
+         *       ],
+         *       "ladder": {
+         *         "next": 1,
+         *         "rung": 0
+         *       },
+         *       "scheduled": [
+         *         {
+         *           "direction": "recall",
+         *           "grade": 1,
+         *           "gradeChangeable": true,
+         *           "gradeSource": "auto",
+         *           "itemKey": "fx:grammar:niet-geen",
+         *           "nextDueAt": "2026-12-02T09:00:00.000Z",
+         *           "scheduleUpdated": false
          *         }
          *       ],
          *       "slots": [
@@ -1056,7 +1103,7 @@ export interface components {
             ladder: components["schemas"]["Ladder"];
             /**
              * Scheduled
-             * @description Review cards made or scheduled by this answer. Empty in preview
+             * @description The review cards of the activity's production targets, with whether this answer moved each one. Empty in preview
              */
             scheduled: components["schemas"]["ScheduledCard"][];
             /** Slots */
@@ -2937,6 +2984,7 @@ export interface components {
          *         "rung": 0
          *       },
          *       "nextDueAt": "2026-12-06T08:00:00.000Z",
+         *       "scheduleUpdated": true,
          *       "slots": [
          *         {
          *           "expected": "fixture word",
@@ -2991,6 +3039,11 @@ export interface components {
              * @description When FSRS schedules the card next (story E05-002)
              */
             nextDueAt: string;
+            /**
+             * Scheduleupdated
+             * @description Whether this answer moved the card's schedule. False when the item's schedule was updated earlier in the learner's day
+             */
+            scheduleUpdated: boolean;
             /** Slots */
             slots: components["schemas"]["SlotResult"][];
             /**
@@ -3300,7 +3353,7 @@ export interface components {
         };
         /**
          * ScheduledCard
-         * @description A review card whose schedule was changed by an answer.
+         * @description A review card of an answer, with its grade and whether the answer moved its schedule.
          */
         ScheduledCard: {
             /**
@@ -3332,6 +3385,11 @@ export interface components {
              * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
              */
             nextDueAt: string;
+            /**
+             * Scheduleupdated
+             * @description Whether this answer moved the card's schedule. The schedule of an item is updated once in the learner's day, by the first scheduled answer of the day. A redo or preview later that day saves the answer and leaves the card as it is
+             */
+            scheduleUpdated: boolean;
         };
         /**
          * Segment

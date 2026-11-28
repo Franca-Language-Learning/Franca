@@ -1,11 +1,15 @@
 """The tables for M1 (decision record 0004): the mode and difficulty rating of a lesson run, the activities finished
 in a run, the gap that a remark on an answer is about, and the learner's EN mark setting and header switches, which
-replace english_layer.
+replace english_layer. It also loads the reference data in contracts/db/seed.sql, which no migration loaded before: the
+SQL is kept beside this file (0003_reference_data.sql) and is not changed afterwards. A later change to seed.sql is a
+new migration (story E04-001).
 
 Revision ID: 0003
 Revises: 0002
 Created: 2026-11-28
 """
+
+from pathlib import Path
 
 from alembic import op
 
@@ -40,6 +44,27 @@ PREFERENCES = (
 FEEDBACK_SLOT = "ALTER TABLE checking_feedback ADD COLUMN slot INTEGER NOT NULL DEFAULT 0 CHECK (slot >= 0)"
 
 
+# The tables that the reference data fills, emptied in this order by the downgrade.
+REFERENCE_TABLES = (
+    "ai_budget",
+    "ai_price",
+    "catalogue_item_kind",
+    "study_tour_part",
+    "study_goal",
+    "catalogue_error_type",
+    "catalogue_ui_element",
+    "catalogue_activity_type",
+    "catalogue_licence",
+)
+
+
+def _reference_statements() -> list[str]:
+    """The INSERT statements of 0003_reference_data.sql. A statement ends at a semicolon at the end of a line."""
+    sql = Path(__file__).with_name("0003_reference_data.sql").read_text(encoding="utf-8")
+    lines = [line for line in sql.splitlines() if not line.strip().startswith("--")]
+    return [statement.strip() for statement in "\n".join(lines).split(";\n") if statement.strip().rstrip(";")]
+
+
 def upgrade() -> None:
     connection = op.get_bind()
     # A lesson run needs a mode, so a lesson session from before this migration would fail the check. There are none:
@@ -55,10 +80,14 @@ def upgrade() -> None:
     connection.exec_driver_sql("ALTER TABLE identity_preferences DROP COLUMN english_layer")
     for statement in PREFERENCES:
         connection.exec_driver_sql(statement)
+    for statement in _reference_statements():
+        connection.exec_driver_sql(statement.rstrip(";"))
 
 
 def downgrade() -> None:
     connection = op.get_bind()
+    for table in REFERENCE_TABLES:
+        connection.exec_driver_sql(f"DELETE FROM {table}")  # noqa: S608 - names from the list above
     for column in ("grammar_switch", "english_switch", "en_marks"):
         connection.exec_driver_sql(f"ALTER TABLE identity_preferences DROP COLUMN {column}")
     connection.exec_driver_sql(

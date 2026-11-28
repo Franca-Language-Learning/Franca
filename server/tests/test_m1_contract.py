@@ -355,3 +355,29 @@ def test_api_values_match_the_lesson_schema(pointer: str, schema: str, field: st
     for part in pointer.strip("/").split("/"):
         node = node[part]
     assert set(node["enum"]) == api_values(schema, field)
+
+
+# --- one schedule update for each item in the learner's day
+
+
+@pytest.mark.parametrize("schema", ["ScheduledCard", "ReviewResult"])
+def test_an_answer_says_whether_it_moved_the_schedule(schema: str) -> None:
+    component = SPEC["components"]["schemas"][schema]
+    assert "scheduleUpdated" in component["required"]
+    assert component["properties"]["scheduleUpdated"]["type"] == "boolean"
+
+
+def test_the_examples_show_a_same_day_answer_that_leaves_the_card_as_it_is() -> None:
+    examples = SPEC["components"]["schemas"]["AttemptResult"]["examples"]
+    assert {card["scheduleUpdated"] for example in examples for card in example["scheduled"]} == {True, False}
+
+
+def test_a_second_answer_in_the_learners_day_does_not_move_the_card(database_path: Path) -> None:
+    if "submitAttempt" in STUBS:
+        pytest.skip("the route is not built yet; this test runs once its story takes it out of STUBS")
+    client = signed_in_client(database_path)
+    first = call(client, SPEC, "submitAttempt").json()
+    second = call(client, SPEC, "submitAttempt", BODIES["AttemptIn"] | {"attemptUuid": "d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70"}).json()
+    assert all(card["scheduleUpdated"] for card in first["scheduled"])
+    assert first["scheduled"] and not any(card["scheduleUpdated"] for card in second["scheduled"])
+    assert [card["nextDueAt"] for card in second["scheduled"]] == [card["nextDueAt"] for card in first["scheduled"]]

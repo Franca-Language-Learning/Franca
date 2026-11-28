@@ -123,6 +123,7 @@ class ReviewResult(ResultFields):
                     "gradeSource": "auto",
                     "gradeChangeable": True,
                     "state": "review",
+                    "scheduleUpdated": True,
                     "nextDueAt": "2026-12-06T08:00:00.000Z",
                     "dueCount": 11,
                 }
@@ -141,6 +142,9 @@ class ReviewResult(ResultFields):
     gradeSource: Literal["auto", "step_by_step"] = Field(description="step_by_step: a right answer after step by step, graded Hard")
     gradeChangeable: bool = Field(description="Whether the learner may change the grade (story E05-011, M2). False after step by step")
     state: CardState
+    scheduleUpdated: bool = Field(
+        description="Whether this answer moved the card's schedule. False when the item's schedule was updated earlier in the learner's day"
+    )
     nextDueAt: Timestamp = Field(description="When FSRS schedules the card next (story E05-002)")
     dueCount: int = Field(description="How many cards are still due before the end of the learner's day")
 
