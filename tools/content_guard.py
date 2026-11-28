@@ -142,6 +142,9 @@ WEBVTT = "WebVTT subtitles"
 # when packages are updated in either repository, and the lines of the Git files are common settings. A line value
 # would refuse a later package update or setting in franca. The whole file still has a value.
 NO_LINE_VALUES_NAMES = frozenset({"uv.lock", "pyproject.toml", ".gitignore", ".gitattributes"})
+# Licence files, by their name up to the first dot, so LICENSE, LICENSE.md and COPYING.LESSER are all licence files.
+# Their lines are not fingerprinted either, because licence texts are standard text that is in franca as well.
+NO_LINE_VALUES_LICENCE_NAMES = frozenset({"LICENSE", "LICENCE", "NOTICE", "COPYING"})
 
 # Common secret formats. Each pattern needs the characters that follow the prefix, so this file does not match itself.
 SECRET_PATTERNS = {
@@ -279,7 +282,12 @@ def check_file(path: str, data: bytes, fingerprints: Fingerprints) -> list[str]:
 
 
 def _normalise(line: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", line).split()).casefold()
+    """A line in NFC form, with its runs of white space made into one space, without NUL characters, in lower case.
+
+    The NUL characters are left out because a UTF-16 file read as UTF-8 has one next to each character, which would
+    make a short line count as long.
+    """
+    return " ".join(unicodedata.normalize("NFC", line.replace("\0", "")).split()).casefold()
 
 
 YAML_KEY_OR_DASH = re.compile(r"^\s*(?:-\s+)?(?:[\w.-]+:\s+)?")
@@ -510,7 +518,7 @@ def fingerprint_sources(root: Path, key: bytes) -> dict[str, set[str]]:
 
     The files in NOT_FINGERPRINTED and NOT_FINGERPRINTED_NAMES are not fingerprinted. A file of MIN_FILE_BYTES or more
     has a value for the whole file, and a file whose content is text (see looks_like_text) has values for its lines
-    too, whatever its extension, unless its name is in NO_LINE_VALUES_NAMES. Links are not followed. The version in the
+    too, whatever its extension, unless it is a file without line values (see has_no_line_values). Links are not followed. The version in the
     index is read, so a file that is not in the work tree because of a sparse checkout, or that was deleted from it, is
     still fingerprinted. For a file stored with Git LFS, the content is read with git lfs smudge.
     """
@@ -597,11 +605,19 @@ def _text_lines(data: bytes) -> list[str]:
     return lines
 
 
+def has_no_line_values(path: str) -> bool:
+    """Whether a file of the private repository has no line values because of its name, in whatever folder it is in:
+    its name is in NO_LINE_VALUES_NAMES, or its name up to the first dot is in NO_LINE_VALUES_LICENCE_NAMES. Names are
+    compared with their case."""
+    name = Path(path).name
+    return name in NO_LINE_VALUES_NAMES or name.partition(".")[0] in NO_LINE_VALUES_LICENCE_NAMES
+
+
 def _has_line_values(path: str, data: bytes, *, private: bool) -> bool:
     """Whether the lines of a file are fingerprinted. For the private repository, the lines of a file are fingerprinted
-    when its content is text and its name is not in NO_LINE_VALUES_NAMES. For the public checkout, the lines of all
+    when its content is text and has_no_line_values is False for its path. For the public checkout, the lines of all
     files are fingerprinted, because the guard checks the lines of any file in franca."""
-    return not private or (Path(path).name not in NO_LINE_VALUES_NAMES and looks_like_text(data))
+    return not private or (not has_no_line_values(path) and looks_like_text(data))
 
 
 def _values_of(root: Path, entries: list[Entry], key: bytes, *, private: bool) -> dict[str, set[str]]:

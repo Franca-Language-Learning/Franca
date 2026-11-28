@@ -366,8 +366,13 @@ def line_values(values: set[str]) -> set[str]:
         ("notes/liedje.lrc", f"[00:12.00]{LONG_LINE}\n"),
         ("notes/les.ass", f"Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{LONG_LINE}\n"),
         ("notes/words.tsv", f"kaas\t{LONG_LINE}\n"),
+        # Scripts can hold word lists or course text, so their lines are fingerprinted.
+        ("tools/words.py", f'WORDS = ["{LONG_LINE}"]\n'),
+        ("scripts/make-lesson.sh", f'echo "{LONG_LINE}"\n'),
+        ("tools/words.toml", f'zin = "{LONG_LINE}"\n'),
+        ("tools/words.cfg", f"zin = {LONG_LINE}\n"),
     ],
-    ids=["vtt", "srt", "no-extension", "po", "lrc", "ass", "tsv"],
+    ids=["vtt", "srt", "no-extension", "po", "lrc", "ass", "tsv", "py", "sh", "toml", "cfg"],
 )
 def test_the_lines_of_a_text_file_are_fingerprinted_whatever_its_extension(tmp_path: Path, path: str, text: str) -> None:
     root = content_checkout(tmp_path / "content", {path: text})
@@ -452,6 +457,36 @@ def test_the_lines_of_package_lists_and_git_files_are_not_fingerprinted(tmp_path
     text = text_with_long_lines()
     root = content_checkout(tmp_path / "content", {name: text})
     assert guard.make_fingerprints(root, KEY) == {guard.Fingerprints(key=KEY, values=frozenset()).of_file(text.encode())}
+
+
+@pytest.mark.parametrize(
+    "name", ["LICENSE", "LICENCE", "NOTICE", "COPYING", "LICENSE.md", "COPYING.LESSER", "tools/vendor/LICENSE.txt", "packs/nl/NOTICE"]
+)
+def test_the_lines_of_licence_files_are_not_fingerprinted(tmp_path: Path, name: str) -> None:
+    # Licence texts are standard text that is in franca as well.
+    text = "Licensed under the Apache License, Version 2.0 (the License); you may not use this file except in compliance.\n"
+    root = content_checkout(tmp_path / "content", {name: text})
+    assert guard.make_fingerprints(root, KEY) == {guard.Fingerprints(key=KEY, values=frozenset()).of_file(text.encode())}
+
+
+@pytest.mark.parametrize("name", ["LICENSES.md", "license", "notes/NOTICES.txt"])
+def test_files_with_names_close_to_licence_files_are_fingerprinted_line_by_line(tmp_path: Path, name: str) -> None:
+    text = text_with_long_lines()
+    root = content_checkout(tmp_path / "content", {name: text})
+    assert guard.make_fingerprints(root, KEY) == values_of(text)
+
+
+def test_a_short_line_of_a_utf_16_file_has_no_value_from_its_utf_8_reading(tmp_path: Path) -> None:
+    # In the UTF-8 reading, each character of UTF-16 text has a NUL byte next to it, so a time line of 29 characters
+    # would count as 58 characters if the NUL characters were kept.
+    data = "1\n00:00:01,000 --> 00:00:04,500\nKort\n".encode("utf-16")
+    root = checkout_with_file(tmp_path / "content", "les.srt", data)
+    assert line_values(guard.make_fingerprints(root, KEY)) == set()
+
+
+def test_nul_characters_are_left_out_of_a_line_before_it_is_fingerprinted() -> None:
+    fp = guard.Fingerprints(key=KEY, values=frozenset())
+    assert fp.of_line(LONG_LINE.replace(" ", " \0")) == fp.of_line(LONG_LINE)
 
 
 UV_LOCK_LINE_A = '    { url = "https://files.example.invalid/packages/alpha-1.0.0-py3-none-any.whl", hash = "sha256:' + "a" * 64 + '" },\n'
