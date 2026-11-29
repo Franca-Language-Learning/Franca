@@ -1,9 +1,11 @@
-"""Tests for tools/check_harden_runner.py (story E01-013).
+"""Tests for tools/check_harden_runner.py (stories E01-013 and E01-015).
 
 In block mode, a connection from a job to a host that is not in the job's list of allowed endpoints is refused. The
 check reports a job with steps and no Harden-Runner step, a Harden-Runner step that is not the first step, a step in
-audit mode outside release.yml, and a job in block mode with no list or with a list that is not written as the check
-expects.
+audit mode, and a job in block mode with no list or with a list that is not written as the check expects.
+
+The release workflow is not run by CI, so its lists are also compared here with the hosts that the jobs of the v0.1.0
+release connected to (run 46248885204, in audit mode), and with the hosts that a later release can need.
 """
 
 from __future__ import annotations
@@ -71,8 +73,11 @@ def test_a_job_in_audit_mode_is_reported(tmp_path: Path) -> None:
     assert problems_in(tmp_path, workflow("egress-policy: audit")) == ["ci.yml, job build: Harden-Runner is in audit mode, not block mode"]
 
 
-def test_the_jobs_in_the_release_workflow_may_be_in_audit_mode(tmp_path: Path) -> None:
-    assert problems_in(tmp_path, workflow("egress-policy: audit", name="release.yml")) == []
+def test_a_job_in_the_release_workflow_in_audit_mode_is_reported(tmp_path: Path) -> None:
+    # Until story E01-015, the jobs in release.yml were allowed to stay in audit mode.
+    assert problems_in(tmp_path, workflow("egress-policy: audit", name="release.yml")) == [
+        "release.yml, job build: Harden-Runner is in audit mode, not block mode"
+    ]
 
 
 def test_a_job_in_block_mode_with_no_endpoints_is_reported(tmp_path: Path) -> None:
@@ -306,3 +311,93 @@ def test_the_jobs_in_this_repository_are_found() -> None:
         ("release.yml", "build"),
         ("release.yml", "publish"),
     } <= jobs
+
+
+RELEASE_JOBS = ("build", "pack", "publish", "release")
+# The hosts that the jobs connected to in the v0.1.0 release, from the post-run lines of Harden-Runner in each job's
+# log. The build list is for the six images together. Hosts that are allowed without being listed are left out. Some
+# are on Harden-Runner's fixed list: *.actions.githubusercontent.com and the productionresultssa*.blob.core.windows.net
+# storage, and Azure's 168.63.129.16. Others are on the list that Harden-Runner fetches when the job starts, such as
+# *.githubapp.com for the runner's own agent, which was called in the build jobs.
+RELEASE_V0_1_0_HOSTS = {
+    "build": {
+        "auth.docker.io:443",
+        "deb.debian.org:443",
+        "deb.debian.org:80",
+        "distfiles.alpinelinux.org:443",
+        "dl-cdn.alpinelinux.org:443",
+        "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443",
+        "files.pythonhosted.org:443",
+        "ghcr.io:443",
+        "github.com:443",
+        "gitlab.alpinelinux.org:443",
+        "grype.anchore.io:443",
+        "pkg-containers.githubusercontent.com:443",
+        "production.cloudfront.docker.com:443",
+        "proxy.golang.org:443",
+        "registry-1.docker.io:443",
+        "registry.npmjs.org:443",
+        "release-assets.githubusercontent.com:443",
+        "storage.googleapis.com:443",
+        "sum.golang.org:443",
+        "toolbox-data.anchore.io:443",
+    },
+    "pack": {"github.com:443"},
+    "publish": {
+        "api.github.com:443",
+        "fulcio.sigstore.dev:443",
+        "ghcr.io:443",
+        "github.com:443",
+        "rekor.sigstore.dev:443",
+        "release-assets.githubusercontent.com:443",
+        "timestamp.sigstore.dev:443",
+        "tuf-repo-cdn.sigstore.dev:443",
+    },
+    "release": {
+        "api.github.com:443",
+        "fulcio.sigstore.dev:443",
+        "ghcr.io:443",
+        "github.com:443",
+        "rekor.sigstore.dev:443",
+        "uploads.github.com:443",
+    },
+}
+
+# Hosts that the v0.1.0 jobs did not call, and that a later release can need.
+RELEASE_LATER_HOSTS = {
+    # The GPL source step downloads from it when a source package is no longer on deb.debian.org.
+    "build": {"snapshot.debian.org:443"},
+    "pack": set(),
+    # The yearly Rekor v2 logs, and ghcr.io's blob storage for a layer that is already on ghcr.io.
+    "publish": {"*.rekor.sigstore.dev:443", "pkg-containers.githubusercontent.com:443"},
+    "release": {"*.rekor.sigstore.dev:443", "pkg-containers.githubusercontent.com:443"},
+}
+
+
+def release_harden_runner_settings() -> dict[str, dict[str, object]]:
+    """The settings of the first Harden-Runner step of each job in this repository's release.yml, by job id."""
+    jobs = {job.job_id: job for job in check_harden_runner.jobs_with_steps(ROOT) if job.workflow == "release.yml"}
+    return {job_id: job.harden_runner_steps()[0][1] for job_id, job in jobs.items() if job.harden_runner_steps()}
+
+
+def test_each_job_in_the_release_workflow_is_in_block_mode_with_a_list() -> None:
+    settings = release_harden_runner_settings()
+
+    assert sorted(settings) == sorted(RELEASE_JOBS)
+    for job_id, job_settings in settings.items():
+        assert job_settings.get("egress-policy") == "block", job_id
+        assert str(job_settings.get("allowed-endpoints") or "").split(), job_id
+
+
+@pytest.mark.parametrize("job_id", RELEASE_JOBS)
+def test_the_release_jobs_allow_the_hosts_that_the_v0_1_0_release_used(job_id: str) -> None:
+    allowed = set(str(release_harden_runner_settings()[job_id].get("allowed-endpoints") or "").split())
+
+    assert sorted(RELEASE_V0_1_0_HOSTS[job_id] - allowed) == []
+
+
+@pytest.mark.parametrize("job_id", RELEASE_JOBS)
+def test_the_release_jobs_allow_the_hosts_that_a_later_release_can_need(job_id: str) -> None:
+    allowed = set(str(release_harden_runner_settings()[job_id].get("allowed-endpoints") or "").split())
+
+    assert sorted(RELEASE_LATER_HOSTS[job_id] - allowed) == []

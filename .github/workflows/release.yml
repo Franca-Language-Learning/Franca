@@ -13,19 +13,18 @@
 # which accepts tags starting with v only; the id-token permission (for keyless signing) is given in this workflow
 # only.
 #
-# Harden-Runner is in audit mode in these jobs, because the workflow has not run yet and the hosts it connects to are
-# not known. After the first release (v0.1.0), the endpoints will be taken from its logs and the jobs switched to block
-# mode, as in ci.yml. Until then, audit mode in this file is accepted by tools/check_harden_runner.py.
+# Harden-Runner is in block mode in these jobs (story E01-015), as in ci.yml, so a connection to a host that is not in
+# the job's allowed-endpoints is refused. The lists were taken from the post-run lines of Harden-Runner in the logs of
+# the v0.1.0 release (run 46248885204), which was made in audit mode. In the comment above the Harden-Runner step of a
+# job, each host is named with the steps that need it.
 #
-# Hosts to allow when the jobs are switched to block mode, to be checked against the logs of v0.1.0. They are needed
-# in addition to the GitHub hosts that every job uses (github.com, api.github.com and the artifact storage):
-#   build, for the GPL source: deb.debian.org:443 and snapshot.debian.org:443 (Debian source packages),
-#   gitlab.alpinelinux.org:443 (the aports folders) and distfiles.alpinelinux.org:443 (Alpine source archives). An
-#   Alpine source archive that is not on distfiles.alpinelinux.org is downloaded from its own address, which is in the
-#   job's log and in the manifest; that host is needed too.
-#   publish: ghcr.io:443 and pkg-containers.githubusercontent.com:443 (the push), and the Sigstore hosts for cosign and
-#   the attestations (fulcio.sigstore.dev:443, rekor.sigstore.dev:443, tuf-repo-cdn.sigstore.dev:443).
-#   release, for the check that the images are public: ghcr.io:443 and pkg-containers.githubusercontent.com:443.
+# Harden-Runner has a fixed list of GitHub hosts that are allowed without being listed: *.actions.githubusercontent.com
+# (the artifact and log services, and the OIDC token for keyless signing), codeload.github.com and the
+# productionresultssa*.blob.core.windows.net storage. Azure's 168.63.129.16 is allowed too. Other GitHub hosts, such as
+# *.githubapp.com for the runner's own agent, are allowed through a list that Harden-Runner fetches when the job starts.
+# That list is missing when the request fails, so the GitHub hosts that the steps call, such as github.com, are listed
+# here anyway. A blocked host is on a line with "domain not allowed:" in the post-run lines of the job's log. The steps
+# for adding a host are in docs/package-updates.md, under "Allowed endpoints in the pipeline".
 #
 # The source of the GPL and LGPL packages in each image is attached to the release (owner's decision of 28 November
 # 2026; docs/verifying-releases.md, "Source of the GPL and LGPL packages"). It is downloaded and packed before any image
@@ -63,9 +62,46 @@ jobs:
       BUILDKIT_IMAGE: "moby/buildkit:buildx-stable-1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"  # renovate: image
       VERSION: ${{ github.ref_name }}
     steps:
+      # The hosts that the steps need, for the six images together:
+      #   checkout: github.com.
+      #   setup-buildx and Build: Docker Hub for the BuildKit image and the base images (registry-1.docker.io and
+      #     auth.docker.io, and for the layers production.cloudfront.docker.com and
+      #     docker-images-prod.s3.dualstack.us-east-1.amazonaws.com). ghcr.io and pkg-containers.githubusercontent.com
+      #     for uv's image. deb.debian.org:80 and dl-cdn.alpinelinux.org for the OS packages, files.pythonhosted.org for
+      #     the Python packages and registry.npmjs.org for the client. github.com for the git clones, and
+      #     proxy.golang.org, sum.golang.org and storage.googleapis.com for the Go modules.
+      #   Scan and SBOM: github.com and release-assets.githubusercontent.com for the downloads of Grype and Syft, and
+      #     grype.anchore.io and toolbox-data.anchore.io for Grype's database.
+      #   GPL source: deb.debian.org:443, gitlab.alpinelinux.org and distfiles.alpinelinux.org. snapshot.debian.org was
+      #     not needed by v0.1.0. It is listed because the step downloads from it when a source package is no longer on
+      #     deb.debian.org, and it is on the list of the same step in ci.yml. An Alpine source archive that is not on
+      #     distfiles.alpinelinux.org is downloaded from its own address, which is in the job's log. That host is added
+      #     to this list and to the list of the Container bundle job in ci.yml.
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            auth.docker.io:443
+            deb.debian.org:443
+            deb.debian.org:80
+            distfiles.alpinelinux.org:443
+            dl-cdn.alpinelinux.org:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            files.pythonhosted.org:443
+            ghcr.io:443
+            github.com:443
+            gitlab.alpinelinux.org:443
+            grype.anchore.io:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudfront.docker.com:443
+            proxy.golang.org:443
+            registry-1.docker.io:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+            snapshot.debian.org:443
+            storage.googleapis.com:443
+            sum.golang.org:443
+            toolbox-data.anchore.io:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -150,9 +186,13 @@ jobs:
     env:
       VERSION: ${{ github.ref_name }}
     steps:
+      # The hosts that the steps need: github.com for the checkout. The artifacts are downloaded and uploaded through
+      # GitHub hosts that Harden-Runner allows without a list.
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -192,9 +232,30 @@ jobs:
       IMAGE: ghcr.io/franca-language-learning/franca-${{ matrix.image }}
       VERSION: ${{ github.ref_name }}
     steps:
+      # The hosts that the steps need:
+      #   login and Push: ghcr.io.
+      #   cosign-installer: github.com and release-assets.githubusercontent.com, for the download of cosign.
+      #   Sign the image: ghcr.io, tuf-repo-cdn.sigstore.dev (Sigstore's trust root), fulcio.sigstore.dev (the
+      #     certificate), rekor.sigstore.dev (the transparency log) and timestamp.sigstore.dev (the signed timestamp).
+      #   Attach the build provenance and Attach the SBOM: fulcio.sigstore.dev, rekor.sigstore.dev, api.github.com (the
+      #     attestation is stored on GitHub) and ghcr.io (the attestation is pushed next to the image).
+      #   Not called by v0.1.0: *.rekor.sigstore.dev, the yearly Rekor v2 logs, which cosign uses when Sigstore's signing
+      #     config names them. pkg-containers.githubusercontent.com, ghcr.io's blob storage, in case a layer that is
+      #     already on ghcr.io is read.
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            *.rekor.sigstore.dev:443
+            api.github.com:443
+            fulcio.sigstore.dev:443
+            ghcr.io:443
+            github.com:443
+            pkg-containers.githubusercontent.com:443
+            rekor.sigstore.dev:443
+            release-assets.githubusercontent.com:443
+            timestamp.sigstore.dev:443
+            tuf-repo-cdn.sigstore.dev:443
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: oci-${{ matrix.image }}
@@ -261,9 +322,26 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # The hosts that the steps need:
+      #   checkout: github.com.
+      #   Attach the build provenance: fulcio.sigstore.dev, rekor.sigstore.dev and api.github.com.
+      #   Check that the images can be pulled without signing in: ghcr.io.
+      #   Publish the release: api.github.com, and uploads.github.com for the attachments.
+      #   Not called by v0.1.0: *.rekor.sigstore.dev, the yearly Rekor v2 logs, which the attestation uses when
+      #     Sigstore's signing config names them. pkg-containers.githubusercontent.com, ghcr.io's blob storage, in case
+      #     the check of the public images reads a layer.
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            *.rekor.sigstore.dev:443
+            api.github.com:443
+            fulcio.sigstore.dev:443
+            ghcr.io:443
+            github.com:443
+            pkg-containers.githubusercontent.com:443
+            rekor.sigstore.dev:443
+            uploads.github.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
