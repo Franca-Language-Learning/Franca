@@ -13,7 +13,8 @@ the pack files with these changes, so that two equal packs compare equal:
 
 The fixture lesson refers to lessons and units outside the fixture pack (packs/CLAUDE.md). A course node row is
 needed for each of them, because the tables refer to course nodes by foreign key, so the loader adds a placeholder
-node for each and returns their keys. read_pack() leaves them out.
+node for each and returns their keys. read_pack() leaves them out. The keys the lesson names that are defined nowhere
+get a placeholder item, and their keys are returned as well.
 """
 
 from __future__ import annotations
@@ -99,9 +100,14 @@ KIND_OF_TYPE |= {"lesson": "course_node", "sound": "sound", "contrast": "sound_c
 DEPTHS = ("short", "full", "technical")
 SECTIONS = ("concept", "elements", "how_it_works", "variations", "exceptions", "common_errors", "contrast_and_varieties")
 LESSON_RELATIONS = {"teaches": "teaches", "preteach": "preteach", "builds_on": "builds_on", "exposure_only": "exposure_only"}
-# Activity fields that have columns or tables of their own. The other fields, apart from the answer tests, are kept in
-# the payload (contracts/pack/README.md).
+# Activity fields that have columns or tables of their own, and the answer tests, which are not imported.
 ACTIVITY_COLUMNS = {"id", "step", "type", "prompt", "media", "grammar", "items", "production_targets", "answer_tests"}
+# The fields kept in catalogue_activity_v.payload, from "Data that is not imported into the database" in
+# contracts/pack/README.md: the help of each gap or choice (answers without their accepted answers, and help), the
+# segments and the English of a typed sentence, the options, the direction of a retrieval card, and the variant,
+# photos and speakers of a recording. The README does not name the activity's rule or the multiple flag of a choice,
+# which the loader keeps in the payload as well, so they are added here.
+PAYLOAD_FIELDS = {"answers", "help", "segments", "en", "options", "direction", "variant", "photos", "speakers", "rule", "multiple"}
 
 
 def read_yaml(path: Path) -> Any:
@@ -129,6 +135,7 @@ def bilingual(tl: str | None, en: str | None) -> dict[str, str] | None:
 class Loaded:
     pack_version_id: int
     placeholder_nodes: set[str] = field(default_factory=set)
+    placeholder_items: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -139,6 +146,7 @@ class _Loader:
     items: dict[str, int] = field(default_factory=dict)
     varieties: dict[str, int] = field(default_factory=dict)
     placeholder_nodes: set[str] = field(default_factory=set)
+    placeholder_items: set[str] = field(default_factory=set)
     pronunciation_no: int = 0
 
     @property
@@ -159,6 +167,7 @@ class _Loader:
             return None
         if key not in self.items:
             self.define(key, KIND_OF_TYPE[key.split(":")[1]])
+            self.placeholder_items.add(key)
         return self.items[key]
 
     def node(self, key: str | None) -> int | None:
@@ -283,7 +292,7 @@ def load_pack(session: Session, folder: Path = FIXTURE, *, activate: bool = True
         version.status = "active"
         version.activated_at = LOADED_AT
         session.flush()
-    return Loaded(version.pack_version_id, loader.placeholder_nodes)
+    return Loaded(version.pack_version_id, loader.placeholder_nodes, loader.placeholder_items)
 
 
 def _define_items(
@@ -872,6 +881,7 @@ def _load_activity(loader: _Loader, lesson_key: str, position: int, activity: di
     pv = loader.pv
     activity_id = loader.item(f"{lesson_key}#{activity['id']}")
     payload = {name: copy.deepcopy(value) for name, value in activity.items() if name not in ACTIVITY_COLUMNS}
+    assert set(payload) <= PAYLOAD_FIELDS, f"activity fields that are not payload fields: {set(payload) - PAYLOAD_FIELDS}"
     if "answers" in payload:
         payload["answers"] = [
             {"slot": 0} | {name: value for name, value in answer.items() if name != "accepted"} for answer in payload["answers"]

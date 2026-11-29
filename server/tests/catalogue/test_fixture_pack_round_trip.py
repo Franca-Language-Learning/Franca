@@ -4,10 +4,14 @@ The loader in catalogue_fixture_pack.py is a test helper, not the importer (stor
 how the pack files and the rows read back are put in the same shape before they are compared.
 """
 
+import shutil
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
+import catalogue_fixture_pack
 import pytest
+import yaml
 from catalogue_fixture_pack import FIXTURE, Loaded, expected_pack, load_pack, read_pack, read_yaml
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -83,3 +87,69 @@ def test_a_change_to_the_tables_is_found_by_the_comparison(engine: Engine) -> No
         activity.prompt_en = "Changed"
     with Session(engine) as session:
         assert read_pack(session, result)["lessons"] != expected_pack()["lessons"]
+
+
+def test_the_placeholder_items_are_named_in_the_fixture_lesson_and_nowhere_else(loaded: tuple[Engine, Loaded]) -> None:
+    # A key that a fixture file names and the pack does not define gets a placeholder item. The fixture lesson is the
+    # one file allowed to name such keys (packs/CLAUDE.md), so a dangling key in another file fails here.
+    _engine, result = loaded
+    lesson = FIXTURE / "course" / "u05-l03.lesson.yaml"
+    others = [path.read_text(encoding="utf-8") for path in FIXTURE.rglob("*.yaml") if path != lesson]
+    assert result.placeholder_items
+    for key in result.placeholder_items:
+        assert key in lesson.read_text(encoding="utf-8"), key
+        assert not any(key in text for text in others), key
+
+
+def test_a_field_with_a_column_of_its_own_is_not_accepted_into_the_payload(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(catalogue_fixture_pack, "ACTIVITY_COLUMNS", catalogue_fixture_pack.ACTIVITY_COLUMNS - {"prompt"})
+    with Session(engine) as session, pytest.raises(AssertionError, match="prompt"):
+        load_pack(session)
+
+
+def edit_yaml(path: Path, change: Any) -> None:
+    document = read_yaml(path)
+    change(document)
+    path.write_text(yaml.safe_dump(document, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+@pytest.fixture
+def pack_with_other_values(tmp_path: Path) -> Path:
+    """A copy of the fixture pack with a value other than the default in the fields that the fixture holds at their
+    default only, so that a loader that leaves one of them out fails the round trip."""
+    folder = tmp_path / "fixture"
+    shutil.copytree(FIXTURE, folder)
+
+    def listening(config: dict[str, Any]) -> None:
+        config["listening"]["a1"] |= {"slower_speed": False, "transliteration_listen": True}
+
+    def verb(lexeme: dict[str, Any]) -> None:
+        lexeme["verb"]["subject"] = "third_person"
+
+    def course_word(lexeme: dict[str, Any]) -> None:
+        lexeme["added_for_course"] = True
+
+    def second_gap(lesson: dict[str, Any]) -> None:
+        activity = next(a for a in lesson["activities"] if a["id"] == "fill-gap")
+        activity["segments"] += [{"slot": 1}, {"text": " fixture text after the second gap."}]
+        activity["answers"].append({"slot": 1, "accepted": [{"text": "fixture second answer", "preferred": True}]})
+
+    edit_yaml(folder / "course-config.yaml", listening)
+    edit_yaml(folder / "lexicon" / "hebben.yaml", verb)
+    edit_yaml(folder / "lexicon" / "hallo.yaml", course_word)
+    edit_yaml(folder / "course" / "u05-l03.lesson.yaml", second_gap)
+    return folder
+
+
+def test_values_other_than_the_defaults_are_read_back_unchanged(engine: Engine, pack_with_other_values: Path) -> None:
+    with Session(engine) as session, session.begin():
+        result = load_pack(session, pack_with_other_values)
+    with Session(engine) as session:
+        read_back = read_pack(session, result)
+    assert read_back == expected_pack(pack_with_other_values)
+    assert read_back["course_config"]["listening"]["a1"]["slower_speed"] is False
+    assert read_back["course_config"]["listening"]["a1"]["transliteration_listen"] is True
+    assert read_back["lexemes"]["fx:lexeme:hebben"]["verb"]["subject"] == "third_person"
+    assert read_back["lexemes"]["fx:lexeme:hallo"]["added_for_course"] is True
+    gaps = next(a for a in read_back["lessons"]["fx:lesson:a1-u05-l03"]["activities"] if a["id"] == "fill-gap")["answers"]
+    assert [gap.get("slot", 0) for gap in gaps] == [0, 1]

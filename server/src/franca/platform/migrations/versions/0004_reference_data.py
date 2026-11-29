@@ -47,7 +47,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Removes the rows that the SQL file has, by key. Rows that were added later, by a pack or by hand, are kept.
-    A row that learner or pack data still refers to cannot be removed, so the downgrade fails with a foreign key error."""
+    A row that learner or pack data still refers to cannot be removed, so the downgrade fails with a foreign key error.
+    A row with the same key that was there before the upgrade is removed as well, because the migration does not record
+    which rows it added. Before 0004 no migration loaded these tables, so such a row was added by hand."""
     connection = op.get_bind()
     keys = _keys_in_file(connection)
     # The table and column names in the SQL below are the constants in KEYS, and the values are bound.

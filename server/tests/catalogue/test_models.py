@@ -9,6 +9,10 @@ from sqlalchemy import JSON, Boolean, Column, Float, ForeignKeyConstraint, Integ
 from franca.catalogue import CatalogueBase
 from franca.platform import db
 
+# Foreign keys to tables of other modules, which have no catalogue model. A new one fails the test until it is added
+# to a model or to this list.
+FOREIGN_KEYS_OUTSIDE_THE_CATALOGUE = {("catalogue_goal_v", "goal_key", "study_goal")}
+
 MODELS: dict[str, Table] = {name: table for name, table in CatalogueBase.metadata.tables.items()}
 
 
@@ -74,8 +78,8 @@ def test_a_model_has_the_foreign_keys_of_its_table(migrated: sqlite3.Connection,
     expected = set()
     for rows in groups.values():
         parent = str(rows[0][2])
-        if not parent.startswith("catalogue_"):
-            continue  # study_goal has no catalogue model
+        if (name, rows[0][3], parent) in FOREIGN_KEYS_OUTSIDE_THE_CATALOGUE:
+            continue
         remote = [row[4] for row in rows]
         if remote[0] is None:
             remote = [row[1] for row in migrated.execute(f"PRAGMA table_info('{parent}')") if row[5]]

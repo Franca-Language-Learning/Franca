@@ -1,7 +1,7 @@
 """SQLAlchemy models of the catalogue tables in contracts/db/tables.sql.
 
-The tables are made by the Alembic migrations in franca.platform, not from these models, so the models list columns,
-primary keys and foreign keys. CHECK constraints, indexes and triggers are in the schema only. Each model is compared
+The tables are made by the Alembic migrations in franca.platform, not from these models, so the models have the columns,
+primary keys and foreign keys. CHECK and UNIQUE constraints, indexes and triggers are in the schema only. Each model is compared
 with the migrated database in tests/catalogue/test_models.py.
 
 The classes are named after their tables without the catalogue_ prefix and the _v suffix. A table ending in _v has
@@ -165,7 +165,7 @@ class MediaAsset(CatalogueBase):
 
 
 class CourseConfig(CatalogueBase):
-    """Course settings (spec/course-config.schema.json)."""
+    """Course settings (contracts/pack/course-config.schema.json)."""
 
     __tablename__ = "catalogue_course_config_v"
     __table_args__ = (ForeignKeyConstraint(["pack_version_id"], ["catalogue_pack_version.pack_version_id"], ondelete="CASCADE"),)
@@ -286,7 +286,7 @@ class CourseNode(CatalogueBase):
 
 
 class Lesson(CatalogueBase):
-    """Lesson-only fields (spec/lesson.schema.json)."""
+    """Lesson-only fields (contracts/pack/lesson.schema.json)."""
 
     __tablename__ = "catalogue_lesson_v"
     __table_args__ = (

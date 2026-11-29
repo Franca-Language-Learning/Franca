@@ -6,6 +6,9 @@ import re
 import sqlite3
 from pathlib import Path
 
+import pytest
+import sqlalchemy.exc
+
 from franca.platform import db
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "contracts" / "db"
@@ -82,6 +85,26 @@ def test_undoing_the_migration_removes_its_rows_and_keeps_rows_added_later(tmp_p
     migrated = sqlite3.connect(path)
     assert rows(migrated, "catalogue_licence") == [("fx-licence", "Added by a pack", None, 1)]
     assert all(rows(migrated, table) == [] for table in SEED_TABLES if table != "catalogue_licence")
+
+
+def test_undoing_the_migration_is_refused_while_data_refers_to_its_rows(tmp_path: Path) -> None:
+    # The foreign keys keep learner and pack data from losing the reference rows they refer to. They are on only when
+    # the migration connection has PRAGMA foreign_keys = ON (franca.platform.db.make_engine).
+    path = tmp_path / "franca.db"
+    db.upgrade(path)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "INSERT INTO catalogue_pack (pack_id, language, name_en, script, direction, created_at) "
+            "VALUES (1, 'fx', 'Fixture language', 'Latn', 'ltr', '2026-11-29T08:00:00.000Z')"
+        )
+        connection.execute("INSERT INTO catalogue_item (pack_id, item_key, kind) VALUES (1, 'fx:lexeme:zakje', 'lexeme')")
+    with pytest.raises(sqlalchemy.exc.IntegrityError, match="FOREIGN KEY"):
+        db.downgrade(path, "0003")
+    migrated = sqlite3.connect(path)
+    assert migrated.execute("SELECT version_num FROM alembic_version").fetchone() == ("0004",)
+    expected = contract_database()
+    for table in SEED_TABLES:
+        assert rows(migrated, table) == rows(expected, table), table
 
 
 def test_a_failed_constraint_in_the_reference_data_is_not_skipped(tmp_path: Path) -> None:
