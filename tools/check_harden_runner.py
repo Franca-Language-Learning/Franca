@@ -1,4 +1,5 @@
-"""Harden-Runner check: the pipeline's jobs are in block mode, each with its own list of allowed endpoints (E01-013).
+"""Harden-Runner check: the pipeline's jobs are in block mode, each with its own list of allowed endpoints (E01-013,
+E01-015).
 
 Harden-Runner (step-security/harden-runner) logs a job's network connections. In block mode, a connection to a host that
 is not in the job's allowed-endpoints is refused. These problems are reported for the jobs in .github/workflows:
@@ -9,8 +10,7 @@ is not in the job's allowed-endpoints is refused. These problems are reported fo
     not call a reusable workflow, or that was removed from its workflow file, is reported, so that the list is kept
     short;
   - the job has no Harden-Runner step, or the Harden-Runner step is not the first step;
-  - the step is in audit mode, apart from the jobs in release.yml, which stay in audit mode until the endpoints of
-    the first release are known;
+  - the step is in audit mode (the jobs in release.yml were allowed to be, until story E01-015);
   - the step is in block mode with no allowed endpoints;
   - the endpoints are on separate lines. The agent splits the list at spaces only, so the list is written as a folded
     block (>), one endpoint per line, with no blank or more-indented line;
@@ -52,8 +52,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = "step-security/harden-runner@"
-# The workflow whose jobs may stay in audit mode.
-AUDIT_ALLOWED = "release.yml"
 # The jobs that may call a reusable workflow, as (workflow file name, job id), with the reason.
 # There are none at the moment.
 REUSABLE_WORKFLOW_EXCEPTIONS: dict[tuple[str, str], str] = {}
@@ -174,12 +172,12 @@ def endpoint_problems(endpoints: str) -> list[str]:
     return problems
 
 
-def settings_problems(settings: dict[str, Any], audit_allowed: bool, name: str = "Harden-Runner") -> list[str]:
+def settings_problems(settings: dict[str, Any], name: str = "Harden-Runner") -> list[str]:
     """The problems with the settings of one Harden-Runner step. The name is used at the start of the messages."""
     policy = str(settings.get("egress-policy", "block"))
     endpoints = str(settings.get("allowed-endpoints") or "")
     if policy == "audit":
-        return [] if audit_allowed else [f"{name} is in audit mode, not block mode"]
+        return [f"{name} is in audit mode, not block mode"]
     if policy != "block":
         return [f"{name} has egress-policy {policy!r}, which is neither audit nor block"]
     if not endpoints.strip():
@@ -195,9 +193,9 @@ def job_problems(job: Job) -> list[str]:
     (first, settings), later = steps[0], steps[1:]
     if first != 1:
         problems.append(f"Harden-Runner is step {first}, not the first step")
-    problems += settings_problems(settings, audit_allowed=job.workflow == AUDIT_ALLOWED)
+    problems += settings_problems(settings)
     for number, settings in later:
-        problems += settings_problems(settings, audit_allowed=False, name=f"Harden-Runner step {number}")
+        problems += settings_problems(settings, name=f"Harden-Runner step {number}")
     return problems
 
 
