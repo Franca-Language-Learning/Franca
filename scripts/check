@@ -39,6 +39,7 @@ strict_scripts=(
     ../infra/tests/rehearse_status.py
     ../installer/linux/franca_install.py
     ../infra/tests/rehearse_install.py
+    ../infra/tests/security_headers.py
 )
 
 check_guard() {
