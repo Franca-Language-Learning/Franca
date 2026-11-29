@@ -78,3 +78,16 @@ def test_the_lgpl_text_of_alsa_lib_is_in_the_licence_folder() -> None:
 def test_the_image_has_no_development_packages_and_runs_as_a_user() -> None:
     assert "uv sync --locked --no-dev" in DOCKERFILE
     assert "USER 10001:10001" in final_stage()
+
+
+PARAKEET_CREDIT = (
+    "Parakeet TDT 0.6B v3 by NVIDIA, CC BY 4.0, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3,\n"
+    "  converted to ONNX int8 by the sherpa-onnx project"
+)
+
+
+def test_parakeet_is_credited_in_the_notice_of_the_installed_system() -> None:
+    # NOTICE is copied into the licence folder of each image (decision record 0005, the owner's decision).
+    notice = (SPEECH.parent / "NOTICE").read_text(encoding="utf-8")
+
+    assert PARAKEET_CREDIT in notice

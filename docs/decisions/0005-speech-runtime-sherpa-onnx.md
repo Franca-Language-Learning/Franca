@@ -1,10 +1,12 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-29
 decision-makers: product owner
 ---
 
 # sherpa-onnx as the one speech runtime
+
+Accepted by the owner on 29 November 2026.
 
 ## Context and problem statement
 
@@ -79,11 +81,11 @@ Franca is a private, non-commercial app, run for a few people. The models are no
 
 | Model | Licence | Training data | What the licence asks of Franca |
 |---|---|---|---|
-| Parakeet TDT 0.6B v3 int8 | CC-BY-4.0 (NVIDIA). The int8 ONNX files are an adaptation by the sherpa-onnx project | | The conditions of CC-BY apply when the model is shared. Running it and showing its transcripts to a few users does not share it. A credit line could still be added: "Parakeet TDT 0.6B v3 by NVIDIA, CC BY 4.0, converted to ONNX int8 by the sherpa-onnx project". If the model is ever put in an image or a release, the creator, a link to the licence and a note that it was changed are needed |
+| Parakeet TDT 0.6B v3 int8 | CC-BY-4.0 (NVIDIA). The int8 ONNX files are an adaptation by the sherpa-onnx project | | The conditions of CC-BY apply when the model is shared. Running it and showing its transcripts to a few users does not share it, so there is no legal duty. The owner decided that NVIDIA is credited anyway (see "Decision outcome"). If the model is ever put in an image or a release, the creator, a link to the licence and a note that it was changed are needed |
 | Whisper large-v3-turbo | MIT (OpenAI) | | Nothing while the model is not passed on. If it is put in an image, the copyright line and the MIT text go with it |
 | Silero VAD v5 | MIT (Silero team) | | As for Whisper |
 | nl_BE rdh medium | MIT (the Piper voices repository, rhasspy/piper-voices) | CC0-1.0 (r-dh/dutch-vl-tts), trained from scratch | As for Whisper. The data has no conditions |
-| nl_BE nathalie medium | MIT (the Piper voices repository) | CC0 (rhasspy/dataset-voice-nathalie), fine-tuned from the U.S. English lessac voice | The lessac data is from the Blizzard Challenge 2013, under a licence that does not allow commercial use. Whether that licence reaches a voice fine-tuned from a lessac voice is not settled. Private, non-commercial use fits the restriction either way. The question for the product owner is below |
+| nl_BE nathalie medium | MIT (the Piper voices repository) | CC0 (rhasspy/dataset-voice-nathalie), fine-tuned from the U.S. English lessac voice | The lessac data is from the Blizzard Challenge 2013, under a licence that does not allow commercial use. Whether that licence reaches a voice fine-tuned from a lessac voice is not settled. Private, non-commercial use fits the restriction either way. Franca has to stay non-commercial while nathalie is used: no sale and no paid service. If that changes, nathalie can no longer be used |
 
 The voice archives also have `espeak-ng-data/` from espeak-ng (GPL-3.0-or-later), which the test does not use, and the rdh archive has two example scripts from sherpa-onnx (Apache-2.0).
 
@@ -102,7 +104,10 @@ The compiled libraries in sherpa-onnx-core have code from other projects built i
 
 ## Decision outcome
 
-sherpa-onnx 2 is the runtime for all four parts: Parakeet, Whisper, Silero VAD and the Piper voices. None of the parts failed, so the plan of 11 November (Parakeet through its own runtime, Piper as its own program) is not kept for any part. Piper's phonemizer is used as a Python module from piper-tts, with the text front end in front of sherpa-onnx, and not as a separate program. The status is "proposed" until the product owner accepts it.
+sherpa-onnx 2 is the runtime for all four parts: Parakeet, Whisper, Silero VAD and the Piper voices. None of the parts failed, so the plan of 11 November (Parakeet through its own runtime, Piper as its own program) is not kept for any part. Piper's phonemizer is used as a Python module from piper-tts, with the text front end in front of sherpa-onnx, and not as a separate program. The product owner accepted this decision on 29 November 2026, with these decisions on the licences:
+
+- Both voices are kept. Franca is a private, non-commercial app run for a few people, and nathalie may be used while Franca is not sold or offered as a paid service.
+- Parakeet is credited in two places. The credit line "Parakeet TDT 0.6B v3 by NVIDIA, CC BY 4.0, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, converted to ONNX int8 by the sherpa-onnx project" is in `NOTICE`, which is copied into the licence folder of each image of the installed system. The same credit goes on an About page in the app. That page does not exist yet (see "Open items").
 
 ### Consequences
 
@@ -112,11 +117,10 @@ sherpa-onnx 2 is the runtime for all four parts: Parakeet, Whisper, Silero VAD a
 - `tools/collect_python_licenses.py` can now take the licence files of a package whose wheel has none in `.dist-info` (`--licence-from` and `--licence-file`), for sherpa-onnx-core, onnxruntime and flatbuffers. The collection stops when the versions differ, a named file is empty, or a name is not used.
 - Updates of the speech packages are not merged by Renovate on their own (a rule for `speech/**` in `.github/renovate.json`), because *Speech runtime test* is not a required check. A test in `tools/tests/test_speech_packages.py` fails when piper-tts is in the app's lockfile, because its allowance in the dependency review is for the whole repository.
 
-## Questions for the product owner
+## Open items
 
-- The nathalie voice is fine-tuned from a voice trained on the lessac data, whose licence does not allow commercial use. Franca is a private, non-commercial app. Should nathalie be used, or rdh only, whose data is CC0? If nathalie is used, Franca has to stay non-commercial while it is in use.
-- Parakeet's licence (CC-BY-4.0) asks for credit when the model is shared. Should there be a credit line, and is an About page or the licence folder the right place?
-- Both voices should be listened to before one is chosen for the course (see "Listening check").
+- The story that builds the About page in the app adds the Parakeet credit line to it.
+- Both voices should be listened to by the product owner before one is chosen for the course (see "Listening check").
 - Whisper took more than 4 seconds for a 10-second clip on 4 processors. Story E09-003 asks for under 2 seconds for a 10-second clip on the server. Parakeet fits and Whisper does not. This is an input for E09-002, where the recogniser for each task is chosen.
 
 ## For E09-001
