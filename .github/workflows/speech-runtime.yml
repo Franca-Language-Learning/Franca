@@ -31,8 +31,8 @@ jobs:
   speech-runtime:
     name: Speech runtime test
     runs-on: ubuntu-24.04
-    # The model downloads and unpacking take about 5 minutes, the image build about 4 and the test about 3.
-    timeout-minutes: 40
+    # The job took under 5 minutes on 29 November 2026, of which the model downloads and unpacking took 3.
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -63,8 +63,11 @@ jobs:
         run: scripts/check speech
       - name: Download the models, checked against their SHA-256
         run: python3 -I speech/runtime_test/fetch_models.py "$RUNNER_TEMP/speech-models"
+      # On a pull request, the source offer names the head commit of the pull request, not the merge commit.
       - name: Build the test image
-        run: docker build --file speech/Dockerfile --build-arg "FRANCA_COMMIT=$GITHUB_SHA" --tag franca/speech-test .
+        env:
+          FRANCA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: docker build --file speech/Dockerfile --build-arg "FRANCA_COMMIT=$FRANCA_COMMIT" --tag franca/speech-test .
       - name: List the licence folder of the image
         run: |
           docker run --rm --network none --entrypoint sh franca/speech-test -c '

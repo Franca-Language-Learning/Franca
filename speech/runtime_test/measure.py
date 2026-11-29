@@ -3,7 +3,7 @@
     python -m runtime_test.measure MODELS_FOLDER [--threads N] [--json REPORT.json] [--summary SUMMARY.md]
 
 MODELS_FOLDER is the folder that runtime_test/fetch_models.py unpacked the models into. The test runs on the
-processor only. These are the checks; the ones marked "required" make the exit code 1 when they fail:
+processor only. These are the checks. The exit code is 1 when a check marked "required" fails:
 
 - For each voice, each Dutch word in DUTCH_WORDS is spoken by sherpa-onnx from the phonemes of Piper's espeak-ng
   phonemizer, and by Piper itself (piper-tts), both without the voice's random noise. The waveforms have to be the
