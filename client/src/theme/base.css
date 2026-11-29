@@ -1,0 +1,74 @@
+/*
+ * Defaults for the HTML elements, from the design tokens in tokens.css (story E13-002). The shared components in
+ * src/components/ build on these.
+ */
+
+html {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-interface);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-normal);
+  /* The text size is not enlarged by the phone after the device is turned on its side. */
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-size: var(--text-m);
+}
+
+/* The browser's bold is 700, and the design language has no weight above 600. */
+b,
+strong,
+th {
+  font-weight: var(--font-weight-medium);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--text-2xl);
+}
+
+h2 {
+  font-size: var(--text-xl);
+}
+
+h3 {
+  font-size: var(--text-l);
+}
+
+h4 {
+  font-size: var(--text-m);
+}
+
+p,
+li,
+dd {
+  max-width: var(--measure);
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: inherit;
+  text-decoration: var(--underline-link);
+  text-underline-offset: var(--underline-offset);
+}
+
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+::selection {
+  background: var(--surface-rule-wash);
+  color: var(--color-ink);
+}

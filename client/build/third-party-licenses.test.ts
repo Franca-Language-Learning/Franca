@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   collectPackages,
   NOTICE_FILE_NAME,
+  bundledSourcePaths,
   packageDirectoryOf,
   renderNotices,
 } from "./third-party-licenses";
@@ -137,5 +138,24 @@ describe("renderNotices", () => {
 
   it("has a stable file name, so the file can be linked", () => {
     expect(NOTICE_FILE_NAME).toBe("THIRD-PARTY-LICENSES.txt");
+  });
+});
+
+describe("bundledSourcePaths", () => {
+  it("lists the modules of the chunks and the original files of the assets, such as fonts copied from a package", () => {
+    const paths = bundledSourcePaths({
+      "index.js": { type: "chunk", modules: { "/w/node_modules/react/index.js": {}, "/w/client/src/main.tsx": {} } },
+      "jost-latin-400.woff2": {
+        type: "asset",
+        originalFileNames: ["/w/node_modules/@fontsource/jost/files/jost-latin-400-normal.woff2"],
+      },
+      "THIRD-PARTY-LICENSES.txt": { type: "asset", originalFileNames: [] },
+    });
+
+    expect(paths).toEqual([
+      "/w/node_modules/react/index.js",
+      "/w/client/src/main.tsx",
+      "/w/node_modules/@fontsource/jost/files/jost-latin-400-normal.woff2",
+    ]);
   });
 });
