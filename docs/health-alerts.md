@@ -47,6 +47,7 @@ These checks run on the PC, so there is no alert from them when the PC itself is
 30. On the PC, double-click `Install-Franca.cmd` again, as in step 7 of `docs/installing-franca.md`.
 31. Answer the questions as before. At the question about the Tailscale auth key, press Enter. The PC is in your tailnet already, so no new key is needed. If the installer says "Franca could not sign in to your tailnet with the saved Tailscale state", make a new auth key with steps 8 to 12 of `docs/private-network.md` and run the installer again with that key.
 32. At the question about the healthchecks.io ping address, paste the new address. To switch the heartbeat off, type `off`. If you press Enter, the saved address is kept.
+33. If the installer then says "Disk J: has Franca backups on it already.", press Enter at the question about the backup password and at the question "Put back the latest backup now?".
 
 ## What the alerts mean
 
@@ -66,7 +67,7 @@ These checks run on the PC, so there is no alert from them when the PC itself is
 
 ## Looking at the dashboard
 
-33. On the PC, open http://127.0.0.1:8081 in a browser. It lists each check with its recent results. The dashboard cannot be opened from other devices.
+34. On the PC, open http://127.0.0.1:8081 in a browser. It lists each check with its recent results. The dashboard cannot be opened from other devices.
 
 ## When the PC is off
 

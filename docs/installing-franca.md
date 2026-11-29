@@ -15,7 +15,7 @@ These steps install Franca on your Windows PC (stories E01-011 and E01-012). Fra
 6. Right-click the file, choose **Extract All** and click **Extract**.
 7. In the folder that opens, double-click `Install-Franca.cmd`. If a message about allowing the app to make changes appears, click **Yes**.
 8. If the message "Switching on WSL" appears, restart the PC and do step 7 again.
-9. Answer the questions. The Google client secret, the Tailscale auth key and the healthchecks.io ping address are not shown as you type. Paste them with a right-click. For the backup disk, press Enter to keep disk J:, or type another letter. If you did not make a check on healthchecks.io, press Enter at the last question.
+9. Answer the questions. The Google client secret, the Tailscale auth key and the healthchecks.io ping address are not shown as you type. Paste them with a right-click. For the backup disk, press Enter to keep disk J:, or type another letter. If you did not make a check on healthchecks.io, press Enter at the question about the healthchecks.io ping address.
 10. Wait while Docker is installed and Franca is started. This takes 10 to 20 minutes.
 11. When the installer shows the backup password, save it in your password manager. It is shown once, and without it the backups cannot be read.
 12. In the ntfy app, tap **+**, type the alert topic that the installer shows, and tap **Subscribe**. Check that the test alert arrives.
@@ -31,5 +31,5 @@ These steps install Franca on your Windows PC (stories E01-011 and E01-012). Fra
 
 - If the installer stops with a message, fix the problem it describes and run `Install-Franca.cmd` again. Passwords and keys from the earlier run, such as the backup password, are kept.
 - At the question about the Tailscale auth key, press Enter if the `franca` machine is on the **Machines** page of the Tailscale admin console. Otherwise make a new key with steps 8 to 12 of `docs/private-network.md`.
-- If disk J: has Franca backups from an earlier installation, the installer asks for the backup password and whether to put back the latest backup. On a new PC, or after Franca was removed, follow "Restoring onto a new PC" in `docs/restoring-a-backup.md`.
+- When disk J: has Franca backups, the installer says "Disk J: has Franca backups on it already." and asks two more questions: the backup password, and "Put back the latest backup now?". When you run the installer again on a PC where Franca is installed, press Enter at both questions. On a new PC, or after Franca was removed, follow "Restoring onto a new PC" in `docs/restoring-a-backup.md` instead.
 - If Franca does not open after a restart, open **Task Scheduler** on the PC and check that the task **Franca** is listed with the status **Running**.

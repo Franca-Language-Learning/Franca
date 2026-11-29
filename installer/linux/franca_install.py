@@ -33,7 +33,6 @@ import shutil
 import string
 import subprocess
 import sys
-import tempfile
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -67,6 +66,8 @@ PING_OFF = "off"
 PING_URL_PATTERN = re.compile(r"https://hc-ping\.com/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 Run = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
+# A command that is given a text on its standard input, such as a password that must not be in a command line or a file.
+Feed = Callable[[Sequence[str], str], subprocess.CompletedProcess[str]]
 Fetch = Callable[[str], bytes]
 
 
@@ -76,6 +77,10 @@ class InstallError(Exception):
 
 def run_command(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(list(command), capture_output=True, text=True, timeout=1800, check=False)  # noqa: S603
+
+
+def run_with_input(command: Sequence[str], text: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(list(command), input=text, capture_output=True, text=True, timeout=1800, check=False)  # noqa: S603
 
 
 def _check(result: subprocess.CompletedProcess[str], what: str) -> str:
@@ -328,6 +333,9 @@ def prepare_backup_folder(
 CONTAINER_HOME = "/tmp"  # noqa: S108 - a folder inside the container, not on the PC
 # restic's exit code for a password that does not open the repository.
 RESTIC_WRONG_PASSWORD = 12
+# A marker in the secrets folder while the latest backup is being put back. The app's data volume is made before the
+# restore, so while the marker is there, that volume does not count as Franca data on this PC.
+RESTORE_PENDING = ".restore-pending"
 
 
 def has_backups(folder: Path) -> bool:
@@ -335,14 +343,23 @@ def has_backups(folder: Path) -> bool:
     return (folder / "restic" / "config").is_file()
 
 
-def check_backups(answers: Answers, bundle: Path, image: str, restore: bool, run: Run = run_command, project: str | None = None) -> None:
+def check_backups(
+    answers: Answers,
+    bundle: Path,
+    image: str,
+    restore: bool,
+    run: Run = run_command,
+    project: str | None = None,
+    feed: Feed = run_with_input,
+) -> None:
     """When the backup folder has Franca backups, the backup password (typed by the owner, or saved by an earlier run)
     has to open them. Otherwise the nightly backups would fail, and the backups could not be put back. The check runs
-    restic in the backup image, with the password in a file and the repository read-only. The installer stops here,
-    before anything is changed.
+    restic in the backup image, with the password on its standard input and the repository read-only, so the password
+    is in no command line and no other file. The installer stops here, before anything is changed.
 
     Backups on the disk with no Franca data on the PC need restore: without it, the backup service would back up the
-    new empty database, and that would become the latest backup."""
+    new empty database, and that would become the latest backup. The same holds after a run that stopped before the
+    restore was finished."""
     folder = answers.backup_dir
     if not has_backups(folder):
         if restore:
@@ -350,32 +367,36 @@ def check_backups(answers: Answers, bundle: Path, image: str, restore: bool, run
                 f"There are no Franca backups in {folder}, so there is nothing to put back. Check the letter of the backup disk."
             )
         return
-    saved = bundle / "secrets" / "backup_password"
+    secrets_folder = bundle / "secrets"
+    saved = secrets_folder / "backup_password"
     password = answers.backup_password or (saved.read_text(encoding="utf-8").strip() if saved.is_file() else "")
     if not password:
         raise InstallError(
             f"The backup disk has Franca backups in {folder}, and this PC has no password for them. Run the installer again "
             "and type the backup password from your password manager when it asks for it."
         )
-    with tempfile.TemporaryDirectory(prefix="franca-password-check-") as private:
-        password_file = Path(private) / "backup_password"
-        # The backup container's user reads the file. The folder around it (made by mkdtemp) can be opened by root only.
-        _write_private(password_file, password)
-        opened = run(
-            [
-                "docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", CONTAINER_HOME, "--cap-drop", "ALL",
-                "--security-opt", "no-new-privileges",
-                "-v", f"{folder}:/backups:ro", "-v", f"{password_file}:/run/secrets/backup_password:ro",
-                image, "restic", "--no-lock", "--no-cache", "cat", "config",
-            ]
-        )  # fmt: skip
+    opened = feed(
+        [
+            "docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--tmpfs", CONTAINER_HOME, "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges", "-e", "RESTIC_PASSWORD_FILE=/dev/stdin", "-v", f"{folder}:/backups:ro",
+            image, "restic", "--no-lock", "--no-cache", "cat", "config",
+        ],
+        password,
+    )  # fmt: skip
     if opened.returncode == RESTIC_WRONG_PASSWORD:
         raise InstallError(
             f"The backup password does not open the backups in {folder}. Check it in your password manager and run the "
-            "installer again. Nothing was changed."
+            "installer again. Franca was not started, and the backups were not changed."
         )
     _check(opened, f"Opening the backups in {folder}")
-    if not restore and run(["docker", "volume", "inspect", f"{_project_name(bundle, project)}_app-data"]).returncode != 0:
+    if restore:
+        return
+    if (secrets_folder / RESTORE_PENDING).exists():
+        raise InstallError(
+            "An earlier run of the installer did not finish putting back the latest backup. Run the installer again and "
+            "type yes when it asks whether to put back the latest backup."
+        )
+    if run(["docker", "volume", "inspect", f"{_project_name(bundle, project)}_app-data"]).returncode != 0:
         raise InstallError(
             f"The backup disk has Franca backups in {folder}, and there is no Franca data on this PC yet. To put back the "
             "latest backup, run the installer again and type yes when it asks whether to put it back. To start with no "
@@ -468,7 +489,10 @@ def put_back_latest_backup(bundle: Path, run: Run = run_command) -> None:
     """Puts the latest backup in place before the backup service is started, in the order of docs/moving-to-unraid.md:
     the app is started once, so that its data volume is made with the right owner, and stopped again. Then the backup
     container's restore-latest is run. If the backup service were started first, it would back up the new empty
-    database, and that would become the latest backup."""
+    database, and that would become the latest backup. The marker RESTORE_PENDING is in the secrets folder until the
+    backup is back, so a later run does not take the app's new data volume for Franca data (check_backups)."""
+    pending = bundle / "secrets" / RESTORE_PENDING
+    pending.touch()
     _check(run(_compose(bundle, "up", "--detach", "--no-build", "--wait", "--wait-timeout", "300", "app")), "Starting the app")
     _check(run(_compose(bundle, "stop", "app")), "Stopping the app")
     result = run(_compose(bundle, "run", "--rm", "--no-deps", "-T", "backup", "python", "/app/franca_backup.py", "restore-latest"))
@@ -478,6 +502,7 @@ def put_back_latest_backup(bundle: Path, run: Run = run_command) -> None:
     except ValueError:
         report = {}
     if result.returncode == 0 and isinstance(report, dict) and report.get("result") == "restored":
+        pending.unlink()
         return
     reason = (
         report.get("message") if isinstance(report, dict) and report.get("message") else (result.stderr or result.stdout).strip()[-300:]
