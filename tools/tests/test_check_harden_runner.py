@@ -4,8 +4,8 @@ In block mode, a connection from a job to a host that is not in the job's list o
 check reports a job with steps and no Harden-Runner step, a Harden-Runner step that is not the first step, a step in
 audit mode, and a job in block mode with no list or with a list that is not written as the check expects.
 
-The release workflow cannot be tried before the next version tag, so its lists are also compared here with the hosts
-that the jobs of the v0.1.0 release connected to (run 46248885204, in audit mode).
+The release workflow is not run by CI, so its lists are also compared here with the hosts that the jobs of the v0.1.0
+release connected to (run 46248885204, in audit mode), and with the hosts that a later release can need.
 """
 
 from __future__ import annotations
@@ -315,9 +315,10 @@ def test_the_jobs_in_this_repository_are_found() -> None:
 
 RELEASE_JOBS = ("build", "pack", "publish", "release")
 # The hosts that the jobs connected to in the v0.1.0 release, from the post-run lines of Harden-Runner in each job's
-# log. The build list is for the six images together. Hosts that Harden-Runner allows without a list are left out:
-# *.actions.githubusercontent.com, the productionresultssa*.blob.core.windows.net storage, *.githubapp.com and Azure's
-# 168.63.129.16.
+# log. The build list is for the six images together. Hosts that are allowed without being listed are left out. Some
+# are on Harden-Runner's fixed list: *.actions.githubusercontent.com and the productionresultssa*.blob.core.windows.net
+# storage, and Azure's 168.63.129.16. Others are on the list that Harden-Runner fetches when the job starts, such as
+# *.githubapp.com for the runner's own agent, which was called in the build jobs.
 RELEASE_V0_1_0_HOSTS = {
     "build": {
         "auth.docker.io:443",
@@ -362,6 +363,16 @@ RELEASE_V0_1_0_HOSTS = {
     },
 }
 
+# Hosts that the v0.1.0 jobs did not call, and that a later release can need.
+RELEASE_LATER_HOSTS = {
+    # The GPL source step downloads from it when a source package is no longer on deb.debian.org.
+    "build": {"snapshot.debian.org:443"},
+    "pack": set(),
+    # The yearly Rekor v2 logs, and ghcr.io's blob storage for a layer that is already on ghcr.io.
+    "publish": {"*.rekor.sigstore.dev:443", "pkg-containers.githubusercontent.com:443"},
+    "release": {"*.rekor.sigstore.dev:443", "pkg-containers.githubusercontent.com:443"},
+}
+
 
 def release_harden_runner_settings() -> dict[str, dict[str, object]]:
     """The settings of the first Harden-Runner step of each job in this repository's release.yml, by job id."""
@@ -383,3 +394,10 @@ def test_the_release_jobs_allow_the_hosts_that_the_v0_1_0_release_used(job_id: s
     allowed = set(str(release_harden_runner_settings()[job_id].get("allowed-endpoints") or "").split())
 
     assert sorted(RELEASE_V0_1_0_HOSTS[job_id] - allowed) == []
+
+
+@pytest.mark.parametrize("job_id", RELEASE_JOBS)
+def test_the_release_jobs_allow_the_hosts_that_a_later_release_can_need(job_id: str) -> None:
+    allowed = set(str(release_harden_runner_settings()[job_id].get("allowed-endpoints") or "").split())
+
+    assert sorted(RELEASE_LATER_HOSTS[job_id] - allowed) == []

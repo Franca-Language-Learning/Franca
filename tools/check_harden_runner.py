@@ -10,7 +10,7 @@ is not in the job's allowed-endpoints is refused. These problems are reported fo
     not call a reusable workflow, or that was removed from its workflow file, is reported, so that the list is kept
     short;
   - the job has no Harden-Runner step, or the Harden-Runner step is not the first step;
-  - the step is in audit mode (the jobs in release.yml were allowed to be, until story E01-015);
+  - the step is in audit mode;
   - the step is in block mode with no allowed endpoints;
   - the endpoints are on separate lines. The agent splits the list at spaces only, so the list is written as a folded
     block (>), one endpoint per line, with no blank or more-indented line;
