@@ -2,7 +2,8 @@
 # and piper-tts) and the runtime test in runtime_test/, and no models: they are mounted at /models. It is built and run
 # by the workflow speech-runtime.yml, from the repository root:
 #   docker build -f speech/Dockerfile -t franca/speech-test .
-#   docker run --rm --network none --read-only -v <models folder>:/models:ro franca/speech-test
+#   docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+#     --memory=6g --pids-limit=256 -v <models folder>:/models:ro franca/speech-test
 # The production speech service is story E09-001. The image is GPL-3.0-or-later, like the folder (speech/LICENSE).
 # Base images are named by tag and digest, and Renovate updates both (tools/check_pins.py).
 

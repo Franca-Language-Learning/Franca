@@ -184,6 +184,16 @@
       "addLabels": [
         "needs-review"
       ]
+    },
+    {
+      "description": "Updates of the speech container's packages are reviewed, because the speech runtime test is not a required check (decision record 0005). The rule is last, so that it comes after the rule that merges minor and patch updates.",
+      "matchFileNames": [
+        "speech/**"
+      ],
+      "automerge": false,
+      "addLabels": [
+        "needs-review"
+      ]
     }
   ],
   "customManagers": [

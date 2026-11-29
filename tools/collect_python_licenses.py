@@ -17,7 +17,9 @@ The collection stops with exit code 1 if a package has no licence file, because 
 image. A package whose wheel has no licence file, but which is built from the same source as another installed package,
 can be given that package's files with --licence-from NAME=OTHER, for example sherpa-onnx-core=sherpa-onnx in the
 speech image. A package that has its licence file somewhere else, such as onnxruntime in its package folder, can be
-given the file with --licence-file NAME=PATH. Both are for packages whose licence a person has read. Only the Python
+given the file with --licence-file NAME=PATH. Both are for packages whose licence a person has read. The collection
+stops when the two packages of --licence-from have other versions, when a named file is empty, or when a name in
+either option is not used, because the package is not installed or has a licence file of its own. Only the Python
 standard library is used.
 """
 
@@ -34,6 +36,7 @@ from pathlib import Path, PurePosixPath
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice|authors|copyright)([.\-_].*)?$", re.IGNORECASE)
 LICENCE_CLASSIFIER_PREFIX = "License :: "
 SBOM_FOLDER = "sboms"
+NO_LICENCE_NAME = "see the licence files"
 
 
 class MissingLicenceError(Exception):
@@ -77,7 +80,7 @@ def licence_name(distribution: Distribution) -> str:
     if licence and "\n" not in licence and len(licence) <= 100:
         return str(licence)
     classifiers = [str(c).rsplit(" :: ", 1)[-1] for c in metadata.get_all("Classifier") or [] if c.startswith(LICENCE_CLASSIFIER_PREFIX)]
-    return " / ".join(classifiers) or "see the licence files"
+    return " / ".join(classifiers) or NO_LICENCE_NAME
 
 
 def normalised(name: str) -> str:
@@ -102,17 +105,33 @@ def collect(
     named_files = {normalised(name): list(files) for name, files in (licence_files_for or {}).items()}
     lines: list[str] = []
     missing: list[str] = []
+    problems: list[str] = []
+    used: set[str] = set()
     for distribution in found:
         name, version = distribution.metadata["Name"], distribution.version
+        key = normalised(name)
         files = licence_files(distribution)
+        licence = licence_name(distribution)
         source_note = ""
-        other = by_name.get(sources.get(normalised(name), ""))
-        if not files and other is not None:
+        if not files and key in sources and sources[key] in by_name:
+            used.add(key)
+            other = by_name[sources[key]]
+            if other.version != version:
+                problems.append(
+                    f"{name} {version} cannot take the licence files of {other.metadata['Name']} {other.version}, another version"
+                )
+                continue
             files = licence_files(other)
             source_note = f" (the licence files of {other.metadata['Name']}, which is built from the same source)"
-            distribution = other
-        elif not files and named_files.get(normalised(name)):
-            files = [(PurePosixPath(path.name), path) for path in named_files[normalised(name)]]
+            if licence == NO_LICENCE_NAME:
+                licence = licence_name(other)
+        elif not files and key in named_files:
+            used.add(key)
+            empty = [str(path) for path in named_files[key] if path.stat().st_size == 0]
+            if empty:
+                problems.append(f"the licence file named for {name} is empty: {', '.join(empty)}")
+                continue
+            files = [(PurePosixPath(path.name), path) for path in named_files[key]]
             source_note = " (licence files named in the image build)"
         if not files:
             missing.append(f"{name} {version}")
@@ -124,9 +143,17 @@ def collect(
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
         sbom_note = f" (compiled libraries listed in {SBOM_FOLDER}/)" if sboms else ""
-        lines.append(f"{name} {version}: {licence_name(distribution)}{source_note}{sbom_note}")
+        lines.append(f"{name} {version}: {licence}{source_note}{sbom_note}")
+    unused = sorted((set(sources) | set(named_files)) - used)
+    if unused:
+        problems.append(
+            "these --licence-from or --licence-file names were not used, because the package is not installed or has its"
+            " own licence file: " + ", ".join(unused)
+        )
     if missing:
-        raise MissingLicenceError("These packages have no licence file: " + ", ".join(missing))
+        problems.append("these packages have no licence file: " + ", ".join(missing))
+    if problems:
+        raise MissingLicenceError("; ".join(problems))
     out.mkdir(parents=True, exist_ok=True)
     (out / "packages.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 

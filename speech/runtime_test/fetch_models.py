@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 MODELS_LIST = Path(__file__).resolve().parents[1] / "models.txt"
 MINIMUM_AGE = timedelta(days=7)
@@ -114,9 +114,14 @@ def read_models(path: Path) -> list[ModelFile]:
     return models
 
 
-def open_url(url: str) -> Download:
-    """Opens a download over HTTPS, with the system's certificates."""
-    response = urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS)  # noqa: S310 (the addresses are https:// in models.txt)
+def open_url(url: str, urlopen: Callable[..., Any] = urllib.request.urlopen) -> Download:
+    """Opens a download over HTTPS, with the system's certificates. A redirect to an address that is not https:// is
+    refused. The SHA-256 check would keep a changed file out, but a plain HTTP download should not pass silently."""
+    response = urlopen(url, timeout=TIMEOUT_SECONDS)
+    final_url = str(response.geturl())
+    if not final_url.startswith("https://"):
+        response.close()
+        raise ModelError(f"the download from {url} was redirected to {final_url}, which is not https://")
     return Download(response, response.headers.get("Last-Modified"))
 
 

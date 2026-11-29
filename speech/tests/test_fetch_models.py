@@ -214,3 +214,26 @@ def test_main_gives_exit_code_3_for_another_hash(tmp_path: Path) -> None:
     code = fetch_models.main([str(tmp_path / "models"), "--list", str(listing), "--cache", str(tmp_path / "cache")], opener=opener, now=NOW)
 
     assert code == fetch_models.EXIT_HASH_MISMATCH
+
+
+class FakeResponse(io.BytesIO):
+    """A response with the address it ended at, after redirects, and a Last-Modified header."""
+
+    def __init__(self, final_url: str) -> None:
+        super().__init__(b"data")
+        self.final_url = final_url
+        self.headers = {"Last-Modified": "Sun, 01 Nov 2026 00:00:00 GMT"}
+
+    def geturl(self) -> str:
+        return self.final_url
+
+
+def test_a_download_that_ends_on_https_is_opened() -> None:
+    download = fetch_models.open_url("https://example.org/a", urlopen=lambda url, timeout: FakeResponse("https://cdn.example.org/a"))
+
+    assert download.last_modified == "Sun, 01 Nov 2026 00:00:00 GMT"
+
+
+def test_a_redirect_to_plain_http_is_refused() -> None:
+    with pytest.raises(fetch_models.ModelError, match="http://cdn.example.org/a"):
+        fetch_models.open_url("https://example.org/a", urlopen=lambda url, timeout: FakeResponse("http://cdn.example.org/a"))

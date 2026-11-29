@@ -11,8 +11,9 @@ processor only. These are the checks. The exit code is 1 when a check marked "re
   shows why the phonemizer is needed).
 - For each voice, a lexicon with a made-up fx word is used. sherpa-onnx's own lexicon reading skips the Dutch word
   that is not in it (not required), and the front end in frontend.py speaks it through the phonemizer (required).
-- For each voice, the list of Dutch words is spoken as one clip and recognised by Parakeet and Whisper. At least 70%
-  of the words have to be heard by one of the two (required). The recognisers' input is Piper's own speech.
+- For each voice, the list of Dutch words is spoken as one clip, without the voice's random noise, and recognised by
+  Parakeet and Whisper. At least 70% of the words have to be heard by one of the two (required). The recognisers'
+  input is Piper's own speech, and the result is the same on each run.
 - Silero VAD has to find the speech in the 10-second clip, and no speech in 10 seconds of faint noise (required).
 
 The speed is measured on a 10-second clip at 16 kHz: the word list spoken by the first voice, with silence around
@@ -205,8 +206,12 @@ def detect_speech(model: Path, samples: audio.Samples) -> list[tuple[float, floa
     return segments
 
 
-def check_voice(report: Report, voice: Voice, phonemize: Phonemizer) -> tuple[audio.Samples, float]:
-    """The pronunciation, lexicon and speed checks of one voice. Gives its word-list clip at 16 kHz and its start."""
+def check_voice(report: Report, voice: Voice, phonemize: Phonemizer) -> tuple[audio.Samples, float, float]:
+    """The pronunciation, lexicon and speed checks of one voice.
+
+    Gives the voice's word-list clip at 16 kHz, made without the voice's noise, the time the speech starts in the clip,
+    and the length of the speech in seconds.
+    """
     front_end = PhonemeFrontEnd(phonemize, voice.espeak_voice)
     noise_free, piper = voice.sherpa(noise_free=True), voice.piper()
     comparisons = {
@@ -268,7 +273,11 @@ def check_voice(report: Report, voice: Voice, phonemize: Phonemizer) -> tuple[au
     codepoints = front_end.codepoints(word_list)
     (samples, sample_rate), seconds = timed(lambda: speak(tts, codepoints=codepoints))
     report.timings.append(Timing(voice.name, "synthetic speech of the word list", load_seconds, len(samples) / sample_rate, seconds))
-    return audio.centre(audio.resample(samples, sample_rate, RATE), RATE, CLIP_SECONDS)
+    # The clip for the recognisers and the VAD is made without the voice's random noise, so that the checks give the
+    # same result on each run. The speed above is measured with the noise, as the service will use the voice.
+    clip_samples, clip_rate = speak(noise_free, codepoints=codepoints)
+    clip, start = audio.centre(audio.resample(clip_samples, clip_rate, RATE), RATE, CLIP_SECONDS)
+    return clip, start, len(clip_samples) / clip_rate
 
 
 def check_recognisers(report: Report, models: Path, threads: int, clips: dict[str, audio.Samples]) -> None:
@@ -352,10 +361,9 @@ def run(models: Path, threads: int) -> Report:
     speech = (0.0, 0.0)
     for name in VOICES:
         voice = Voice(models, name, threads)
-        clip, start = check_voice(report, voice, phonemizer.phonemize)
+        clip, start, spoken = check_voice(report, voice, phonemizer.phonemize)
         clips[name] = clip
         if name == VOICES[0]:
-            spoken = report.timings[-1].audio_seconds
             speech = (start, start + spoken)
     check_recognisers(report, models, threads, clips)
     check_vad(report, models, clips[VOICES[0]], speech)

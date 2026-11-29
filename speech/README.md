@@ -18,4 +18,4 @@ cd speech
 uv run python -m runtime_test.measure ~/franca-speech-models
 ```
 
-The models take about 1.2 GB to download and 1.8 GB when unpacked. They are listed in `models.txt`, with their licences.
+The models take about 1.2 GB to download and 1.8 GB when unpacked. They are listed in `models.txt`, with their licences. The packages of the speech project take about 310 MB, and they are installed by `scripts/check` too (the `speech` part).

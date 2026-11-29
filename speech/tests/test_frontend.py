@@ -91,3 +91,12 @@ def test_words_outside_the_lexicon_are_listed() -> None:
     front_end = PhonemeFrontEnd(FakePhonemizer(), "nl", lexicon={"blorf": "blˈɔrf"})
 
     assert front_end.words_outside_lexicon("Blorf snik, tavo.") == ["snik", "tavo"]
+
+
+def test_each_sentence_that_the_phonemizer_gives_for_a_run_is_kept() -> None:
+    def phonemizer(voice: str, text: str) -> list[list[str]]:
+        return [list("[one]"), list("[two]")]
+
+    sentences = PhonemeFrontEnd(phonemizer, "nl", lexicon={"blorf": "blˈɔrf"}).codepoints("snik, tavo blorf")
+
+    assert as_text(sentences) == ["[one][two] blˈɔrf"]

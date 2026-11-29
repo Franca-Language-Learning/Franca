@@ -68,9 +68,11 @@ jobs:
         env:
           FRANCA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: docker build --file speech/Dockerfile --build-arg "FRANCA_COMMIT=$FRANCA_COMMIT" --tag franca/speech-test .
+      # The containers run with no network, no capabilities and a read-only file system, as user 10001 (the image's).
       - name: List the licence folder of the image
         run: |
-          docker run --rm --network none --entrypoint sh franca/speech-test -c '
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --entrypoint sh franca/speech-test -c '
             set -eu
             cd /usr/share/licenses/franca
             for file in LICENSE NOTICE README.txt SOURCE.txt alsa-lib-LGPL-2.1.txt python/packages.txt; do
@@ -81,8 +83,10 @@ jobs:
             grep -q "^piper-tts .*: GPL-3.0-or-later" python/packages.txt
             find . -type f | sort
             cat SOURCE.txt python/packages.txt'
+      # shell: bash runs the script with pipefail, so a failed test fails the step and is not hidden by tee.
       - name: Run the runtime test in the image, with no network
+        shell: bash
         run: |
-          docker run --rm --network none --read-only --tmpfs /tmp \
-            --volume "$RUNNER_TEMP/speech-models:/models:ro" \
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            --memory=6g --pids-limit=256 --volume "$RUNNER_TEMP/speech-models:/models:ro" \
             franca/speech-test /models | tee -a "$GITHUB_STEP_SUMMARY"
