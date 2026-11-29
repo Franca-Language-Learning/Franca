@@ -23,6 +23,7 @@ Franca runs as a set of containers, which are small separate programs that Docke
 | `tests/rehearse_backup.py` | A rehearsal of a backup, a restore test and a restore with real containers. The pipeline runs it after the update rehearsal |
 | `tests/rehearse_tailnet.py` | A rehearsal of the private network with real containers, with Headscale in place of Tailscale's control server. The pipeline runs it after the backup rehearsal |
 | `tests/test_tailnet_config.py` | Checks of the private-network settings in these files. They run with the server's tests |
+| `tests/test_tailnet_policy.py` | Checks of the tailnet policy in `docs/private-network.md`: HTTPS to `tag:franca` from one named group, no Tailscale SSH, no rule from `tag:franca`, no Funnel, policy tests present and placeholder addresses only. They run with the server's tests |
 | `tests/caddy_tls.py` | A check that Caddy gets the certificate for the Tailscale name from tailscaled and never from a public certificate authority. `tests/test-bundle.sh` runs it on the output of `caddy adapt` in the caddy image, and `tests/test_caddy_tls.py` has its unit tests |
 | `tests/localapi_standin.py` | A stand-in for tailscaled's local API with a self-signed certificate. `tests/test-bundle.sh` uses it to check that Caddy serves tailscaled's certificate, and that a handshake without one fails with an error in Caddy's log. `tests/test_localapi_standin.py` has its unit tests |
 | `tests/rehearse_status.py` | A rehearsal of health monitoring with real containers, with a stand-in for ntfy. The pipeline runs it after the tailnet rehearsal |
@@ -98,7 +99,7 @@ The certificate's name is published in the public logs of issued certificates, a
 
 When a release has a new tailscale image and the `tailnet` profile is on, the updater starts the new image after the app is healthy. If it does not start, the old image is put back and started again.
 
-`docs/private-network.md` has the owner's steps in the Tailscale admin console.
+`docs/private-network.md` has the owner's steps in the Tailscale admin console, the roles in Tailscale and in Franca, and the tailnet policy, which `tests/test_tailnet_policy.py` checks.
 
 ## Health monitoring
 

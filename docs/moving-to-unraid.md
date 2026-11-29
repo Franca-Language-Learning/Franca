@@ -57,7 +57,7 @@ None of these steps has been tried on an Unraid server yet. They are based on th
 
 9. Open https://login.tailscale.com/admin and go to the **Machines** page.
 10. Click the **…** button beside the machine `franca` and choose **Remove**. While the old machine is there, the name `franca` is taken. The new server would then be called `franca-1`, and the address would change.
-11. Make a new auth key with steps 5 to 8 of `docs/private-network.md` (one day, not reusable, not ephemeral, with the tag `tag:franca`). Keep it in your password manager until step 23.
+11. Make a new auth key with steps 8 to 12 of `docs/private-network.md` (one day, not reusable, not ephemeral, pre-approved, with the tag `tag:franca`). Keep it in your password manager until step 23.
 
 ## Copying the file to the server
 

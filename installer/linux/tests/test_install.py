@@ -466,7 +466,7 @@ def test_without_a_key_a_failed_join_says_to_make_a_new_key(tmp_path: Path) -> N
     with pytest.raises(fi.InstallError, match="could not sign in to your tailnet with the saved Tailscale state") as refused:
         fi.start_bundle(bundle, RELEASE, given, run=TailscaleFails())
 
-    assert "steps 5 to 8 of docs/private-network.md" in str(refused.value)
+    assert "steps 8 to 12 of docs/private-network.md" in str(refused.value)
 
 
 def test_with_a_key_a_failed_join_gives_the_reason(tmp_path: Path) -> None:

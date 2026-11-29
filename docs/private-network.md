@@ -1,49 +1,181 @@
 # Private network: steps in the Tailscale admin console
 
-Franca is reached from phones and laptops over your tailnet, the private network between your devices in Tailscale. You do these steps once, in the Tailscale admin console at https://login.tailscale.com/admin, signed in with the account you made for Franca. They take about fifteen minutes.
+Franca is reached from phones and laptops over your tailnet, the private network between your devices in Tailscale. You do the steps under "Before the installer runs" and "After the installer has run" once, in the Tailscale admin console at https://login.tailscale.com/admin, signed in with the account you made for Franca. They take about twenty minutes. The other sections are for later: adding and removing learners, and what to do when a device is lost.
+
+## Roles and access
+
+There are two locks in front of Franca, and a person has to get through both:
+
+- **Tailscale.** The device has to be in your tailnet, or have the machine `franca` shared with it, and the tailnet policy has to allow it. Under the policy below, the people in the group `group:franca-learners` can reach Franca's HTTPS port, and nothing else.
+- **Franca.** The person has to sign in as the owner or as a learner the owner has invited. The first sign-in is with Google. After that, a person can add a passkey or recovery codes as other ways to sign in.
+
+A device in the tailnet with no Franca account gets as far as the sign-in page. Without a device that the policy allows, a Franca account cannot be used.
+
+### Roles in Tailscale
+
+| Role | Who has it | What it can do |
+|---|---|---|
+| Owner | You, the product owner | Everything in the admin console. There is one Owner. |
+| Admin (optional) | A trusted person who helps you look after the tailnet | Almost everything in the admin console, billing included. An Admin can change the policy and approve or remove devices and people, but cannot take the Owner role from you. Give this role to nobody unless you want help. |
+| Member | A learner you invite into your tailnet, such as your partner | No access to the admin console. Their devices reach what the policy allows. |
+| Shared user | A friend you share the machine `franca` with | Not a user of your tailnet. Their devices reach the machine `franca` and nothing else, and on it only what the policy allows. |
+| Machine `franca` | The PC, through the installer | A tagged device. The tag `tag:franca` belongs to admins, so no learner can give a device that tag. It has no rule that lets it open a connection to any device. |
+
+The free Personal plan has the roles Owner, Admin and Member. The roles IT admin and Network admin are on paid plans only, and Franca does not need them. Do not give a learner the Admin role.
+
+### Roles in Franca
+
+| Role | Who has it | What it can do |
+|---|---|---|
+| owner | The Google account whose address you gave the installer as the owner's e-mail address. The first sign-in with that address makes the owner. There is one owner, and the owner cannot be disabled. | Invite learners, and disable or enable them. See the AI usage and change the spending limits. Work through Te controleren. Install course packs. The owner studies like any learner. |
+| learner | A person the owner has invited by their Google address. An invitation is valid for 14 days. | Study, and see their own progress. A learner sees what another learner chooses to share with them, and nothing else of theirs. |
+
+A disabled learner cannot sign in, and their data is kept. They can be enabled again.
+
+The screen for inviting learners and for disabling or enabling them is story E02-008, in milestone M1. Until it is built, there is no way for you to invite a learner, so a learner can be added in Tailscale but cannot sign in to Franca yet. The screens for AI usage, spending limits and Te controleren come with their own stories.
+
+### What a learner should know before joining
+
+Tell a friend this before they join:
+
+- Their study history is stored on your PC and in its backups on disk J:. Their recordings and the text of their conversations with the AI partner are stored there too. These are deleted after 30 days, but a copy can stay in the backups for up to a year.
+- You can see how much each learner has used the AI partner and what it has cost, but not what was said. When a learner reports a problem with an exercise, you see the report and the answer it is about, in Te controleren.
+- As the person who runs the PC, you could open Franca's database and read anything in it. There is nothing in Franca to prevent that.
+- If they are a Member of your tailnet, their devices' names and when they were last online are listed in your admin console. If the machine is shared with them, you see the address they accepted the share with.
+
+### Friends: sharing the machine or inviting into the tailnet
+
+A friend can join in one of two ways:
+
+| | Share the machine `franca` | Invite as a Member |
+|---|---|---|
+| What the friend can reach | The machine `franca`, and on it only port 443, because of the policy. The machine cannot open connections to the friend's devices. | Whatever the policy allows. With the policy below, that is port 443 on `franca`. |
+| Cost | Shared users do not count as users. | Each Member counts. On the free Personal plan there can be six users, you included. Beyond six, a paid plan is needed. The cheapest is Standard, at $8 for each user a month. |
+| Your work | Share by e-mail, and add the address to the group. To remove: revoke the share and take the address out of the group. | Invite the person and approve them. Approve each of their devices, and add the address to the group. To remove: delete the user and take the address out of the group. |
+| What the friend needs | Their own Tailscale account, in which they are the Owner. A new free account is enough. | A Tailscale account that they use for your tailnet. If they use Tailscale for other things, they switch between accounts in the app. |
+
+Share the machine with friends. This gives them the least access. A shared user reaches one machine, and your other devices and your tailnet's settings are not visible to them. It costs nothing, and it is fewer steps for you, both to add and to remove. The price is that you do not approve a friend's devices yourself: any device the friend signs in to their own tailnet can reach Franca's sign-in page. Franca's own sign-in is still needed after that.
+
+Invite your partner as a Member. Their devices are then approved by you, like your own.
 
 ## Before the installer runs
 
 1. Open the **DNS** page. Check that **MagicDNS** is on. If it is off, click **Enable MagicDNS**.
 2. On the same page, under **HTTPS Certificates**, click **Enable HTTPS** and confirm. Franca needs this to get a certificate for its Tailscale name.
 3. Note the tailnet name at the top of the DNS page. It ends in `.ts.net`, for example `tail1234.ts.net`. Franca's address will be `https://franca.` followed by that name.
-4. Open the **Access controls** page and choose the JSON editor. Replace all of the text with the policy below and click **Save**.
+4. Open **Settings**, then **Device management**. Switch on **Device approval**. From now on, a new device can reach nothing in your tailnet until you approve it. Without this, anyone who signs in with a Member's Tailscale account could add a device.
+5. Open **Settings**, then **User management**. Check that **User Approval** is on, and switch it on if it is not. A person who joins your tailnet, also by an invitation you sent, then waits for your approval. Tailnets made since 22 May 2025 have it on already.
+6. Open the **Access controls** page and choose the JSON editor. Replace all of the text with the policy below.
 
    ```json
    {
      // Franca (docs/private-network.md in the Franca repository).
+     "groups": {
+       // The Tailscale login addresses of the people who may open Franca: you, Members and friends.
+       "group:franca-learners": ["owner@example.com", "partner@example.com", "friend@example.com"]
+     },
      "tagOwners": {
        "tag:franca": ["autogroup:admin"]
      },
      "grants": [
-       // A person's own devices can reach each other.
-       {"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]},
-       // Everyone in the tailnet can reach Franca's HTTPS port, and nothing else on the PC.
-       {"src": ["autogroup:member"], "dst": ["tag:franca"], "ip": ["tcp:443"]}
+       // The people in the group can reach Franca's HTTPS port, and nothing else on the PC.
+       {"src": ["group:franca-learners"], "dst": ["tag:franca"], "ip": ["tcp:443"]}
      ],
-     "ssh": [
-       {"action": "check", "src": ["autogroup:member"], "dst": ["autogroup:self"], "users": ["autogroup:nonroot", "root"]}
+     // There is no "ssh" section, so Tailscale SSH is off in the tailnet.
+     // There is no "nodeAttrs" section, so Funnel cannot be switched on.
+     // There is no "autoApprovers" section, so no exit node or subnet route is approved without you.
+     "tests": [
+       // Checked at each save. A change that breaks one of these is refused.
+       {
+         "src": "group:franca-learners",
+         "proto": "tcp",
+         "accept": ["tag:franca:443"],
+         "deny": ["tag:franca:22", "tag:franca:80", "tag:franca:8080", "tag:franca:8081"]
+       },
+       {"src": "not-a-learner@example.com", "deny": ["tag:franca:443"]}
      ]
    }
    ```
 
-   There is no rule that starts from `tag:franca`, so Franca cannot open a connection to any of your devices.
-5. Open **Settings**, then **Keys**, and click **Generate auth key**.
-6. Leave **Reusable** and **Ephemeral** off. Choose an expiry of one day. That is enough, because the key is used once, when the installer runs.
-7. Switch **Tags** on and choose `tag:franca`.
-8. Click **Generate key** and copy the key. It starts with `tskey-auth-`. Keep it in your password manager until the installer asks for it. Do not send it by e-mail or chat.
+7. In the line with `group:franca-learners`, replace the example addresses with the addresses that you, your partner and any friends sign in to Tailscale with. Remove the examples you do not need, and keep the quotes and commas as they are. Leave `not-a-learner@example.com` in the tests as it is. Click **Save**. If the console says that a test failed, one of the addresses is mistyped or the policy has been changed in another place.
+
+   There is no rule that starts from `tag:franca`, so Franca cannot open a connection to any of your devices. There is no rule between a person's own devices either. If you want your own devices to reach each other over Tailscale, for example for remote desktop from your laptop to another computer, add this line under `"grants": [`, followed by a comma:
+
+   ```
+   {"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]}
+   ```
+
+   Without that line, a stolen phone in the tailnet cannot be used to reach your other devices. Sending files with Taildrop between your own devices works with or without it.
+8. Open **Settings**, then **Keys**, and click **Generate auth key**.
+9. Leave **Reusable** and **Ephemeral** off. Choose an expiry of one day. That is enough, because the key is used once, when the installer runs.
+10. Switch **Pre-approved** on. Without it, the machine `franca` waits for your approval after the installer has run.
+11. Switch **Tags** on and choose `tag:franca`.
+12. Click **Generate key** and copy the key. It starts with `tskey-auth-`. Keep it in your password manager until the installer asks for it. Do not send it by e-mail or chat.
 
 ## After the installer has run
 
-9. Open the **Machines** page. There is now a machine called `franca` with the tag `tag:franca`. A tagged machine has no key expiry, so it stays in the tailnet without a new key.
-10. On your phone, with the Tailscale app connected, open `https://franca.` followed by your tailnet name. You should see Franca's start page, with a padlock in the address bar.
+13. Open the **Machines** page. There is now a machine called `franca` with the tag `tag:franca`. A tagged machine has no key expiry, so it stays in the tailnet without a new key. If it shows **Needs approval**, click the **…** button beside it and choose **Approve**.
+14. On your phone, with the Tailscale app connected, open `https://franca.` followed by your tailnet name. You should see Franca's start page, with a padlock in the address bar.
 
-## Who can reach Franca, and rejoining
+## Adding a learner
 
-- Franca cannot be reached from the internet. To open Franca, a device has to be in your tailnet and signed in with one of the tailnet's Tailscale accounts.
-- When another learner joins your tailnet, their devices can reach Franca and each other. They cannot reach your devices.
-- The alerts to ntfy.sh and the heartbeats to healthchecks.io (hc-ping.com) go over the PC's internet connection. The tailnet policy above does not apply to them.
+For your partner, or anyone you invite as a Member:
+
+15. Open the **Users** page, click **Invite external users**, type the person's address, choose the role **Member** and click **Invite**.
+16. When the person has accepted, they are on the **Users** page with **Needs approval**. Click the **…** button beside them and choose **Approve**.
+17. Each device they add is on the **Machines** page with **Needs approval**. Approve it in the same way, once you know it is theirs.
+18. On the **Access controls** page, add the address they sign in to Tailscale with to `group:franca-learners`, and click **Save**.
+19. In Franca, invite the address of their Google account (story E02-008, not built yet). They sign in within 14 days.
+
+For a friend:
+
+20. Ask the friend to install Tailscale and sign in. If they have no account, signing in makes a free one, with them as its Owner.
+21. On the **Access controls** page, add the address they sign in to Tailscale with to `group:franca-learners`, and click **Save**.
+22. On the **Machines** page, click the **…** button beside `franca` and choose **Share**. On the **Share by email** tab, type the friend's address and click **Share**. Do not use a reusable invite link, because anyone who gets the link could accept it.
+23. The friend opens the e-mail from Tailscale and accepts the share.
+24. In Franca, invite the address of their Google account (story E02-008, not built yet). It can differ from their Tailscale address.
+25. The friend opens `https://franca.` followed by your tailnet name, and signs in with Google.
+
+## Removing a learner
+
+26. For a friend: on the **Machines** page, click the **…** button beside `franca` and choose **Share**. Find the friend, open the menu beside them and choose **Revoke invite**.
+27. For a Member: on the **Users** page, click the **…** button beside them and choose **Delete user**. Their devices are removed from your tailnet with them.
+28. On the **Access controls** page, take their address out of `group:franca-learners` and click **Save**.
+29. In Franca, disable the learner (story E02-008, not built yet). Their data is kept, and they cannot sign in.
+
+## A lost or stolen device
+
+30. If the device is in your tailnet, open the **Machines** page, click the **…** button beside it and choose **Remove**. If it is a friend's device, the friend removes it in their own admin console, or you revoke their share with step 26.
+31. On another device, open Franca and choose **Your devices** on the home page. Click **Sign out** beside the lost device.
+32. If the lost device had a passkey for Franca, choose **Your passkeys** on the home page and remove that passkey.
+
+## Account security
+
+- Switch on 2-Step Verification on your Google account, and ask each learner to do the same on theirs. With your Google account, a person can open the Tailscale admin console as Owner and Franca as owner, so anyone with your password could change the policy and read the data. With a learner's Google account, a person can open Franca as that learner.
+- Leave key expiry on for your devices and the learners' devices, as it is by default. A device then has to sign in to Tailscale again every 180 days, so a device that is lost and not noticed drops out of the tailnet. The machine `franca` has no key expiry, because there is nobody at the PC to sign it in again. It has no rule that lets it open connections, and you can remove it on the **Machines** page.
+
+## Settings that stay off
+
+- **Tailscale SSH.** The policy has no `ssh` section, so Tailscale SSH is off in the tailnet. Franca does not need it.
+- **Funnel.** With Funnel, a device would be open to the public internet. Funnel needs a `funnel` attribute under `nodeAttrs` in the policy, and the policy has none. If a message asks you to add it, do not.
+- **Exit node and subnet routes.** Do not approve `franca`, or any other device, as an exit node or for subnet routes. If the **Machines** page shows a request for either, leave it unapproved. The policy has no `autoApprovers` section, so nothing is approved without you.
+- **Sharing with anyone else.** Share the machine `franca` with friends only, as in steps 20 to 25. A shared user reaches only the machine that was shared and only what the policy allows them, which is port 443 when their address is in the group, and nothing when it is not.
+- **Tailnet Lock.** Leave it off for now. With Tailnet Lock, no device can join the tailnet until it has been signed from one of your trusted devices. That is a protection even if Tailscale's own servers were broken into. It cannot be on together with device approval, so you would give up step 4. Each new device, and each friend's device that uses the share, has to be signed from a trusted device, and an Android phone cannot sign. You would also have to keep the secrets for switching it off, or lose the tailnet if anything goes wrong. A stolen phone or a stolen password is far more likely than an attack on Tailscale's servers, and device approval with 2-Step Verification is a defence against those, with less work. Think about it again if Franca later keeps data that is more sensitive.
+
+## Other ways into Franca and the PC
+
+- **On the PC itself.** Franca's web server is on http://localhost:8080 and the status dashboard on http://localhost:8081. Both are open on the PC only, not on your home network. The installer does not change how WSL is connected and adds no port forwarding or firewall rules. The two ports are open on the loopback address inside the Franca system, so they stay on the PC whichever networking mode WSL uses. Franca's start page opens on port 8080, but signing in there does not work after the installation, because after Google's sign-in the browser is sent to the Tailscale address. The dashboard has no sign-in, so anyone at the PC can see it. It lists the checks and their results, and no learner data.
+- **Over the tailnet.** Only port 443 on `franca` is open to the people in the group. The tailscale container's health check and the socket proxy that the updater uses to reach Docker are on Franca's internal networks, which the tailnet and the PC's network cannot reach.
+- **Your Windows account.** Anyone who can sign in to Windows on the PC with your account, or with another administrator account, can open the Franca system and read all of Franca's data and secrets. Keep a password or PIN on those accounts and lock the screen when you leave the PC.
+- **The backup disk.** The backups on disk J: are encrypted with the backup password. Anyone who has both the disk and the password can read all learners' data, so keep the password in your password manager and nowhere else.
+- **The alert topic and the ping address.** Anyone who knows the ntfy topic can read your alerts and send you false ones. Anyone with the healthchecks.io ping address can send heartbeats, which would hide that the PC is off, or send a false alert. Keep both in your password manager, and do not send them by e-mail or chat.
+- **The auth key.** The key is used once by the installer, and its copy on the PC is then emptied. The key expires after one day.
+
+## Reaching Franca and joining again
+
+- Franca cannot be reached from the internet. To open Franca, a device has to be in your tailnet, or have the machine shared with it, and signed in with an address in `group:franca-learners`.
+- The alerts to ntfy.sh and the heartbeats to healthchecks.io (hc-ping.com) go over the PC's internet connection. The tailnet policy does not apply to them.
 - Tailscale gets Franca's certificate from Let's Encrypt. If HTTPS certificates are switched off on the DNS page, Franca cannot be opened over HTTPS, and no certificate is taken from anywhere else. Switch them on again with step 2.
 - The name `franca.` plus your tailnet name is published in the public logs of HTTPS certificates. Anyone can see that a device of that name exists. Knowing the name is not enough to get in.
-- If the PC has to join again, for example after a reinstall, make a new key with steps 5 to 8, run the installer again and paste the key when it asks.
-- To run the installer again on a PC that is still in the tailnet, for example to change an answer, press Enter at the question about the auth key. The saved Tailscale state is used. If the installer says "Franca could not sign in to your tailnet with the saved Tailscale state", make a new auth key with steps 5 to 8 and run the installer again with that key.
+- If the PC has to join again, for example after a reinstall, make a new key with steps 8 to 12, run the installer again and paste the key when it asks.
+- To run the installer again on a PC that is still in the tailnet, for example to change an answer, press Enter at the question about the auth key. The saved Tailscale state is used. If the installer says "Franca could not sign in to your tailnet with the saved Tailscale state", make a new auth key with steps 8 to 12 and run the installer again with that key.
