@@ -220,7 +220,7 @@ def check_no_links(bundle: Path) -> None:
 # The message when the PC was to sign in with the saved Tailscale state and that failed. docs/health-alerts.md and
 # docs/private-network.md have the same sentence.
 SAVED_STATE_REFUSED = (
-    "Franca could not sign in to your tailnet with the saved Tailscale state. Make a new auth key with steps 5 to 8 of "
+    "Franca could not sign in to your tailnet with the saved Tailscale state. Make a new auth key with steps 8 to 12 of "
     "docs/private-network.md and run the installer again with that key."
 )
 
@@ -233,7 +233,7 @@ def check_tailscale_key(answers: Answers, bundle: Path, run: Run = run_command, 
     name = project or fu.EnvFile(bundle / ".env").read().get("COMPOSE_PROJECT_NAME") or "franca"
     if run(["docker", "volume", "inspect", f"{name}_tailscale-state"]).returncode != 0:
         raise InstallError(
-            "The Tailscale auth key is needed, because this PC has not joined your tailnet yet. Make a key with steps 5 to 8 "
+            "The Tailscale auth key is needed, because this PC has not joined your tailnet yet. Make a key with steps 8 to 12 "
             "of docs/private-network.md (it starts with tskey-auth-) and run the installer again."
         )
 
