@@ -1,5 +1,6 @@
 // The design tokens and the self-hosted fonts in the browser (story E13-002).
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { expectNoAccessibilityViolations } from "./helpers";
 
 const PAPER = { light: "rgb(250, 248, 243)", dark: "rgb(26, 25, 23)" };
