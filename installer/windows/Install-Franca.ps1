@@ -106,7 +106,8 @@ function Test-FrancaBackup {
     This is the case on a new PC, or when Franca is installed again, with the old backup disk.
     #>
     param([Parameter(Mandatory)] [string] $BackupFolder)
-    return [IO.File]::Exists((Join-Path (Join-Path $BackupFolder 'restic') 'config'))
+    # Path.Combine does not look up the drive, as Join-Path does, so a disk that is not connected gives false.
+    return [IO.File]::Exists([IO.Path]::Combine($BackupFolder, 'restic', 'config'))
 }
 
 function ConvertFrom-SecureText {
