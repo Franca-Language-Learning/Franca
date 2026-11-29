@@ -1,4 +1,4 @@
-// Test cases for typescript-html.yaml, run with semgrep --test (see tools/semgrep/run-semgrep.sh).
+// Test cases for typescript-html.yaml, run with semgrep --test (see tools/run-semgrep.sh).
 import React from "react";
 
 export function examples(element: HTMLElement, text: string): React.ReactElement {
@@ -10,6 +10,10 @@ export function examples(element: HTMLElement, text: string): React.ReactElement
   element.insertAdjacentHTML("beforeend", text);
   // ruleid: franca.typescript.inner-html
   document.write(text);
+  // ruleid: franca.typescript.inner-html
+  element["innerHTML"] = text;
+  // ruleid: franca.typescript.inner-html
+  element["outerHTML"] = text;
 
   // ok: franca.typescript.inner-html
   element.textContent = text;

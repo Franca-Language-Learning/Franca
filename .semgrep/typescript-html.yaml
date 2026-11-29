@@ -12,6 +12,8 @@ rules:
     pattern-either:
       - pattern: $ELEMENT.innerHTML = $VALUE
       - pattern: $ELEMENT.outerHTML = $VALUE
+      - pattern: $ELEMENT["innerHTML"] = $VALUE
+      - pattern: $ELEMENT["outerHTML"] = $VALUE
       - pattern: $ELEMENT.insertAdjacentHTML(...)
       - pattern: document.write(...)
       - pattern: document.writeln(...)

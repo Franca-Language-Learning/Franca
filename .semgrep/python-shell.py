@@ -1,4 +1,4 @@
-# Test cases for python-shell.yaml, run with semgrep --test (see tools/semgrep/run-semgrep.sh).
+# Test cases for python-shell.yaml, run with semgrep --test (see tools/run-semgrep.sh).
 import os
 import subprocess
 

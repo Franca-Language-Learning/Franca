@@ -56,7 +56,7 @@ def downgrade() -> None:
     for table, key in KEYS.items():
         condition = " AND ".join(f"{column} = ?" for column in key)
         for values in keys[table]:
-            # nosemgrep: sql-built-from-strings, formatted-sql-query, sqlalchemy-execute-raw-query - table and column names from KEYS, values bound
+            # nosemgrep: sql-built-from-strings - table and column names from KEYS, values bound
             connection.exec_driver_sql(f"DELETE FROM {table} WHERE {condition}", values)  # noqa: S608
 
 
@@ -64,7 +64,7 @@ def _keys_in_file(connection: Connection) -> dict[str, list[tuple[object, ...]]]
     """Reads the keys of the file's rows, by running the file in an empty in-memory database that has the tables as
     they are in the database being changed."""
     placeholders = ", ".join("?" * len(KEYS))
-    # nosemgrep: sql-built-from-strings, formatted-sql-query, sqlalchemy-execute-raw-query - the text added is a list of ? placeholders
+    # nosemgrep: sql-built-from-strings - the text added is a list of ? placeholders
     definitions = connection.exec_driver_sql(
         f"SELECT sql FROM sqlite_master WHERE type = 'table' AND name IN ({placeholders})",  # noqa: S608
         tuple(KEYS),

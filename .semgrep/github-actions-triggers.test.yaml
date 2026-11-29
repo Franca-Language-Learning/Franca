@@ -1,4 +1,4 @@
-# Test cases for github-actions-triggers.yaml, run with semgrep --test (see tools/semgrep/run-semgrep.sh).
+# Test cases for github-actions-triggers.yaml, run with semgrep --test (see tools/run-semgrep.sh).
 name: Example
 on:
   push:
@@ -20,3 +20,15 @@ jobs:
 name: Example with the events in a list
 # ruleid: franca.github-actions.privileged-trigger
 on: [push, pull_request_target]
+---
+name: Example with the key in double quotes
+"on":
+  # ruleid: franca.github-actions.privileged-trigger
+  pull_request_target:
+    types: [opened]
+---
+name: Example with the key in single quotes
+'on':
+  # ruleid: franca.github-actions.privileged-trigger
+  workflow_run:
+    workflows: [CI]

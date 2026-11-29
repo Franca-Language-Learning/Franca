@@ -125,6 +125,12 @@ def test_the_script_runs_semgrep_offline_and_fails_on_findings() -> None:
     assert "--test" in text
 
 
+def test_the_script_checks_the_suppression_comments_before_the_scan() -> None:
+    # Semgrep accepts a suppression comment without a rule or a reason, so tools/check_nosemgrep.py is run first.
+    text = RUN_SEMGREP.read_text(encoding="utf-8")
+    assert text.index("python3 -I tools/check_nosemgrep.py") < text.index('"$semgrep" scan')
+
+
 def test_the_registry_rules_are_pinned_by_commit_and_renovate_reads_the_pin() -> None:
     text = RUN_SEMGREP.read_text(encoding="utf-8")
     managers = [m for m in RENOVATE["customManagers"] if "/^tools/run-semgrep\\.sh$/" in m.get("managerFilePatterns", [])]
@@ -176,7 +182,8 @@ def test_the_guard_job_runs_the_guard_of_the_base_commit_too() -> None:
     runs = [step for step in steps if "run" in step]
     assert runs[0]["run"] == "python3 -I tools/content_guard.py --ci"
     base_step = runs[1]
-    assert base_step["run"] == 'tools/content-guard-from-base.sh "$BASE"'
+    # The script is read from the base commit when the base commit has it (tests in test_content_guard_from_base.py).
+    assert 'git show "$BASE:$script"' in base_step["run"]
     assert base_step["env"]["BASE"] == (
         "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}"
     )

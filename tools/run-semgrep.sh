@@ -10,12 +10,13 @@
 #   - Franca's own rules in .semgrep/, which are tested first with semgrep --test against the test cases next to them;
 #   - the security rules for Python, JavaScript and TypeScript, Dockerfiles and GitHub Actions from the Semgrep
 #     registry's repository (github.com/semgrep/semgrep-rules), fetched at the commit below. They are under the
-#     Semgrep Rules License, which allows them to be used to scan one's own code and does not allow them to be
-#     copied into this repository, so they are kept in ~/.cache/franca and not committed (docs/code-scanning.md).
+#     Semgrep Rules License v1.0, which allows them to be used for one's own internal purposes and does not allow
+#     them to be distributed, so they are kept in ~/.cache/franca and not committed (docs/code-scanning.md).
 #
-# A finding of any severity fails the script. Files that are not scanned are listed in .semgrepignore. Semgrep scans
-# the files that git tracks. Nothing is sent to Semgrep's servers: metrics and the version check are switched off, and
-# in the pipeline Harden-Runner allows github.com (for the rules) and the package index only.
+# A finding of any severity fails the script, and so does a suppression comment without the names of its rules and a
+# reason (tools/check_nosemgrep.py). Files that are not scanned are listed in .semgrepignore. Semgrep scans the files
+# that git tracks. Nothing is sent to Semgrep's servers: metrics and the version check are switched off, and in the
+# pipeline Harden-Runner allows GitHub (for the rules and uv), the Python package index and uv's download site only.
 #
 # Exit codes: 0 no findings, 1 findings or failed rule tests, other codes from uv, git or Semgrep.
 
@@ -42,7 +43,9 @@ semgrep="$root/tools/semgrep/.venv/bin/semgrep"
 
 step "Rules from the Semgrep registry, commit $rules_commit"
 rules="${XDG_CACHE_HOME:-$HOME/.cache}/franca/semgrep-rules-$rules_commit"
-if [ "$(git -C "$rules" rev-parse HEAD 2>/dev/null || true)" != "$rules_commit" ]; then
+# A folder from an earlier run is used again only when it is at the commit and has no changed or added files.
+if [ "$(git -C "$rules" rev-parse HEAD 2>/dev/null || true)" != "$rules_commit" ] \
+    || [ -n "$(git -C "$rules" status --porcelain --untracked-files=all 2>/dev/null || echo unreadable)" ]; then
     rm -rf "$rules"
     mkdir -p "$rules"
     git -C "$rules" init --quiet
@@ -70,6 +73,9 @@ step "Tests of Franca's rules (.semgrep)"
 # Semgrep leaves out folders named .semgrep when it looks for tests from the top of the checkout, so the tests are
 # run from inside the folder.
 (cd .semgrep && "$semgrep" --test --metrics=off --disable-version-check .)
+
+step "Suppression comments"
+python3 -I tools/check_nosemgrep.py
 
 step "Scan"
 "$semgrep" scan --metrics=off --disable-version-check --error --no-autofix "${configs[@]}" .

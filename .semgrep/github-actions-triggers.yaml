@@ -10,8 +10,12 @@ rules:
       category: security
       cwe: "CWE-829: Inclusion of Functionality from Untrusted Control Sphere"
     patterns:
-      - pattern-inside: |
-          on: ...
+      # The pattern with "on" in quotes matches the key in single quotes as well.
+      - pattern-either:
+          - pattern-inside: |
+              on: ...
+          - pattern-inside: |
+              "on": ...
       - pattern-either:
           - pattern: |
               pull_request_target: ...

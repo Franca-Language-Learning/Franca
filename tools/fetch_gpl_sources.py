@@ -345,7 +345,7 @@ def evaluate_apkbuild(text: str, shell: Sequence[str], arch: str) -> Apkbuild:
     prologue = f"CARCH='{arch}' CBUILD='{host}' CHOST='{host}' CTARGET='{host}' srcdir=/nonexistent/src startdir=/nonexistent\n"
     epilogue = "".join(f'\nprintf "%s\\n" "{MARKER}{name}" "${name}"' for name in APKBUILD_VARIABLES)
     environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/nonexistent", "LC_ALL": "C"}
-    # nosemgrep: dangerous-subprocess-use-audit - the image's shell, run in a container with no network
+    # nosemgrep: dangerous-subprocess-use-audit - in the pipeline, the image's shell in a container with no network
     result = subprocess.run(  # noqa: S603 # the shell command is given by the workflow
         list(shell),
         input=prologue + text + "\n" + epilogue + "\n",

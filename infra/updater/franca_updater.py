@@ -167,7 +167,7 @@ def http_fetch(
     request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "franca-updater"})  # noqa: S310
     for seconds in (*RETRY_PAUSES, None):
         try:
-            # nosemgrep: dynamic-urllib-use-detected - the addresses are https and fixed in this module
+            # nosemgrep: dynamic-urllib-use-detected - https only, from the release API or checked against the release page
             with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - the URLs are https and fixed
                 body: bytes = response.read(limit + 1)
                 expected = response.headers.get("Content-Length")

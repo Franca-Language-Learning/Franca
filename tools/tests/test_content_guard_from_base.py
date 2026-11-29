@@ -143,3 +143,65 @@ def test_a_base_commit_without_the_guard_is_an_error(repo: Path, tmp_path: Path)
 
     assert result.returncode == 2
     assert "could not be read from the base commit" in result.stderr
+
+
+# --- the step in content-guard.yml that runs the script
+
+WORKFLOW = SCRIPT.parents[1] / ".github" / "workflows" / "content-guard.yml"
+
+
+def base_guard_step() -> str:
+    import yaml
+
+    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["content-guard"]["steps"]
+    [step] = [step for step in steps if "content-guard-from-base.sh" in step.get("run", "")]
+    run_text: str = step["run"]
+    return run_text
+
+
+def run_step(repo: Path, base: str, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir(exist_ok=True)
+    return subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", base_guard_step()],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": os.environ["PATH"],
+            "GITHUB_EVENT_NAME": "pull_request",
+            "RUNNER_TEMP": str(runner_temp),
+            "HOME": str(repo),
+            "BASE": base,
+        },
+    )
+
+
+def commit_script(repo: Path, text: str) -> None:
+    (repo / "tools").mkdir(exist_ok=True)
+    (repo / "tools" / "content-guard-from-base.sh").write_text(text, encoding="utf-8")
+    git(repo, "add", "tools")
+    git(repo, "commit", "--quiet", "--message", "script")
+
+
+def test_the_step_runs_the_script_of_the_base_commit(repo: Path, tmp_path: Path) -> None:
+    # A pull request that changes the script so that it passes is still checked by the script of the base commit.
+    commit_script(repo, SCRIPT.read_text(encoding="utf-8"))
+    base = commit_guard(repo, "base", exit_code=1)
+    commit_script(repo, "echo weakened script ran\nexit 0\n")
+
+    result = run_step(repo, base, tmp_path)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "base guard ran with --ci" in result.stdout
+    assert "weakened" not in result.stdout
+
+
+def test_the_step_runs_the_script_of_the_checkout_when_the_base_commit_has_none(repo: Path, tmp_path: Path) -> None:
+    base = commit_guard(repo, "base", exit_code=1)
+    commit_script(repo, SCRIPT.read_text(encoding="utf-8"))
+
+    result = run_step(repo, base, tmp_path)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "base guard ran with --ci" in result.stdout

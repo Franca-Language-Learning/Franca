@@ -1,4 +1,4 @@
-# Test cases for python-sql-strings.yaml, run with semgrep --test (see tools/semgrep/run-semgrep.sh).
+# Test cases for python-sql-strings.yaml, run with semgrep --test (see tools/run-semgrep.sh).
 import sqlite3
 
 import sqlalchemy
