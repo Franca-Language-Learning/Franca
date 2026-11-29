@@ -1,0 +1,21 @@
+rules:
+  - id: franca.github-actions.privileged-trigger
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      A workflow started by pull_request_target or workflow_run runs with this repository's token and secrets,
+      while the code or files that it reads can come from a fork. None of Franca's workflows uses these events
+      (docs/package-updates.md). Use pull_request instead.
+    metadata:
+      category: security
+      cwe: "CWE-829: Inclusion of Functionality from Untrusted Control Sphere"
+    patterns:
+      - pattern-inside: |
+          on: ...
+      - pattern-either:
+          - pattern: |
+              pull_request_target: ...
+          - pattern: |
+              workflow_run: ...
+          - pattern: pull_request_target
+          - pattern: workflow_run

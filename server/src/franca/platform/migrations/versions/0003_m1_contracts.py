@@ -60,6 +60,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     connection = op.get_bind()
     for column in ("grammar_switch", "english_switch", "en_marks"):
+        # nosemgrep: sql-built-from-strings, formatted-sql-query, sqlalchemy-execute-raw-query - the column names are the constants on the line above
         connection.exec_driver_sql(f"ALTER TABLE identity_preferences DROP COLUMN {column}")
     connection.exec_driver_sql(
         "ALTER TABLE identity_preferences ADD COLUMN english_layer INTEGER NOT NULL DEFAULT 1 CHECK (english_layer IS NULL OR english_layer IN (0, 1))"

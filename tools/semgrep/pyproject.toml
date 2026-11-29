@@ -1,0 +1,20 @@
+# The Semgrep command-line program, for tools/run-semgrep.sh and the job "Semgrep" in .github/workflows/ci.yml (an M0
+# gate, audit finding SUPPLY-01). It has its own environment and lockfile, so that its packages are kept apart from the
+# app's. Semgrep is LGPL-2.1-or-later. It is run in the pipeline and on developers' computers, and nothing from it goes
+# into the images.
+[project]
+name = "franca-semgrep"
+version = "0"
+requires-python = ">=3.12"
+dependencies = ["semgrep==1.186.0"]
+
+[tool.uv]
+package = false
+# The same supply-chain rules as in the root pyproject.toml: no release younger than seven days is installed, and
+# packages are installed from built wheels only. The uv version is the one pinned in the root pyproject.toml.
+exclude-newer = "7 days"
+no-build = true
+
+# A workspace of its own, so that uv does not take this folder for a member of the workspace in the root pyproject.toml.
+[tool.uv.workspace]
+members = []

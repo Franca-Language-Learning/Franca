@@ -167,6 +167,7 @@ def http_fetch(
     request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "franca-updater"})  # noqa: S310
     for seconds in (*RETRY_PAUSES, None):
         try:
+            # nosemgrep: dynamic-urllib-use-detected - the addresses are https and fixed in this module
             with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - the URLs are https and fixed
                 body: bytes = response.read(limit + 1)
                 expected = response.headers.get("Content-Length")
@@ -212,6 +213,7 @@ Run = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
 def run_command(command: Sequence[str], timeout: float = 900) -> subprocess.CompletedProcess[str]:
+    # nosemgrep: dangerous-subprocess-use-audit - a list of arguments from this module, run without a shell
     return subprocess.run(list(command), capture_output=True, text=True, timeout=timeout, check=False)  # noqa: S603
 
 
@@ -465,6 +467,7 @@ def health_probe(url: str) -> Probe:
 
     def probe() -> str | None:
         try:
+            # nosemgrep: dynamic-urllib-use-detected - a fixed address inside the bundle
             with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310 - a fixed address inside the bundle
                 answer = json.loads(response.read(10_000))
                 return str(answer.get("version")) if answer.get("status") == "ok" else None
@@ -500,6 +503,7 @@ def docker_api_probe(docker_host: str) -> DockerApiProbe:
 
     def probe() -> str | None:
         try:
+            # nosemgrep: dynamic-urllib-use-detected - a fixed address inside the bundle
             with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310 - a fixed address inside the bundle
                 answer = response.read(100)
         except (OSError, http.client.HTTPException, ValueError) as error:
@@ -567,6 +571,7 @@ def check_bundle(folder: Path) -> None:
 
 
 def _post(request: urllib.request.Request) -> None:
+    # nosemgrep: dynamic-urllib-use-detected - a fixed address inside the bundle
     with urllib.request.urlopen(request, timeout=10):  # noqa: S310 - a fixed address inside the bundle
         pass
 

@@ -1,0 +1,11 @@
+# Files and folders that Semgrep does not scan (tools/run-semgrep.sh, docs/code-scanning.md). With this file in place,
+# Semgrep's own default list is not used, so the parts of that list that apply here are repeated. Semgrep scans the
+# files that git tracks, so build output and installed packages are left out anyway.
+
+# Tests and test helpers, as in Semgrep's default list. They run in the pipeline only, and many of them start
+# programs or build SQL on purpose.
+tests/
+e2e/
+
+# Franca's rules and their test cases, which break the rules on purpose. They are run with semgrep --test.
+.semgrep/

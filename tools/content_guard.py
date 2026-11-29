@@ -484,6 +484,7 @@ def _lfs_content(root: Path, path: str, pointer: bytes) -> bytes | None:
     """
     command = ["git", *GIT_SETTINGS, "-C", str(root), "lfs", "smudge", "--", path]
     try:
+        # nosemgrep: dangerous-subprocess-use-audit - git with arguments from this script, run without a shell
         result = subprocess.run(command, input=pointer, capture_output=True, env={**_git_env(), "GIT_TERMINAL_PROMPT": "0"}, timeout=600)
     except OSError:  # git is missing
         return None
@@ -498,6 +499,7 @@ def _checkout_blobs(root: Path, shas: Iterable[str]) -> Iterator[tuple[str, byte
     """Reads files from the object store of a checkout, one at a time, so that large media files are not all in memory
     at once. git cat-file sends each object as soon as it is asked for."""
     command = ["git", *GIT_SETTINGS, "-C", str(root), "cat-file", "--batch"]
+    # nosemgrep: dangerous-subprocess-use-audit - git with arguments from this script, run without a shell
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=_git_env()) as process:
         assert process.stdin is not None and process.stdout is not None
         for sha in dict.fromkeys(shas):

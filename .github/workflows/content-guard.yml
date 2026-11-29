@@ -14,6 +14,12 @@ on:
 
 permissions: {}
 
+# Steps are run with bash -eo pipefail, so a command that fails on the left of a pipe fails the step (audit finding
+# SUPPLY-09). Without this, a run: step is run with bash -e only.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   content-guard:
     name: Content guard
@@ -36,3 +42,14 @@ jobs:
         env:
           FRANCA_FINGERPRINT_KEY: ${{ secrets.FRANCA_FINGERPRINT_KEY }}
         run: python3 -I tools/content_guard.py --ci
+      # The step above runs the guard of the commit under test, so a change to the guard, the fingerprints or the
+      # allowed-media list would be checked by its own changed files (audit finding SUPPLY-04). The guard and its two
+      # lists from the base commit are run on the same commits as well. For a pull request and the merge queue the base
+      # commit is required; a push without one and the weekly run are skipped with a message. A change that adds an
+      # entry to the allowed-media list and the matching file in the same pull request is stopped here, so the list is
+      # changed in a pull request of its own first (docs/repository-split.md).
+      - name: Check the new commits again with the guard of the base commit
+        env:
+          FRANCA_FINGERPRINT_KEY: ${{ secrets.FRANCA_FINGERPRINT_KEY }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: tools/content-guard-from-base.sh "$BASE"

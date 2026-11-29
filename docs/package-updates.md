@@ -65,7 +65,7 @@ A tag such as `python:3.14.10-slim-trixie` or `v0.19.1` can be moved to other co
 |---|---|---|
 | Base images in the Dockerfiles, including `COPY --from` images such as uv | `image:tag@sha256:...` | The Dockerfile manager |
 | Helper images in `infra/compose.yaml` | `image:tag@sha256:...` | The Compose manager |
-| Images in the scripts and workflows, including the BuildKit builder of the release | `image:tag@sha256:...` with a `# renovate: image` comment | The custom managers in `.github/renovate.json` |
+| Images in the scripts and workflows, including the BuildKit builder of the release | `image:tag@sha256:...` with a `# renovate: image` comment | The custom managers in `.github/renovate.json`. Updates to the BuildKit image are reviewed before they are merged, because the signed images are built in it |
 | Source code cloned in the Dockerfiles | The release tag, and a check of the commit it points to | The custom manager for cloned sources. These updates are reviewed before they are merged |
 | Chromium for the browser tests | Playwright's image, by digest | Grouped with `@playwright/test`, because the versions have to match |
 | pnpm | The version and its SHA-512 in `packageManager` in `package.json`. The hash is checked by Corepack in the pipeline and in `caddy.Dockerfile` | The npm manager |
@@ -73,7 +73,9 @@ A tag such as `python:3.14.10-slim-trixie` or `v0.19.1` can be moved to other co
 | gitleaks (in the pipeline and by `scripts/check`), and Grype, Syft, OSV-Scanner and PSScriptAnalyzer (in the pipeline) | The version and the SHA-256 of the release file in `tools/programs.txt`. The download is checked by `tools/install_program.py` | The custom manager for `tools/programs.txt`, which updates the version and the hash together. These updates are reviewed before they are merged (see below) |
 | Pester, downloaded in the pipeline | The version and the SHA-256 of the `.nupkg` file in `tools/programs.txt` | The custom manager for PowerShell Gallery modules. Renovate updates the version, and the hash is updated with `tools/update_pester_hash.py` (see below). These updates are reviewed before they are merged |
 | cosign in the installer | The version in the address and the SHA-256 of the file | The custom manager for the installer's programs, which updates the version and the hash together. The download is checked against the hash in the Container bundle job. These updates are reviewed before they are merged |
-| GitHub Actions | The full commit SHA, with the tag in a comment | The GitHub Actions manager |
+| GitHub Actions | The full commit SHA, with the tag in a comment | The GitHub Actions manager. The actions are updated together in one pull request. When the pull request updates an action that is used in `release.yml`, it is reviewed before it is merged, because the release jobs build, sign and attest the images |
+| Semgrep, in the pipeline and by `tools/run-semgrep.sh` | The version and the SHA-256 of each file in `tools/semgrep/uv.lock` | The PyPI and uv managers. These updates are reviewed before they are merged (`docs/code-scanning.md`) |
+| The Semgrep registry's rules | The commit in `rules_commit` in `tools/run-semgrep.sh` | The custom manager for that line, once a month. These updates are reviewed before they are merged, and the person who reviews checks that the commit is at least seven days old |
 
 Franca's own images are named by digest in the release file, which is read by the installer and the updater.
 
