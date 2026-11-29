@@ -18,6 +18,10 @@ HTTPS_ONLY = ["tcp:443"]
 # Ports of the PC and the bundle that are not for the tailnet: SSH, plain HTTP, Caddy's loopback port and Gatus.
 OTHER_PORTS = {22, 80, 8080, 8081}
 PLACEHOLDER_DOMAIN = "@example.com"
+# The policy in the document is fixed text, so its grants are checked whole: any other selector that reaches franca,
+# such as autogroup:tagged, its tailnet address, a hosts alias or a CIDR range, is refused.
+THE_GRANT = {"src": ["group:franca-learners"], "dst": [FRANCA_TAG], "ip": HTTPS_ONLY}
+THE_SECTIONS = {"groups", "tagOwners", "grants", "tests"}
 
 
 def strip_hujson(text: str) -> str:
@@ -74,6 +78,11 @@ def addresses_in(policy: dict[str, Any]) -> list[str]:
 def test_hujson_comments_and_trailing_commas_are_removed() -> None:
     text = '{\n  // a comment\n  "a": "http://x", /* block */ "b": [1, 2,],\n}'
     assert json.loads(strip_hujson(text)) == {"a": "http://x", "b": [1, 2]}
+
+
+def test_the_policy_has_one_grant_and_no_other_sections(policy: dict[str, Any]) -> None:
+    assert policy["grants"] == [THE_GRANT]
+    assert set(policy) == THE_SECTIONS
 
 
 def test_there_is_no_tailscale_ssh(policy: dict[str, Any]) -> None:
@@ -143,3 +152,56 @@ def test_the_addresses_are_placeholders(policy: dict[str, Any]) -> None:
     assert addresses
     for address in addresses:
         assert address.endswith(PLACEHOLDER_DOMAIN), f"{address} is not a placeholder address"
+
+
+POLICY_CHECKS = [
+    test_the_policy_has_one_grant_and_no_other_sections,
+    test_there_is_no_tailscale_ssh,
+    test_the_policy_uses_grants_only,
+    test_franca_cannot_open_connections,
+    test_only_https_is_open_to_franca,
+    test_franca_is_reached_by_a_named_group_only,
+    test_a_persons_devices_cannot_reach_each_other,
+    test_funnel_exit_nodes_and_routes_cannot_be_approved_by_the_policy,
+    test_the_tag_belongs_to_admins,
+    test_the_policy_tests_check_https_and_the_other_ports,
+    test_the_addresses_are_placeholders,
+]
+
+ALL_PORTS = ["*"]
+LEARNERS = ["group:franca-learners"]
+
+
+def with_grant(grant: dict[str, Any]) -> Any:
+    def mutate(policy: dict[str, Any]) -> None:
+        policy["grants"].append(grant)
+
+    return mutate
+
+
+def with_host_alias(policy: dict[str, Any]) -> None:
+    policy["hosts"] = {"franca-pc": "100.101.102.103"}
+    policy["grants"].append({"src": LEARNERS, "dst": ["franca-pc"], "ip": ALL_PORTS})
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        with_grant({"src": LEARNERS, "dst": ["autogroup:tagged"], "ip": ALL_PORTS}),
+        with_grant({"src": LEARNERS, "dst": ["100.101.102.103"], "ip": ALL_PORTS}),
+        with_host_alias,
+        with_grant({"src": LEARNERS, "dst": ["100.64.0.0/10"], "ip": ALL_PORTS}),
+        with_grant({"src": ["autogroup:member"], "dst": ["autogroup:member"], "ip": ALL_PORTS}),
+    ],
+    ids=["autogroup-tagged", "tailnet-address", "hosts-alias", "cidr", "member-to-member"],
+)
+def test_a_policy_that_opens_more_is_refused(policy: dict[str, Any], mutate: Any) -> None:
+    changed = json.loads(json.dumps(policy))
+    mutate(changed)
+    refused = []
+    for check in POLICY_CHECKS:
+        try:
+            check(changed)
+        except AssertionError:
+            refused.append(check.__name__)
+    assert refused, "no check refuses the changed policy"
