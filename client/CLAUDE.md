@@ -4,6 +4,7 @@
 - Features go in `src/features/<name>/`. A feature may import another feature only through that feature's `index.ts` or `index.tsx`. `pnpm --filter @franca/client boundaries` checks this.
 - Shared components are typed with their entry in `contracts/ui/components.ts`. A change to those props is a change to the contract.
 - Browser tests are in `e2e/` and run with `pnpm --filter @franca/client e2e` against the built client and the real server. Put a Chromium path in FRANCA_CHROMIUM if Playwright's own Chromium is not installed.
+- The look of the app is in `src/theme/`: the design tokens as CSS custom properties in `tokens.css` (light and dark with `light-dark()`), the self-hosted fonts in `fonts.css`, and the element defaults in `base.css`. Use the tokens, not colour values or pixel sizes. `tokens.ts` has the tokens by the names in the component contract. `src/theme/tokens.test.ts` checks the contrast of the colour pairs, so a new text or line colour goes into its lists. A new font face comes from an `@fontsource` package, pinned to an exact version.
 - Accessibility: every component has a test with an axe check (`expectNoAxeViolations` in `src/testing/axe.ts`), and interactive components are built with React Aria Components. The browser tests check pages with `expectNoAccessibilityViolations` in `e2e/helpers.ts`.
 - Sign-in messages that are used on several pages are in `src/account/messages.tsx`, and the date format is in `src/format.ts`.
 - Interface text follows the writing rules in the language-standard skill and is reviewed by an independent agent.

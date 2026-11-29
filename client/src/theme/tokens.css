@@ -1,0 +1,118 @@
+/*
+ * Franca's design tokens (story E13-002), from the design language agreed on 11 November.
+ *
+ * Colours are written as light-dark(<light>, <dark>). The theme is the one chosen on the device, unless the html
+ * element has data-theme="light" or data-theme="dark". Vite writes light-dark() as custom properties on the html
+ * element, so data-theme and color-scheme have no effect on an inner element. The pairs of text and background
+ * colours are checked against WCAG 2.2 AA in src/theme/tokens.test.ts: 4.5:1 for text, 3:1 for lines.
+ *
+ * The names of the spaces, surfaces, colours of the kinds of language and underlines are the names in
+ * contracts/ui/components.ts (Space, Surface, LanguageKind, Underline and Feedback). src/theme/tokens.ts maps them
+ * to these properties.
+ */
+
+:root {
+  color-scheme: light dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root {
+  /* Interface text is ink on paper. */
+  --color-paper: light-dark(#FAF8F3, #1A1917);
+  --color-ink: light-dark(#1F1C18, #ECE8E1);
+  /* The label of a button that is filled with ink. */
+  --color-on-ink: var(--color-paper);
+  --color-muted: light-dark(#6E685F, #9F988D);
+
+  /* A colour for each kind of language. The rule colour is for the rule accent, and rule text has its own colour. */
+  --color-word: light-dark(#2546A8, #9DB2F2);
+  --color-rule: light-dark(#A86F00, #C28A22);
+  --color-rule-text: light-dark(#835800, #DDA84A);
+  --color-sound: light-dark(#B83A22, #EF8F78);
+  /* All English, EN marks included. */
+  --color-english: light-dark(#5A5F6E, #A5AAB8);
+
+  /* Frames of outline buttons and fields, at 3:1 against the backgrounds. Not for text, placeholders included. */
+  --color-line: light-dark(#8A8277, #7A7368);
+
+  /* Surfaces. Your turn is where the learner answers, one per screen, with the primary button in it. */
+  --surface-paper: var(--color-paper);
+  --surface-your-turn: light-dark(#F1EDE4, #262420);
+  /* Not visible, except with forced colours, where the background is replaced and the border is drawn. */
+  --surface-your-turn-edge: var(--line-width) solid transparent;
+  --surface-rule-wash: light-dark(#F7EEDB, #2A2418);
+  --surface-rule-wash-edge: var(--edge-width) solid var(--color-rule);
+  --surface-reference: var(--color-paper);
+  --surface-reference-edge: var(--line-width) solid var(--color-line);
+  /* Hints are a white strip with an ochre left edge. */
+  --surface-hint: light-dark(#FFFFFF, #222120);
+  --surface-hint-edge: var(--edge-width) solid var(--color-rule);
+
+  /* A correct answer has an ink tick and the verdict word in weight 600, with no colour. There is no error colour. */
+  --feedback-correct-color: var(--color-ink);
+  --feedback-correct-weight: var(--font-weight-verdict);
+
+  /* Underlines, for text-decoration. */
+  --underline-link: underline var(--line-width) solid var(--color-ink);
+  --underline-tappable-word: underline 2px dotted var(--color-word);
+  --underline-grammar-focus: underline 3px solid var(--color-rule);
+  --underline-sound-to-watch: underline 2px dashed var(--color-sound);
+  --underline-corrected: line-through var(--line-width) solid var(--color-muted);
+  --underline-offset: 0.2em;
+
+  /* Lines and edges. */
+  --line-width: 1px;
+  --edge-width: 0.25rem;
+  --radius-s: 0.25rem;
+  --radius-m: 0.5rem;
+
+  /* The focus ring is ink, which is at least 3:1 on the surfaces. */
+  --focus-ring-color: var(--color-ink);
+  --focus-ring: 2px solid var(--focus-ring-color);
+  --focus-ring-offset: 2px;
+
+  /* Fonts. Literata for the language being learnt, Jost for the interface and English, and Noto for the scripts
+     that the two do not have. */
+  --font-interface: "Jost", "Noto Sans Arabic", system-ui, sans-serif;
+  --font-course: "Literata", "Noto Sans Arabic", Georgia, serif;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  /* For a verdict word or the current item in a list, and nothing else. */
+  --font-weight-verdict: 600;
+
+  /* Type sizes, from 16 px at a 320 px wide screen to 18 px at 1240 px, in steps of 1.2 rising to 1.25. */
+  --text-s: clamp(0.8333rem, 0.8101rem + 0.1159vw, 0.9rem);
+  --text-m: clamp(1rem, 0.9565rem + 0.2174vw, 1.125rem);
+  --text-l: clamp(1.2rem, 1.128rem + 0.3587vw, 1.406rem);
+  --text-xl: clamp(1.44rem, 1.329rem + 0.5527vw, 1.758rem);
+  --text-2xl: clamp(1.728rem, 1.565rem + 0.8161vw, 2.197rem);
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+  --measure: 66ch;
+
+  /* Spacing, in proportion to the body text size. */
+  --space-3xs: clamp(0.25rem, 0.2391rem + 0.05435vw, 0.2812rem);
+  --space-2xs: clamp(0.5rem, 0.4783rem + 0.1087vw, 0.5625rem);
+  --space-xs: clamp(0.75rem, 0.7174rem + 0.163vw, 0.8438rem);
+  --space-s: clamp(1rem, 0.9565rem + 0.2174vw, 1.125rem);
+  --space-m: clamp(1.5rem, 1.435rem + 0.3261vw, 1.688rem);
+  --space-l: clamp(2rem, 1.913rem + 0.4348vw, 2.25rem);
+  --space-xl: clamp(3rem, 2.87rem + 0.6522vw, 3.375rem);
+  --space-2xl: clamp(4rem, 3.826rem + 0.8696vw, 4.5rem);
+}
+
+/* More contrast, when the learner asks for it on the device. */
+@media (prefers-contrast: more) {
+  :root {
+    --color-muted: var(--color-ink);
+    --color-english: var(--color-ink);
+    --color-line: var(--color-ink);
+  }
+}
