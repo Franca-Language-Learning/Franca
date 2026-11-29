@@ -1,0 +1,60 @@
+# The speech container's Python project (GPL-3.0-or-later, see LICENSE). It is kept out of the root uv workspace
+# (exclude in ../pyproject.toml), so its packages have a lockfile of their own, uv.lock in this folder.
+[project]
+name = "franca-speech"
+version = "0.1.0"
+description = "Franca's speech container: speech recognition, voice activity detection and synthetic speech."
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+license = "GPL-3.0-or-later"
+dependencies = [
+    # One major version, so that a new major release is installed only after a review (decision record 0005).
+    "sherpa-onnx>=2,<3",
+    # Used only for piper.phonemize_espeak, Piper's espeak-ng phonemizer, which was piper_phonemize before
+    # (decision record 0005). The test also uses its PiperVoice to compare sherpa-onnx's speech with Piper's.
+    "piper-tts>=1.8,<2",
+    "numpy>=2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[tool.uv]
+# The same supply-chain rules as the root pyproject.toml: no release younger than seven days, and wheels only.
+exclude-newer = "7 days"
+no-build = true
+required-version = "==0.11.32" # renovate: datasource=github-releases depName=astral-sh/uv
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+pythonpath = ["."]
+markers = ["models: needs the downloaded models (FRANCA_SPEECH_MODELS names their folder)"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py314"
+# fetch_models.py runs with the python3 of the GitHub runner, so it is kept to Python 3.10 syntax.
+per-file-target-version = { "runtime_test/fetch_models.py" = "py310" }
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "S", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["runtime_test", "tests"]
+
+[[tool.mypy.overrides]]
+# Neither package has type information.
+module = ["sherpa_onnx", "sherpa_onnx.*", "piper", "piper.*"]
+ignore_missing_imports = true

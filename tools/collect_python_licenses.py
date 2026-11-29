@@ -14,7 +14,11 @@ and this is noted on the package's line in packages.txt. The SBOMs name the lice
 have their licence texts.
 
 The collection stops with exit code 1 if a package has no licence file, because its notice would be missing from the
-image. Only the Python standard library is used.
+image. A package whose wheel has no licence file, but which is built from the same source as another installed package,
+can be given that package's files with --licence-from NAME=OTHER, for example sherpa-onnx-core=sherpa-onnx in the
+speech image. A package that has its licence file somewhere else, such as onnxruntime in its package folder, can be
+given the file with --licence-file NAME=PATH. Both are for packages whose licence a person has read. Only the Python
+standard library is used.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ import argparse
 import re
 import shutil
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from importlib.metadata import Distribution, distributions
 from pathlib import Path, PurePosixPath
 
@@ -76,14 +80,40 @@ def licence_name(distribution: Distribution) -> str:
     return " / ".join(classifiers) or "see the licence files"
 
 
-def collect(paths: Iterable[str] | None, out: Path) -> None:
-    """Copies the licence files of the packages found on the given paths (or on sys.path) into out."""
-    found = distributions(path=list(paths)) if paths is not None else distributions()
+def normalised(name: str) -> str:
+    """A package name as pip compares names (PEP 503): lower case, with runs of -, _ and . as one -."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def collect(
+    paths: Iterable[str] | None,
+    out: Path,
+    licence_from: Mapping[str, str] | None = None,
+    licence_files_for: Mapping[str, Sequence[Path]] | None = None,
+) -> None:
+    """Copies the licence files of the packages found on the given paths (or on sys.path) into out.
+
+    For a package with no licence file in .dist-info, licence_from names the installed package whose files it takes,
+    and licence_files_for names its licence files on disk.
+    """
+    found = sorted(distributions(path=list(paths)) if paths is not None else distributions(), key=lambda d: d.metadata["Name"].lower())
+    by_name = {normalised(distribution.metadata["Name"]): distribution for distribution in found}
+    sources = {normalised(name): normalised(other) for name, other in (licence_from or {}).items()}
+    named_files = {normalised(name): list(files) for name, files in (licence_files_for or {}).items()}
     lines: list[str] = []
     missing: list[str] = []
-    for distribution in sorted(found, key=lambda d: d.metadata["Name"].lower()):
+    for distribution in found:
         name, version = distribution.metadata["Name"], distribution.version
         files = licence_files(distribution)
+        source_note = ""
+        other = by_name.get(sources.get(normalised(name), ""))
+        if not files and other is not None:
+            files = licence_files(other)
+            source_note = f" (the licence files of {other.metadata['Name']}, which is built from the same source)"
+            distribution = other
+        elif not files and named_files.get(normalised(name)):
+            files = [(PurePosixPath(path.name), path) for path in named_files[normalised(name)]]
+            source_note = " (licence files named in the image build)"
         if not files:
             missing.append(f"{name} {version}")
             continue
@@ -94,7 +124,7 @@ def collect(paths: Iterable[str] | None, out: Path) -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
         sbom_note = f" (compiled libraries listed in {SBOM_FOLDER}/)" if sboms else ""
-        lines.append(f"{name} {version}: {licence_name(distribution)}{sbom_note}")
+        lines.append(f"{name} {version}: {licence_name(distribution)}{source_note}{sbom_note}")
     if missing:
         raise MissingLicenceError("These packages have no licence file: " + ", ".join(missing))
     out.mkdir(parents=True, exist_ok=True)
@@ -105,9 +135,29 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("out", type=Path, help="the folder to write the licence files to")
     parser.add_argument("--path", action="append", help="a site-packages folder to read instead of sys.path")
+    parser.add_argument(
+        "--licence-from",
+        action="append",
+        default=[],
+        metavar="NAME=OTHER",
+        help="use the licence files of OTHER for NAME, a package built from the same source whose wheel has none",
+    )
+    parser.add_argument(
+        "--licence-file",
+        action="append",
+        default=[],
+        metavar="NAME=PATH",
+        help="a licence file of NAME, a package whose wheel has none in .dist-info (can be given more than once)",
+    )
     arguments = parser.parse_args(argv)
     try:
-        collect(arguments.path, arguments.out)
+        pairs = [entry.split("=", 1) for entry in arguments.licence_from + arguments.licence_file]
+        if any(len(pair) != 2 for pair in pairs):
+            parser.error("--licence-from and --licence-file take NAME=VALUE")
+        named: dict[str, list[Path]] = {}
+        for name, path in pairs[len(arguments.licence_from) :]:
+            named.setdefault(name, []).append(Path(path))
+        collect(arguments.path, arguments.out, dict(pairs[: len(arguments.licence_from)]), named)
     except MissingLicenceError as error:
         print(error, file=sys.stderr)
         return 1

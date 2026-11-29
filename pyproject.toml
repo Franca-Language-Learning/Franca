@@ -1,6 +1,9 @@
 # The uv workspace for Franca's Python packages. Each member has its own pyproject.toml.
 [tool.uv.workspace]
 members = ["server"]
+# The speech container has its own project and lockfile (speech/pyproject.toml), because it is GPL-3.0-or-later and its
+# packages are kept apart from the app's.
+exclude = ["speech"]
 
 [tool.uv]
 # Supply-chain rules (story E01-004): no release younger than seven days is installed,

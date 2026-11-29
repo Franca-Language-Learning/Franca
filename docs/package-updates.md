@@ -85,7 +85,7 @@ A download by `tools/install_program.py` that fails with a connection error, a t
 
 Grype and Syft run in the release job that signs the images, cosign checks the signatures of Franca's images, and gitleaks, OSV-Scanner, PSScriptAnalyzer and Pester check the code. With a hash pin, a release file that is replaced after it is published is noticed, and a bad release that is still there after seven days is not. For this reason Renovate does not merge updates to these programs. Its pull requests have the label `needs-review` and wait for a person, who reads the release notes and checks that the release comes from the usual publisher before merging. A pull request that changes the hash of a program without changing its version means that a release file was replaced, and is not merged either.
 
-There are no model files yet. The speech models (epic E09) will be pinned by hash in the same way.
+The speech models are pinned by hash in the same way, in `speech/models.txt` (story E09-011, decision record 0005). They are downloaded by `speech/runtime_test/fetch_models.py`, which also refuses a file that the server dates less than seven days ago. Renovate does not update the models. A person changes a line, checks the release and its date, and the change is reviewed before it is merged.
 
 ### Updating the hash of Pester
 
