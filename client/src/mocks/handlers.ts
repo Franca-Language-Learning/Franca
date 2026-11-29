@@ -23,7 +23,7 @@ interface Contract {
 
 export const contract = parse(contractText) as Contract;
 
-const METHODS = { get: http.get, post: http.post, put: http.put, patch: http.patch, delete: http.delete } as const;
+const METHODS = { get: http.get, head: http.head, post: http.post, put: http.put, patch: http.patch, delete: http.delete } as const;
 
 function resolve(schema: Schema | undefined): Schema | undefined {
   const name = schema?.$ref?.split("/").pop();
@@ -47,6 +47,8 @@ export function handlersFromContract(): HttpHandler[] {
         route(path.replace(/\{(\w+)\}/g, ":$1"), () =>
           noContent
             ? new HttpResponse(null, { status: 204 })
+            : method === "head"
+            ? new HttpResponse(null, { status: 200 })
             : example === undefined
             ? HttpResponse.json({ detail: "The contract has no example for this response" }, { status: 501 })
             : HttpResponse.json(example as Parameters<typeof HttpResponse.json>[0]),

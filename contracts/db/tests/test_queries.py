@@ -66,6 +66,7 @@ def test_queries_file_has_the_main_read_paths():
         "due_reviews",
         "bridge_candidates",
         "mixed_run_updates_today",
+        "schedule_updates_today",
         "open_lookups",
         "verb_chart_by_form",
         "mistakes_per_rule",

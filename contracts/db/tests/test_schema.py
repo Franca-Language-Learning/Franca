@@ -1035,3 +1035,73 @@ def test_games_are_activity_types(db):
 def test_game_results_can_be_shared_with_the_partner(world, db):
     alex = make_learner(db, "Alex")
     db.execute("INSERT INTO partner_share VALUES (?, ?, ?, 'game_results', ?)", (world["learner"], alex, world["pack"], T0))
+
+
+# ---------------------------------------------------------------------------
+# Behaviour: lesson runs (M1 contract, decision record 0004)
+# ---------------------------------------------------------------------------
+
+
+def lesson_run(con, enrolment_id, mode="learn") -> int:
+    return con.execute(
+        "INSERT INTO study_session (uuid, enrolment_id, kind, pack_version, device_kind, started_at, lesson_mode) "
+        "VALUES (?, ?, 'lesson', '1.0.0', 'desktop', ?, ?)",
+        (new_uuid(), enrolment_id, T0, mode),
+    ).lastrowid
+
+
+def test_a_lesson_run_has_a_mode_and_other_sessions_have_none(world, db):
+    for mode in ("learn", "redo", "preview"):
+        lesson_run(db, world["enrolment"], mode)
+    for bad in ("later", None):
+        with pytest.raises(sqlite3.IntegrityError):
+            lesson_run(db, world["enrolment"], bad)
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute(
+            "INSERT INTO study_session (uuid, enrolment_id, kind, pack_version, device_kind, started_at, lesson_mode) "
+            "VALUES (?, ?, 'review', '1.0.0', 'desktop', ?, 'learn')",
+            (new_uuid(), world["enrolment"], T0),
+        )
+
+
+def test_a_difficulty_rating_is_for_lesson_runs_only(world, db):
+    run = lesson_run(db, world["enrolment"])
+    db.execute("UPDATE study_session SET difficulty_rating = 'too_hard' WHERE session_id = ?", (run,))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE study_session SET difficulty_rating = 'boring' WHERE session_id = ?", (run,))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE study_session SET difficulty_rating = 'too_easy' WHERE session_id = ?", (session(db, world["enrolment"]),))
+
+
+def test_an_activity_is_done_once_in_a_run_and_goes_with_the_run(world, db):
+    run = lesson_run(db, world["enrolment"])
+    activity = item(db, world["pack"], "fx:lesson:a1-u05-l03#rule-card", "activity")
+    done = "INSERT INTO study_activity_completion (session_id, activity_item_id, done_at) VALUES (?, ?, ?)"
+    db.execute(done, (run, activity, T0))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute(done, (run, activity, ts(11, 9)))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute(done, (run, activity + 1000, T0))
+    db.execute("DELETE FROM study_session WHERE session_id = ?", (run,))
+    assert db.execute("SELECT count(*) FROM study_activity_completion").fetchone() == (0,)
+
+
+def test_feedback_names_the_gap_it_is_about(world, db):
+    a = attempt(db, session(db, world["enrolment"]), world["brood"])
+    insert = "INSERT INTO checking_feedback (attempt_id, position, layer, message_en, slot) VALUES (?, ?, 'accepted_answer', 'Fixture.', ?)"
+    db.execute(insert, (a, 1, 1))
+    db.execute("INSERT INTO checking_feedback (attempt_id, position, layer, message_en) VALUES (?, 2, 'accepted_answer', 'Fixture.')", (a,))
+    assert db.execute("SELECT slot FROM checking_feedback ORDER BY position").fetchall() == [(1,), (0,)]
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute(insert, (a, 3, -1))
+
+
+def test_display_preferences_have_defaults_and_allowed_values(world, db):
+    # One column for the header EN switch: english_switch took the place of english_layer in migration 0003.
+    assert "english_layer" not in {row[1] for row in db.execute("PRAGMA table_info(identity_preferences)")}
+    db.execute("INSERT INTO identity_preferences (learner_id, updated_at) VALUES (?, ?)", (world["learner"], T0))
+    assert db.execute("SELECT en_marks, english_switch, grammar_switch FROM identity_preferences").fetchone() == ("everywhere", 0, 0)
+    db.execute("UPDATE identity_preferences SET en_marks = 'content_only', english_switch = 1, grammar_switch = 1")
+    for column, bad in (("en_marks", "sometimes"), ("english_switch", 2), ("grammar_switch", -1)):
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(f"UPDATE identity_preferences SET {column} = ?", (bad,))

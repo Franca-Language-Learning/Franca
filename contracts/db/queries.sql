@@ -4,8 +4,9 @@
 -- no table is read from start to end.
 
 -- name: due_reviews
--- Cards due now for one course, oldest due first. Cards for items that are not in the
--- active pack version are left out.
+-- Cards due for one course, oldest due first. Cards for items that are not in the
+-- active pack version are left out. For the review queue, :now is the end of the learner's
+-- day: the next day_starts_hour in their time zone (decision record 0004).
 SELECT c.card_id, c.item_id, c.direction, c.form_type, c.due_at, c.stability, c.difficulty
 FROM memory_card c
 JOIN study_enrolment e ON e.enrolment_id = c.enrolment_id
@@ -45,6 +46,16 @@ FROM memory_review_log r
 JOIN memory_card c ON c.card_id = r.card_id
 WHERE c.enrolment_id = :enrolment_id AND c.item_id = :item_id
   AND r.review_day = :today AND r.context = 'practice_mixed' AND r.grade_source <> 'override';
+
+-- name: schedule_updates_today
+-- How many answers changed the schedule of any card of this item in the learner's day, in
+-- any context. Practice on a card that is not due (a redo, a preview or a mixed run) changes
+-- the schedule only when this is 0. An answer to a card that is due changes it whatever this is.
+SELECT count(*) AS updates_today
+FROM memory_review_log r
+JOIN memory_card c ON c.card_id = r.card_id
+WHERE c.enrolment_id = :enrolment_id AND c.item_id = :item_id
+  AND r.review_day = :today AND r.grade_source <> 'override';
 
 -- name: open_lookups
 -- Looked-up words not yet put into a review.
