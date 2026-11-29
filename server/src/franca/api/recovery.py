@@ -155,13 +155,19 @@ def recovery_router(settings: Settings) -> APIRouter:
             with engine.begin() as connection:
                 return identity.find_recovery_codes(connection, body.email, utc_now())
 
-        def finish(candidate: identity.RecoveryCandidate, match: int | None) -> tuple[identity.Learner, str] | None:
+        def finish(
+            candidate: identity.RecoveryCandidate, match: int | None
+        ) -> tuple[identity.Learner, str] | identity.SignInRefused | None:
             with engine.begin() as connection:
                 now = utc_now()
+                # The refusals are returned, not raised, so that the transaction is committed with the refusal in the
+                # audit log, and a wrong code is counted.
                 try:
                     learner = identity.finish_recovery_sign_in(connection, candidate, match, now)
                 except identity.RecoveryCodeNotAccepted:
-                    return None  # returned, not raised, so the transaction is committed and the wrong code is counted
+                    return None
+                except identity.SignInRefused as refusal:
+                    return refusal
                 if earlier:
                     identity.end_session(connection, earlier, now)  # an earlier session in this browser is closed
                 return learner, identity.start_session(connection, learner, request.headers.get("user-agent"), now)
@@ -173,8 +179,8 @@ def recovery_router(settings: Settings) -> APIRouter:
             signed_in = await run_in_threadpool(finish, candidate, match)
         except identity.TooManyAttempts:
             return too_many()
-        except identity.SignInRefused as refusal:
-            return JSONResponse({"detail": refusal.reason}, status_code=status.HTTP_401_UNAUTHORIZED)
+        if isinstance(signed_in, identity.SignInRefused):
+            return JSONResponse({"detail": signed_in.reason}, status_code=status.HTTP_401_UNAUTHORIZED)
         if signed_in is None:
             limiter.record(("computer", computer))
             limiter.record(("address", address))

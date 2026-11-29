@@ -30,13 +30,13 @@ The difference from NIST's level 2 figures is made up for in these ways:
 
 - Some steps need a sign-in in the last 15 minutes: adding or removing a passkey, making new recovery codes, signing out other devices and inviting a learner (ASVS 7.5.1 and 7.5.2).
 - On the "Your devices" page the learner can see their sessions and sign out the ones they do not recognise.
-- When the owner disables a learner, all of that learner's sessions are ended at once, and they stay ended if the learner is enabled again.
+- When a learner is disabled, all of their sessions are ended, and they stay ended if the learner is enabled again. Until the owner has a page for this (story E02-008), a learner can only be disabled in the database, and their sessions are ended the next time one of them is used.
 - The session cookie cannot be read by scripts on the page and is not sent with requests that other sites start. Only a hash of the token is stored.
 
 ### Consequences
 
 - A learner who uses Franca every day signs in again about every three months.
 - The browser's cookie ends when the session ends, so a browser does not keep an old cookie.
-- A session that was signed out or has expired is deleted 30 days later, with the name of the browser and system it was used on.
-- The comment on `identity_auth_session` in `contracts/db/tables.sql` names only the 30 days. It is to be brought up to date in the next change to the database contract, with a CHECK that `expires_at` is no later than 90 days after `created_at`.
+- A session that was signed out or has expired is deleted with the name of the browser and system it was used on. This happens at the first sign-in that is more than 30 days after the session ended. The newest session is kept until there is a newer one, so that its number is not given to a new session, because the audit log names ended sessions by number.
+- The comment on `identity_auth_session` in `contracts/db/tables.sql` names only the 30 days. It is to be brought up to date in the next change to the database contract, with a CHECK that `expires_at` is no later than 90 days after `created_at`. In the same change, the view `retention_expired` is to list an ended session as due 30 days after it ended, not on the day it ended.
 - If Franca is ever reachable from the internet, or used on shared computers, this decision is to be looked at again.

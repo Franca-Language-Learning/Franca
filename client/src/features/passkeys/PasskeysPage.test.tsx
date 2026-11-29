@@ -126,6 +126,20 @@ describe("passkeys page", () => {
     expect(removed).toBe("cGhvbmU");
   });
 
+  it("asks for a new sign-in before removing a passkey when the last one was more than 15 minutes ago", async () => {
+    server.use(
+      http.get("*/api/v1/passkeys", () => HttpResponse.json({ passkeys: [PHONE] })),
+      http.delete("*/api/v1/passkeys/:id", () => HttpResponse.json({ detail: "sign-in-again" }, { status: 403 })),
+    );
+    render(<AppRoot initialPath="/passkeys" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove Phone" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Phone" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("You signed in more than 15 minutes ago, so you need to sign in again before you can remove a passkey.");
+    expect(within(alert).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/sign-in");
+  });
+
   it("keeps the passkey when the learner changes their mind", async () => {
     server.use(http.get("*/api/v1/passkeys", () => HttpResponse.json({ passkeys: [PHONE] })));
     render(<AppRoot initialPath="/passkeys" />);

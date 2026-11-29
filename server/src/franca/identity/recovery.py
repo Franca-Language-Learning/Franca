@@ -22,7 +22,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from sqlalchemy import Connection, text
 
-from franca.identity.accounts import Learner, SignInRefused, normalise_email, record_event
+from franca.identity.accounts import Learner, SignInRefused, normalise_email, record_event, record_sign_in_failure
 from franca.platform import iso
 
 CODE_COUNT = 10
@@ -154,10 +154,13 @@ def match_recovery_code(candidate: RecoveryCandidate, code: str) -> int | None:
 
 
 def finish_recovery_sign_in(connection: Connection, candidate: RecoveryCandidate, match: int | None, now: datetime) -> Learner:
-    """Step 3. Raises RecoveryCodeNotAccepted, TooManyAttempts or SignInRefused("disabled"). A wrong code is written
-    to the audit log, so the caller commits the transaction also when this raises RecoveryCodeNotAccepted."""
+    """Step 3. Raises RecoveryCodeNotAccepted, TooManyAttempts or SignInRefused("disabled"). A wrong code, an unknown
+    address and a disabled account are written to the audit log, so the caller commits the transaction also when this
+    raises RecoveryCodeNotAccepted or SignInRefused. Too many attempts are not written, because those rows would count
+    as wrong codes and make the block last longer."""
     learner = candidate.learner
     if learner is None:
+        record_sign_in_failure(connection, None, "recovery_code", "unknown_address", now)
         raise RecoveryCodeNotAccepted()
     # Checked again: other tries may have been counted while the codes were being checked.
     if _recent_failures(connection, learner.learner_id, now) >= MAX_FAILURES:
@@ -166,6 +169,7 @@ def finish_recovery_sign_in(connection: Connection, candidate: RecoveryCandidate
         record_event(connection, learner.learner_id, "sign_in_failed", now, {"method": "recovery_code"})
         raise RecoveryCodeNotAccepted()
     if candidate.status != "active":
+        record_sign_in_failure(connection, learner.learner_id, "recovery_code", "disabled", now)
         raise SignInRefused("disabled")
     used = connection.execute(
         text("UPDATE identity_recovery_code SET used_at = :now WHERE recovery_code_id = :id AND used_at IS NULL"),

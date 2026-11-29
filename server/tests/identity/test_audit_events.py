@@ -160,3 +160,24 @@ def test_using_and_replacing_recovery_codes_are_recorded_for_the_learner(client_
 @pytest.fixture
 def client_codes(database_path: Path) -> TestClient:
     return api_client(database_path)
+
+
+def test_a_refused_recovery_code_sign_in_is_recorded(client_codes: TestClient, database_path: Path) -> None:
+    friend = signed_in(client_codes, database_path, subject="g-friend", email=FRIEND)
+    code = client_codes.post("/api/v1/recovery-codes").json()["codes"][0]
+    client_codes.cookies.clear()
+    engine = db.make_engine(database_path)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE identity_learner SET status = 'disabled' WHERE learner_id = :id"), {"id": friend.learner_id})
+    engine.dispose()
+
+    disabled = client_codes.post("/api/v1/auth/recovery-code", json={"email": FRIEND, "code": code})
+    unknown = client_codes.post("/api/v1/auth/recovery-code", json={"email": "stranger@example.net", "code": code})
+
+    assert (disabled.status_code, disabled.json()) == (401, {"detail": "disabled"})
+    assert unknown.status_code == 401
+    refusals = [(who, detail) for who, event, detail in events(database_path) if event == "sign_in_failed"]
+    assert refusals == [
+        (friend.learner_id, {"method": "recovery_code", "reason": "disabled"}),
+        (None, {"method": "recovery_code", "reason": "unknown_address"}),
+    ]

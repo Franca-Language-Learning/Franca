@@ -8,7 +8,7 @@ The first time, an account is made for them if:
 After that, the Google account is recognised by its subject id, which stays the same if the address changes.
 
 A sign-in session ends 30 days after it was last used, and 90 days after the sign-in at the latest, however often it
-is used. The reasons for both limits are in decision record 0005. A session that has ended is deleted 30 days later.
+is used. The reasons for both limits are in decision record 0006. A session that has ended is deleted 30 days later.
 """
 
 import base64
@@ -229,11 +229,24 @@ def start_session(connection: Connection, learner: Learner, user_agent: str | No
 
 def delete_ended_sessions(connection: Connection, now: datetime) -> int:
     """Deletes the sessions that were signed out or expired more than ENDED_SESSION_RETENTION_DAYS ago, with their
-    user-agent strings, and returns how many."""
+    user-agent strings, and returns how many.
+
+    Two kinds of ended session are kept for now:
+    - The session with the highest id. SQLite gives a new row the highest id plus one, so without it the id of a
+      deleted session could be given to a new one, and the audit log, which names ended sessions by id, would then
+      point at the wrong session.
+    - A session that a claimed handover names. Deleting it would break the handover's CHECK. The purge job deletes
+      expired handovers, and the session is deleted at the next sign-in after that.
+    """
     before = iso(now - timedelta(days=ENDED_SESSION_RETENTION_DAYS))
     return int(
         connection.execute(
-            text("DELETE FROM identity_auth_session WHERE revoked_at < :before OR expires_at < :before"), {"before": before}
+            text(
+                "DELETE FROM identity_auth_session AS s WHERE (s.revoked_at < :before OR s.expires_at < :before) "
+                "AND s.auth_session_id < (SELECT max(auth_session_id) FROM identity_auth_session) "
+                "AND NOT EXISTS (SELECT 1 FROM study_handover h WHERE h.claimed_by_auth_session_id = s.auth_session_id)"
+            ),
+            {"before": before},
         ).rowcount
     )
 
