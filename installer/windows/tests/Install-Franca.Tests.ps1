@@ -140,13 +140,13 @@ Describe 'A backup disk with Franca backups on it (OPS-01)' {
         $json = New-AnswersJson -OwnerEmail 'a@b.c' -GoogleClientId 'x' -GoogleClientSecret 's' -TailscaleAuthKey 'k' -BackupDir '/mnt/j/x' `
             -BackupSecret ' the-old-password ' -RestoreFromBackup
         $answers = $json | ConvertFrom-Json
-        $answers.backup_password | Should -Be 'the-old-password'
+        $answers.backup_secret | Should -Be 'the-old-password'
         $answers.restore_from_backup | Should -BeTrue
     }
     It 'gives no password and no restore when there are no backups' {
         $answers = New-AnswersJson -OwnerEmail 'a@b.c' -GoogleClientId 'x' -GoogleClientSecret 's' -TailscaleAuthKey 'k' -BackupDir '/mnt/j/x' |
             ConvertFrom-Json
-        $answers.backup_password | Should -Be ''
+        $answers.backup_secret | Should -Be ''
         $answers.restore_from_backup | Should -BeFalse
     }
 }
@@ -174,7 +174,7 @@ Describe 'Read-InstallSetting with backups on the disk' {
     It 'asks for the backup password and whether to put back the latest backup' {
         Mock Read-Host { 'yes' } -ParameterFilter { $Prompt -like '*Put back the latest backup*' }
         $answers = Read-InstallSetting | ConvertFrom-Json
-        $answers.backup_password | Should -Be 'the-old-password'
+        $answers.backup_secret | Should -Be 'the-old-password'
         $answers.restore_from_backup | Should -BeTrue
     }
     It 'keeps the data on the PC when the restore question is answered with Enter' {

@@ -103,7 +103,7 @@ class Answers:
     healthchecks_ping_url: str = field(default="", repr=False)
     # The backup password from the owner's password manager, asked for only when the backup folder has Franca backups
     # already. When it is empty, the password saved by an earlier run is used.
-    backup_password: str = field(default="", repr=False)
+    backup_secret: str = field(default="", repr=False)
     # Whether to put back the latest backup before the backup service is started (a new PC, or Franca installed again).
     restore_from_backup: bool = False
 
@@ -119,7 +119,7 @@ class Answers:
                 backup_dir=Path(str(given["backup_dir"]).strip()),
                 tailscale_hostname=str(given.get("tailscale_hostname", "franca")).strip(),
                 healthchecks_ping_url=str(given.get("healthchecks_ping_url") or "").strip(),
-                backup_password=str(given.get("backup_password") or "").strip(),
+                backup_secret=str(given.get("backup_secret") or "").strip(),
                 restore_from_backup=given.get("restore_from_backup") is True,
             )
         except (ValueError, KeyError, TypeError) as error:
@@ -149,7 +149,7 @@ class Answers:
                 "https://hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b. Run the installer again and paste the address from "
                 "the check's page. To install without the heartbeat, type off at the question about the ping address."
             )
-        if len(self.backup_password) > 500 or any(character in self.backup_password for character in "\r\n\0"):
+        if len(self.backup_secret) > 500 or any(character in self.backup_secret for character in "\r\n\0"):
             raise InstallError("The backup password has a line break in it. Copy it again from your password manager.")
 
 
@@ -198,10 +198,10 @@ def write_secrets(folder: Path, answers: Answers) -> dict[str, str]:
         "ntfy_topic": lambda: "franca-" + _random_text(20),
         "status_push_token": lambda: secrets.token_urlsafe(48),
     }
-    if answers.backup_password:
+    if answers.backup_secret:
         # Checked against the backups on the disk before this (check_backups). The owner has it already, so it is not
         # shown.
-        _write_private(folder / "backup_password", answers.backup_password)
+        _write_private(folder / "backup_password", answers.backup_secret)
     marker = folder / NOT_YET_SHOWN
     for name, make in generated.items():
         path = folder / name
@@ -213,7 +213,7 @@ def write_secrets(folder: Path, answers: Answers) -> dict[str, str]:
     if not marker.exists():
         return {}
     shown = {name: (folder / name).read_text(encoding="utf-8") for name in SHOWN_ONCE}
-    if answers.backup_password:
+    if answers.backup_secret:
         del shown["backup_password"]
     return shown
 
@@ -351,21 +351,21 @@ def check_backups(answers: Answers, bundle: Path, image: str, restore: bool, run
             )
         return
     saved = bundle / "secrets" / "backup_password"
-    password = answers.backup_password or (saved.read_text(encoding="utf-8").strip() if saved.is_file() else "")
-    if not password:
+    secret = answers.backup_secret or (saved.read_text(encoding="utf-8").strip() if saved.is_file() else "")
+    if not secret:
         raise InstallError(
             f"The backup disk has Franca backups in {folder}, and this PC has no password for them. Run the installer again "
             "and type the backup password from your password manager when it asks for it."
         )
     with tempfile.TemporaryDirectory(prefix="franca-password-check-") as private:
-        password_file = Path(private) / "backup_password"
+        secret_file = Path(private) / "backup_password"
         # The backup container's user reads the file. The folder around it (made by mkdtemp) can be opened by root only.
-        _write_private(password_file, password)
+        _write_private(secret_file, secret)
         opened = run(
             [
                 "docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", CONTAINER_HOME, "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges",
-                "-v", f"{folder}:/backups:ro", "-v", f"{password_file}:/run/secrets/backup_password:ro",
+                "-v", f"{folder}:/backups:ro", "-v", f"{secret_file}:/run/secrets/backup_password:ro",
                 image, "restic", "--no-lock", "--no-cache", "cat", "config",
             ]
         )  # fmt: skip

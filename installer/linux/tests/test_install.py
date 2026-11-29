@@ -595,15 +595,15 @@ def bundle_folder(tmp_path: Path) -> Path:
 
 
 def test_the_existing_backup_password_is_an_optional_answer_kept_out_of_repr(tmp_path: Path) -> None:
-    assert answers(tmp_path).backup_password == ""
-    given = answers(tmp_path, backup_password=" the-old-password ")
-    assert given.backup_password == "the-old-password"
+    assert answers(tmp_path).backup_secret == ""
+    given = answers(tmp_path, backup_secret=" the-old-password ")
+    assert given.backup_secret == "the-old-password"
     assert "the-old-password" not in repr(given)
 
 
 def test_a_backup_password_with_a_line_break_is_refused(tmp_path: Path) -> None:
     with pytest.raises(fi.InstallError, match="backup password"):
-        answers(tmp_path, backup_password="two\nlines")
+        answers(tmp_path, backup_secret="two\nlines")
 
 
 def test_a_backup_folder_with_a_restic_repository_has_backups(tmp_path: Path) -> None:
@@ -626,7 +626,7 @@ def test_the_typed_backup_password_is_checked_against_the_repository_in_a_file(t
     bundle = bundle_folder(tmp_path)
     docker = BackupDisk()
 
-    fi.check_backups(answers(tmp_path, backup_password="the-old-password"), bundle, IMAGES["backup"], restore=True, run=docker)
+    fi.check_backups(answers(tmp_path, backup_secret="the-old-password"), bundle, IMAGES["backup"], restore=True, run=docker)
 
     run = next(command for command in docker.commands if command[:2] == ["docker", "run"])
     assert run[-5:] == ["restic", "--no-lock", "--no-cache", "cat", "config"]
@@ -646,7 +646,7 @@ def test_a_wrong_backup_password_stops_the_installer_and_keeps_the_saved_one(tmp
     (bundle / "secrets" / "backup_password").write_text("the-old-password", encoding="utf-8")
 
     with pytest.raises(fi.InstallError, match="does not open the backups") as stopped:
-        fi.check_backups(answers(tmp_path, backup_password="mistyped"), bundle, IMAGES["backup"], restore=True, run=BackupDisk())
+        fi.check_backups(answers(tmp_path, backup_secret="mistyped"), bundle, IMAGES["backup"], restore=True, run=BackupDisk())
 
     assert "password manager" in str(stopped.value)
     assert (bundle / "secrets" / "backup_password").read_text(encoding="utf-8") == "the-old-password"
@@ -682,7 +682,7 @@ def test_backups_on_the_disk_and_no_data_on_the_pc_need_a_choice(tmp_path: Path)
 
     with pytest.raises(fi.InstallError, match="put back the latest backup"):
         fi.check_backups(
-            answers(tmp_path, backup_password="the-old-password"), bundle_folder(tmp_path), IMAGES["backup"], restore=False, run=docker
+            answers(tmp_path, backup_secret="the-old-password"), bundle_folder(tmp_path), IMAGES["backup"], restore=False, run=docker
         )
 
 
@@ -694,7 +694,7 @@ def test_a_restore_needs_backups_on_the_disk(tmp_path: Path) -> None:
 def test_the_typed_backup_password_is_written_and_not_shown_again(tmp_path: Path) -> None:
     folder = tmp_path / "secrets"
 
-    shown = fi.write_secrets(folder, answers(tmp_path, backup_password="the-old-password"))
+    shown = fi.write_secrets(folder, answers(tmp_path, backup_secret="the-old-password"))
 
     assert (folder / "backup_password").read_text(encoding="utf-8") == "the-old-password"
     assert set(shown) == {"ntfy_topic"}

@@ -140,7 +140,7 @@ function New-AnswersJson {
         tailscale_authkey     = $TailscaleAuthKey.Trim()
         backup_dir            = $BackupDir
         healthchecks_ping_url = $HealthchecksPingUrl.Trim()
-        backup_password       = $BackupSecret.Trim()
+        backup_secret         = $BackupSecret.Trim()
         restore_from_backup   = [bool] $RestoreFromBackup
     }
     return ($answers | ConvertTo-Json -Compress)
