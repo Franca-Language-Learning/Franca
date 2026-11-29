@@ -6,6 +6,10 @@
 # programs or build SQL on purpose.
 tests/
 e2e/
+*.test.ts
+*.test.tsx
+*.spec.ts
+*.spec.tsx
 
 # Franca's rules and their test cases, which break the rules on purpose. They are run with semgrep --test.
 .semgrep/

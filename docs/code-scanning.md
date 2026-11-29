@@ -30,7 +30,7 @@ Under the Semgrep Rules License, the registry's rules may be used to scan one's 
 
 Files in folders named `tests` or `e2e`, and the test files in `.semgrep/`, are not scanned. They are listed in `.semgrepignore`. Only the files that git tracks are scanned, so a new file is scanned after it is added with `git add`.
 
-Semgrep is installed from `tools/semgrep/uv.lock`, which pins it and its packages by version and SHA-256, with the same seven-day rule as the app's packages. Its environment is checked for start-up files before Semgrep is started. Semgrep's metrics and its version check are switched off, and in the pipeline the job can reach github.com and the Python package index only.
+Semgrep is installed from `tools/semgrep/uv.lock`, which pins it and its packages by version and SHA-256, with the same seven-day rule as the app's packages. Semgrep 1.186.0 asks for versions of `mcp`, OpenTelemetry and `wcmatch` that have known vulnerabilities, so newer versions with the fixes are installed in their place (`override-dependencies` in `tools/semgrep/pyproject.toml`). The lockfile is scanned by OSV-Scanner like the others. When a Semgrep release asks for the fixed versions itself, the overrides can be removed. Its environment is checked for start-up files before Semgrep is started. Semgrep's metrics and its version check are switched off, and in the pipeline the job can reach github.com and the Python package index only.
 
 ## Updates
 

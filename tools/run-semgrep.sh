@@ -28,6 +28,10 @@ rules_repository=https://github.com/semgrep/semgrep-rules
 # The folders of the registry's repository whose security rules are used.
 rules_languages=(python javascript typescript dockerfile yaml/github-actions)
 
+# Semgrep checks for a newer version and sends metrics unless these are switched off. The options below do the same
+# for the scan, and the variables cover semgrep --version and semgrep --test as well.
+export SEMGREP_ENABLE_VERSION_CHECK=0 SEMGREP_SEND_METRICS=off
+
 step() { printf '\n== %s\n' "$1"; }
 
 step "Semgrep"
