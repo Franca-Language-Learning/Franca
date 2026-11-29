@@ -59,6 +59,14 @@ def test_the_caddyfile_removes_the_server_header() -> None:
     assert re.search(r"^\t\t-Server$", security_headers.snippet(caddyfile), re.MULTILINE)
 
 
+def test_the_headers_replace_those_of_the_app() -> None:
+    # Without defer, Caddy writes the headers before the proxy, and a header of the same name from the app is added as a
+    # second one. A browser ignores X-Frame-Options: DENY, SAMEORIGIN, for example.
+    caddyfile = CADDYFILE.read_text()
+
+    assert re.search(r"^\theader \{\n(?:\t\t#.*\n)*\t\tdefer$", security_headers.snippet(caddyfile), re.MULTILINE)
+
+
 def test_both_sites_send_the_security_headers() -> None:
     caddyfile = CADDYFILE.read_text()
     franca = re.search(r"^\(franca\) \{\n(.*?)^\}", caddyfile, re.MULTILINE | re.DOTALL)
@@ -113,8 +121,12 @@ def test_a_csp_directive_with_another_value_is_a_problem(old: str, new: str, pro
 @pytest.mark.parametrize("source", ["'unsafe-inline'", "'unsafe-eval'", "https://cdn.example.org", "data:"])
 def test_scripts_and_styles_from_anywhere_but_franca_are_a_problem(directive: str, source: str) -> None:
     headers = with_csp(f"{directive} 'self'", f"{directive} 'self' {source}")
+    # Workers are loaded under script-src when there is no worker-src or child-src.
+    directives = [directive, "worker-src"] if directive == "script-src" else [directive]
 
-    assert security_headers.problems(headers) == [f"Content-Security-Policy: {directive} allows {source}, not only 'self'."]
+    assert security_headers.problems(headers) == [
+        f"Content-Security-Policy: {name} allows {source}, not only 'self'." for name in directives
+    ]
 
 
 def test_the_hash_of_a_style_element_is_allowed_in_style_src_only() -> None:
@@ -122,7 +134,8 @@ def test_the_hash_of_a_style_element_is_allowed_in_style_src_only() -> None:
 
     assert security_headers.problems(with_csp("style-src 'self'", f"style-src 'self' {style_hash}")) == []
     assert security_headers.problems(with_csp("script-src 'self'", f"script-src 'self' {style_hash}")) == [
-        f"Content-Security-Policy: script-src allows {style_hash}, not only 'self'."
+        f"Content-Security-Policy: script-src allows {style_hash}, not only 'self'.",
+        f"Content-Security-Policy: worker-src allows {style_hash}, not only 'self'.",
     ]
 
 
@@ -142,14 +155,43 @@ def test_a_directive_that_is_left_out_falls_back_to_default_src() -> None:
         "Content-Security-Policy: script-src allows https:, not only 'self'.",
         "Content-Security-Policy: style-src allows https:, not only 'self'.",
         "Content-Security-Policy: font-src allows https:, not only 'self'.",
+        "Content-Security-Policy: img-src allows https:, not only 'self'.",
+        "Content-Security-Policy: media-src allows https:, not only 'self'.",
+        "Content-Security-Policy: worker-src allows https:, not only 'self'.",
+        "Content-Security-Policy: manifest-src allows https:, not only 'self'.",
+        "Content-Security-Policy: frame-src allows https:, not only 'self'.",
     ]
 
 
-@pytest.mark.parametrize("policies", ["*", "franca 'allow-duplicates'"])
+@pytest.mark.parametrize("directive", ["img-src", "media-src", "worker-src", "manifest-src", "frame-src"])
+@pytest.mark.parametrize("source", ["*", "https:", "data:", "blob:"])
+def test_other_resources_from_anywhere_but_franca_are_a_problem(directive: str, source: str) -> None:
+    headers = with_csp("connect-src", f"{directive} 'self' {source}; connect-src")
+
+    assert security_headers.problems(headers) == [f"Content-Security-Policy: {directive} allows {source}, not only 'self'."]
+
+
+def test_workers_fall_back_to_script_src_and_frames_to_child_src() -> None:
+    # The browser takes worker-src from child-src, then script-src, then default-src, and frame-src from child-src.
+    headers = with_csp("connect-src", "child-src 'self' https:; connect-src")
+
+    assert security_headers.problems(headers) == [
+        "Content-Security-Policy: worker-src allows https:, not only 'self'.",
+        "Content-Security-Policy: frame-src allows https:, not only 'self'.",
+    ]
+
+
+@pytest.mark.parametrize("policies", ["*", "franca 'allow-duplicates'", "default", "franca default"])
 def test_trusted_types_that_allow_any_policy_or_duplicates_are_a_problem(policies: str) -> None:
     headers = with_csp("trusted-types 'none'", f"trusted-types {policies}")
 
     assert security_headers.problems(headers) == [f"Content-Security-Policy: trusted-types allows {policies}."]
+
+
+def test_a_missing_trusted_types_directive_is_a_problem() -> None:
+    assert security_headers.problems(with_csp("; trusted-types 'none'", "")) == [
+        "Content-Security-Policy: trusted-types is missing, so any policy can be made."
+    ]
 
 
 def test_a_named_trusted_types_policy_is_allowed() -> None:
@@ -232,6 +274,16 @@ def test_response_headers_reads_the_header_lines_of_a_response() -> None:
     response = "HTTP/1.1 200 OK\r\nX-Content-Type-Options: nosniff\r\nVary: Accept-Encoding\r\n\r\n"
 
     assert security_headers.response_headers(response) == {"x-content-type-options": "nosniff", "vary": "Accept-Encoding"}
+
+
+def test_response_headers_joins_a_header_that_comes_twice() -> None:
+    # A weak value before a strong one would be hidden if the last one were kept.
+    response = "HTTP/1.1 200 OK\r\nX-Frame-Options: SAMEORIGIN\r\nX-Frame-Options: DENY\r\n\r\n"
+
+    headers = security_headers.response_headers(response)
+
+    assert headers == {"x-frame-options": "SAMEORIGIN, DENY"}
+    assert "The x-frame-options header has the weak value SAMEORIGIN, DENY." in security_headers.problems(headers)
 
 
 def test_main_reads_a_response_and_returns_0_when_there_is_no_problem(

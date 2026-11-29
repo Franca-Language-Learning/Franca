@@ -31,3 +31,9 @@ server/src/franca/platform/migrations/script.py.mako
   Based on the generic migration template in Alembic 1.20.1
   (https://github.com/sqlalchemy/alembic), shortened for Franca.
   Copyright 2009-2026 Michael Bayer. MIT License, in LICENSES/Alembic-MIT.txt.
+
+patches/react-aria@3.53.1.patch
+  Changes to three files of React Aria 3.53.1
+  (https://github.com/adobe/react-spectrum), applied by pnpm at install.
+  The changed lines are marked in the files. Copyright 2020 Adobe. Apache
+  License 2.0, in LICENSE.

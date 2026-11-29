@@ -49,9 +49,13 @@ REQUIRED_DIRECTIVES = {
     "connect-src": "'self'",
     "require-trusted-types-for": "'script'",
 }
-# Scripts, styles and fonts come from Franca's origin and nowhere else: no inline code, no eval and no third party.
-# style-src may also name the hash of a <style> element's exact text, which allows that text and nothing else.
-SELF_ONLY_DIRECTIVES = ("script-src", "style-src", "font-src")
+# Scripts, styles, fonts and the other resources come from Franca's origin and nowhere else: no inline code, no eval, no
+# data: or blob: addresses and no third party. style-src may also name the hash of a <style> element's exact text, which
+# allows that text and nothing else. When a later story needs another source, such as blob: in media-src for recorded
+# audio, the check is changed here on purpose.
+SELF_ONLY_DIRECTIVES = ("script-src", "style-src", "font-src", "img-src", "media-src", "worker-src", "manifest-src", "frame-src")
+# The directives that a browser uses, in this order, when a directive is left out. The others fall back to default-src.
+FALLBACKS = {"worker-src": ("child-src", "script-src", "default-src"), "frame-src": ("child-src", "default-src")}
 SELF_ONLY_SOURCES = {"'self'", "'none'"}
 STYLE_HASH = re.compile(r"'sha(256|384|512)-[A-Za-z0-9+/]+={0,2}'")
 
@@ -93,17 +97,22 @@ def _csp_problems(policy: str) -> list[str]:
         value = " ".join(directives[name]) if name in directives else "missing"
         if value != wanted:
             found.append(f"{name} is not {wanted} but {value}.")
-    default_sources = directives.get("default-src", [])
     for name in SELF_ONLY_DIRECTIVES:
-        sources = directives.get(name, default_sources)
+        sources = next(
+            (directives[source] for source in (name, *FALLBACKS.get(name, ("default-src",))) if source in directives),
+            [],
+        )
         found += [
             f"{name} allows {source}, not only 'self'."
             for source in sources
             if source not in SELF_ONLY_SOURCES and not (name == "style-src" and STYLE_HASH.fullmatch(source))
         ]
-    # A named policy is allowed where the client needs one. Any policy name (*) and duplicate names are not.
-    policies = directives.get("trusted-types", [])
-    if "*" in policies or "'allow-duplicates'" in policies:
+    # A named policy is allowed where the client needs one. A missing directive, any policy name (*), the default policy
+    # and duplicate names are not. The browser applies a default policy to every string in a place that can run code.
+    policies = directives.get("trusted-types")
+    if policies is None:
+        found.append("trusted-types is missing, so any policy can be made.")
+    elif {"*", "'allow-duplicates'", "default"} & set(policies):
         found.append(f"trusted-types allows {' '.join(policies)}.")
     return found
 
@@ -143,12 +152,14 @@ def caddyfile_headers(caddyfile: str) -> dict[str, str]:
 
 
 def response_headers(response: str) -> dict[str, str]:
-    """The headers of an HTTP response as `curl -D -` writes them, with the names in lower case."""
-    headers = {}
+    """The headers of an HTTP response as `curl -D -` writes them, with the names in lower case. The values of a header
+    that comes twice are joined with a comma, as HTTP joins them, so that a weak value next to a strong one is found."""
+    headers: dict[str, str] = {}
     for line in response.splitlines()[1:]:
         name, separator, value = line.partition(":")
         if separator:
-            headers[name.strip().lower()] = value.strip()
+            key, value = name.strip().lower(), value.strip()
+            headers[key] = f"{headers[key]}, {value}" if key in headers else value
     return headers
 
 
