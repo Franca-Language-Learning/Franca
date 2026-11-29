@@ -23,7 +23,9 @@ The installer for the owner's Windows PC (stories E01-011 and E01-012). The owne
 
 The answers are given as JSON on standard input, so that no secret appears in a command line. The steps are in the module's docstring. The Linux part can be run more than once. Generated secrets are kept, and the backup password and the topic are shown only in the run that makes them.
 
-Before the first release exists, or in the rehearsal, `--release-file` names local images, and `--skip-docker` and `--ntfy-url` leave out the steps that need the internet. `infra/tests/rehearse_install.py` runs the Linux part this way in the pipeline, with Headscale in place of Tailscale.
+Before the first release exists, or in the rehearsal, `--release-file` names local images, and `--skip-docker` and `--ntfy-url` leave out the steps that need the internet. `infra/tests/rehearse_install.py` runs the Linux part this way in the pipeline, with Headscale in place of Tailscale. With `--skip-docker`, Docker's own settings file (`/etc/docker/daemon.json`) is not changed either.
+
+Without `--skip-docker`, Franca's settings are added to `/etc/docker/daemon.json`, and the other settings in it are kept. Before the first change, the file is copied to `/etc/docker/daemon.json.before-franca`. Docker is restarted when the file changed. If Docker does not start with the new file, the old file is put back and the installer stops with a message.
 
 ## Known limits
 

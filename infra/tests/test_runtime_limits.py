@@ -68,3 +68,19 @@ def test_the_limits_together_fit_in_the_memory_of_the_franca_system() -> None:
     # restore-check container runs beside the others during the monthly restore test.
     total = sum(size_in_bytes(found["mem_limit"]) for found in compose()["services"].values())
     assert total <= 4 * 1024 * MEBIBYTE
+
+
+def test_restic_in_the_backup_frees_memory_before_the_container_limit() -> None:
+    # restic is a Go program, and Go lets its heap grow to twice the live data before it frees memory. With GOMEMLIMIT
+    # below the container's limit, restic frees memory sooner, so a large check or backup is not stopped by the limit.
+    backup = compose()["services"]["backup"]
+    go_limit = size_in_bytes(backup["environment"]["GOMEMLIMIT"].removesuffix("iB"))
+    assert go_limit <= 0.8 * size_in_bytes(backup["mem_limit"])
+
+
+@pytest.mark.parametrize(("name", "at_least"), [("app", "1g"), ("restore-check", "768m"), ("backup", "768m")])
+def test_the_containers_that_work_on_the_whole_database_have_room_for_it(name: str, at_least: str) -> None:
+    # The peaks in the Container bundle job are from a database that is nearly empty. With a database of a few hundred
+    # MB, the app's queries, the migrations and the app in the restore test, and restic's check of all of the backup
+    # data need more.
+    assert size_in_bytes(compose()["services"][name]["mem_limit"]) >= size_in_bytes(at_least)

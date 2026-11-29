@@ -48,9 +48,11 @@ DOCKER_KEY_URL = "https://download.docker.com/linux/debian/gpg"
 DOCKER_KEY_FINGERPRINT = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
 # Docker's own settings for each container on the PC (whole-app audit, RUNTIME-07). With the local log driver, at most
 # 30 MB of each container's log is kept, as in compose.yaml for the bundle (docs/logs.md). With live restore, the containers
-# keep running while Docker is upgraded or restarted. no-new-privileges is also given to a container that is started
-# without the bundle's settings. Docker's port proxy (userland-proxy) is left on, because Windows reaches the published
-# loopback ports under WSL through it.
+# keep running while Docker is upgraded or restarted. The ports on the loopback address are closed until Docker is back,
+# because Docker's port proxy stops and starts with Docker (tried with Docker 29.9). no-new-privileges is the default for
+# a container that is started without the bundle's settings; a container can still be started with it switched off.
+# Docker's port proxy (userland-proxy) is left on, because Windows reaches the published loopback ports under WSL
+# through it.
 DOCKER_DAEMON_CONFIG = Path("/etc/docker/daemon.json")
 DOCKER_DAEMON_SETTINGS: dict[str, object] = {
     "log-driver": "local",
@@ -355,11 +357,24 @@ def ensure_docker(run: Run = run_command) -> None:
     _check(run(["systemctl", "enable", "--now", "docker"]), "Starting Docker")
 
 
+def _replace_file(path: Path, text: str) -> None:
+    """Writes the file beside its place and then puts it there in one step, so a crash leaves the old file or the new."""
+    temporary = path.with_name(path.name + ".new")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.chmod(0o644)
+    os.replace(temporary, path)
+
+
 def configure_docker(path: Path = DOCKER_DAEMON_CONFIG, run: Run = run_command) -> None:
     """Writes Franca's settings to Docker's daemon.json, keeping the other settings in it, and restarts Docker when the
-    file changed. A file that is not a JSON object stops the installer, and is left as it is."""
+    file changed. A file that is not a JSON object stops the installer, and is left as it is.
+
+    Before the first change, the file is copied to daemon.json.before-franca, and that copy is not replaced in later
+    runs. When Docker does not start with the new file (for example because a setting in it is also given as a dockerd
+    option), the old file is put back, Docker is started with it, and the installer stops with a message."""
     try:
-        current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        old_text = path.read_text(encoding="utf-8") if path.exists() else None
+        current = json.loads(old_text) if old_text is not None else {}
     except (OSError, ValueError) as error:
         raise InstallError(f"Docker's settings file {path} could not be read: {error}") from error
     if not isinstance(current, dict):
@@ -368,11 +383,22 @@ def configure_docker(path: Path = DOCKER_DAEMON_CONFIG, run: Run = run_command) 
     if wanted == current:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".new")
-    temporary.write_text(json.dumps(wanted, indent=2) + "\n", encoding="utf-8")
-    temporary.chmod(0o644)
-    os.replace(temporary, path)
-    _check(run(["systemctl", "restart", "docker"]), "Restarting Docker with Franca's settings")
+    original = path.with_name(path.name + ".before-franca")
+    if old_text is not None and not original.exists():
+        _replace_file(original, old_text)
+    _replace_file(path, json.dumps(wanted, indent=2) + "\n")
+    restarted = run(["systemctl", "restart", "docker"])
+    if restarted.returncode == 0:
+        return
+    if old_text is None:
+        path.unlink()
+    else:
+        _replace_file(path, old_text)
+    _check(run(["systemctl", "restart", "docker"]), "Starting Docker with its old settings")
+    detail = (restarted.stderr or restarted.stdout).strip().splitlines()[-1:] or ["no output"]
+    raise InstallError(
+        f"Docker did not start with Franca's settings, so its old settings were put back and it was started with them: {detail[0][:300]}"
+    )
 
 
 def verified_release(releases: fu.GitHubReleases, verifier: fu.Verifier) -> fu.Release:

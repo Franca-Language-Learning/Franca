@@ -30,8 +30,9 @@ SECRET_NAMES = (
 HEADSCALE = "headscale/headscale:0.29.7@sha256:11f81665e842809db9fe3006a38c56a66e968baa5abd4bac498e86445572b970"  # renovate: image
 # Settings of the Tailscale containers in a rehearsal, so that nothing is sent to Tailscale's servers. Logs are not
 # uploaded to log.tailscale.com, and the router is not asked to open a port. The relay (DERP) in Headscale is reached
-# over plain HTTP, because Headscale has no certificate in the rehearsal. The bundle's own settings in
-# infra/compose.yaml are not changed, because on the PC the container is a device in the owner's tailnet at Tailscale.
+# over plain HTTP, because Headscale has no certificate in the rehearsal. Of these, TS_NO_LOGS_NO_SUPPORT is in the
+# bundle's own settings in infra/compose.yaml too. The other two are not, because on the PC the container is a device in
+# the owner's tailnet at Tailscale.
 TAILSCALE_REHEARSAL_ENVIRONMENT = {
     "TS_NO_LOGS_NO_SUPPORT": "true",
     "TS_DEBUG_USE_DERP_HTTP": "true",

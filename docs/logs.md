@@ -1,10 +1,12 @@
 # Logs on the PC
 
-Each of Franca's containers has a log, which is kept by Docker in the Franca system on the PC. Nothing in these logs is sent anywhere.
+Each of Franca's containers has a log, which is kept by Docker in the Franca system on the PC. These logs are not sent anywhere.
 
 ## What the logs hold
 
-The app's log has one line for each request: the time, the tailnet address of the device that made it (an address that starts with 100.), the page or API path, and the answer's status. The part of the address after `?` is left out. Google's one-time sign-in code is in that part, so it is not kept. Errors in the app are written to the same log.
+The app's log has one line for each request, with the time and the tailnet address of the device that made it (an address that starts with 100.). The line also has the page or API path and the answer's status. The part of the address after `?` is left out. Google's one-time sign-in code is in that part, so it is not kept. Errors in the app are written to the same log.
+
+The tailscale container's log has its start-up messages and errors, and lines about its connections to other devices in the tailnet. Such a line can have the internet address and port that a device connects from, which may be the address of a learner's home. By default, this log is uploaded to Tailscale's servers. That upload is switched off in Franca (`TS_NO_LOGS_NO_SUPPORT` in `infra/compose.yaml`), so Tailscale's support cannot look at this node's logs.
 
 The logs of the other containers have their start-up messages and errors. In the status container's log there is a line for each check. There is no log of requests for Caddy, the web server.
 

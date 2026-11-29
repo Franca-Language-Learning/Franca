@@ -2,6 +2,7 @@
 works. It reads the database, so a database that cannot be read gives an unhealthy app (whole-app audit, RUNTIME-08)."""
 
 import logging
+import socket
 import sqlite3
 import threading
 import time
@@ -155,9 +156,9 @@ def access_lines() -> Iterator[list[str]]:
     access.removeHandler(handler)
 
 
-def test_the_access_log_leaves_out_query_strings(database_path: Path, access_lines: list[str]) -> None:
-    # Sign-in with Google comes back with a one-time code and the state in the query string, and signed media links
-    # have their signature there. The app is started by uvicorn as in the container (--factory).
+@pytest.fixture
+def app_port(database_path: Path) -> Iterator[int]:
+    """The port of the app, started by uvicorn as in the container (--factory)."""
     settings = load_settings({"FRANCA_DATABASE_PATH": str(database_path)})
     config = uvicorn.Config(lambda: create_app(settings), factory=True, host="127.0.0.1", port=0, log_config=None, log_level="info")
     server = uvicorn.Server(config)
@@ -168,13 +169,30 @@ def test_the_access_log_leaves_out_query_strings(database_path: Path, access_lin
             if server.started:
                 break
             time.sleep(0.05)
-        port = server.servers[0].sockets[0].getsockname()[1]
-        url = f"http://127.0.0.1:{port}/api/v1/health?code=4%2F0-made-up-code&state=made-up-state"
-        with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310 - a local address
-            assert response.status == 200
+        yield server.servers[0].sockets[0].getsockname()[1]
     finally:
         server.should_exit = True
         thread.join(timeout=10)
 
+
+def test_the_access_log_leaves_out_query_strings(app_port: int, access_lines: list[str]) -> None:
+    # Sign-in with Google comes back with a one-time code and the state in the query string, and signed media links
+    # have their signature there.
+    url = f"http://127.0.0.1:{app_port}/api/v1/health?code=4%2F0-made-up-code&state=made-up-state"
+    with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310 - a local address
+        assert response.status == 200
+
     assert any('"GET /api/v1/health HTTP/1.1" 200' in line for line in access_lines), access_lines
+    assert not [line for line in access_lines if "made-up" in line or "?" in line]
+
+
+def test_the_access_log_leaves_out_the_query_string_of_a_request_with_a_full_address(app_port: int, access_lines: list[str]) -> None:
+    # A request line may name the whole address (http://host/path?query) in place of the path. uvicorn's h11 parser
+    # passes that on as the path, so the query string is not after a path that starts with "/".
+    with socket.create_connection(("127.0.0.1", app_port), timeout=5) as connection:
+        connection.sendall(b"GET http://app:8000/api/v1/health?code=made-up-code HTTP/1.1\r\nHost: app:8000\r\nConnection: close\r\n\r\n")
+        while connection.recv(4096):
+            pass
+
+    assert any("/api/v1/health" in line for line in access_lines), access_lines
     assert not [line for line in access_lines if "made-up" in line or "?" in line]

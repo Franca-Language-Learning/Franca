@@ -11,9 +11,11 @@ ACCESS_LOGGER = "uvicorn.access"
 
 
 def _without_query(value: object) -> object:
-    # uvicorn passes the request target ("/path?query") as one of the arguments of its access line. A client address
-    # ("172.18.0.5:51234") does not start with a slash.
-    if isinstance(value, str) and value.startswith("/") and "?" in value:
+    # uvicorn passes the request target ("/path?query") as one of the arguments of its access line. A request line can
+    # also name the whole address ("http://host/path?query"), which uvicorn's h11 parser passes on as the path, so the
+    # cut is made at the first "?" of any text argument. The other arguments (the client address, the method and the
+    # HTTP version) have no "?".
+    if isinstance(value, str) and "?" in value:
         return value.split("?", 1)[0]
     return value
 

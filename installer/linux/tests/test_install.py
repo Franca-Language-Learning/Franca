@@ -467,6 +467,58 @@ def test_a_docker_settings_file_that_is_not_json_stops_the_installer(tmp_path: P
     assert systemctl.commands == []
 
 
+def test_a_copy_of_dockers_file_is_kept_before_it_is_changed(tmp_path: Path) -> None:
+    config = tmp_path / "daemon.json"
+    original = json.dumps({"dns": ["192.0.2.53"]})
+    config.write_text(original, encoding="utf-8")
+
+    fi.configure_docker(config, run=Systemctl())
+    fi.configure_docker(config, run=Systemctl())
+
+    # The copy is the owner's file from before the first run, also after a second run.
+    assert (tmp_path / "daemon.json.before-franca").read_text(encoding="utf-8") == original
+
+
+def test_no_copy_is_made_when_docker_had_no_settings_file(tmp_path: Path) -> None:
+    fi.configure_docker(tmp_path / "daemon.json", run=Systemctl())
+
+    assert not (tmp_path / "daemon.json.before-franca").exists()
+
+
+class FirstRestartFails(Systemctl):
+    """Fails the first restart, as Docker does when a setting in the file is also given as a dockerd option."""
+
+    def __call__(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        super().__call__(command)
+        if len(self.commands) == 1:
+            return subprocess.CompletedProcess(list(command), 1, "", "Job for docker.service failed")
+        return subprocess.CompletedProcess(list(command), 0, "", "")
+
+
+def test_the_old_settings_are_put_back_when_docker_does_not_start_with_the_new_ones(tmp_path: Path) -> None:
+    config = tmp_path / "daemon.json"
+    original = json.dumps({"dns": ["192.0.2.53"]})
+    config.write_text(original, encoding="utf-8")
+    systemctl = FirstRestartFails()
+
+    with pytest.raises(fi.InstallError, match="put back"):
+        fi.configure_docker(config, run=systemctl)
+
+    assert config.read_text(encoding="utf-8") == original
+    assert systemctl.commands == [["systemctl", "restart", "docker"]] * 2
+
+
+def test_a_new_settings_file_is_removed_when_docker_does_not_start_with_it(tmp_path: Path) -> None:
+    config = tmp_path / "daemon.json"
+    systemctl = FirstRestartFails()
+
+    with pytest.raises(fi.InstallError, match="put back"):
+        fi.configure_docker(config, run=systemctl)
+
+    assert not config.exists()
+    assert systemctl.commands == [["systemctl", "restart", "docker"]] * 2
+
+
 @pytest.mark.skipif(shutil.which("dockerd") is None, reason="dockerd is not installed")
 def test_docker_accepts_the_settings_file(tmp_path: Path) -> None:
     config = tmp_path / "daemon.json"
