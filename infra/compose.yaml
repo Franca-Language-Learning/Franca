@@ -28,13 +28,16 @@ x-hardening: &hardening
   # A fork bomb or a leak of threads is stopped at this number of processes. Each service also has memory and CPU
   # limits, sized from the peaks that the rehearsals print in the Container bundle job ("resources:" lines), with room
   # to spare. The swap limit is the same as the memory limit, so a container cannot go on in swap past it.
+  # Peaks on 29 November 2026, in MiB of memory and processes: app 100 and 10, caddy 16 and 13, tailscale 17 and 25,
+  # socket-proxy 26 and 11, updater 39 and 17, backup 40 and 8, status 13 and 16. The updater and the backup have more
+  # room, because the rehearsals do not run cosign, and restic needs more memory as the backup repository grows.
   pids_limit: 256
 
 services:
   app:
     <<: *hardening
-    mem_limit: 768m
-    memswap_limit: 768m
+    mem_limit: 512m
+    memswap_limit: 512m
     cpus: 2
     build:
       context: ..
@@ -57,8 +60,8 @@ services:
 
   caddy:
     <<: *hardening
-    mem_limit: 256m
-    memswap_limit: 256m
+    mem_limit: 128m
+    memswap_limit: 128m
     cpus: 1
     build:
       context: ..
@@ -255,8 +258,8 @@ services:
   # the Docker API, because that is the same as root on the PC.
   restore-check:
     <<: *hardening
-    mem_limit: 768m
-    memswap_limit: 768m
+    mem_limit: 512m
+    memswap_limit: 512m
     cpus: 1
     image: ${FRANCA_APP_IMAGE:-franca/app:${FRANCA_VERSION:-0.1.0-dev}}
     profiles: [restore-check]
