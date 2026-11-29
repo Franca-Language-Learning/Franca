@@ -16,10 +16,26 @@ x-hardening: &hardening
   restart: unless-stopped
   tmpfs:
     - /tmp
+  # At most 30 MB of log is kept for each container, in three files of 10 MB that are not compressed (docs/logs.md
+  # says how long that lasts). The same default is in Docker's own settings, written by the installer, for containers
+  # that are started without these settings.
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+      compress: "false"
+  # A fork bomb or a leak of threads is stopped at this number of processes. Each service also has memory and CPU
+  # limits, sized from the peaks that the rehearsals print in the Container bundle job ("resources:" lines), with room
+  # to spare. The swap limit is the same as the memory limit, so a container cannot go on in swap past it.
+  pids_limit: 256
 
 services:
   app:
     <<: *hardening
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 2
     build:
       context: ..
       dockerfile: infra/images/app.Dockerfile
@@ -41,6 +57,9 @@ services:
 
   caddy:
     <<: *hardening
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1
     build:
       context: ..
       dockerfile: infra/images/caddy.Dockerfile
@@ -72,6 +91,9 @@ services:
   # itself (infra/caddy/Caddyfile). No port is opened on the PC.
   tailscale:
     <<: *hardening
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1
     build:
       context: ..
       dockerfile: infra/images/tailscale.Dockerfile
@@ -104,6 +126,9 @@ services:
   # every minute and reports the result to the status container instead.
   socket-proxy:
     <<: *hardening
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.5
     image: lscr.io/linuxserver/socket-proxy:3.4.8-r0-ls107@sha256:6beb1743581ec3b2ed1a2bafd617e8c7a1d7ae2fe835293e333327618fc2b925
     profiles: [updates]
     # HAProxy in this image runs as any user that can open Docker's socket, so it runs as a user of its own, in the
@@ -153,6 +178,9 @@ services:
 
   updater:
     <<: *hardening
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
     build:
       context: ..
       dockerfile: infra/images/updater.Dockerfile
@@ -189,6 +217,9 @@ services:
   # on a second disk in the PC (disk J:) until an off-site store is chosen.
   backup:
     <<: *hardening
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
     build:
       context: ..
       dockerfile: infra/images/backup.Dockerfile
@@ -224,6 +255,9 @@ services:
   # the Docker API, because that is the same as root on the PC.
   restore-check:
     <<: *hardening
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1
     image: ${FRANCA_APP_IMAGE:-franca/app:${FRANCA_VERSION:-0.1.0-dev}}
     profiles: [restore-check]
     restart: "no"
@@ -237,6 +271,9 @@ services:
   # phone through ntfy. The dashboard is on the PC's loopback only.
   status:
     <<: *hardening
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
     build:
       context: ..
       dockerfile: infra/images/status.Dockerfile

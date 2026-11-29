@@ -121,8 +121,43 @@ def compose_command(bundle: Path, project: str | None = None) -> list[str]:
     return command + ["--project-name", project] if project else command
 
 
+def resource_use(containers: Mapping[str, str], cgroup_root: Path = Path("/sys/fs/cgroup")) -> list[str]:
+    """The most memory and processes that each container has used, read from its control group (cgroup v2). containers
+    maps a service to its full container id. The memory and process limits in compose.yaml are sized from these lines,
+    which the rehearsals print in the job log."""
+    lines = []
+    for service, container in containers.items():
+        # Docker with systemd puts a container in system.slice/docker-<id>.scope, and Docker without systemd in docker/<id>.
+        found = [
+            folder
+            for folder in (cgroup_root / "system.slice" / f"docker-{container}.scope", cgroup_root / "docker" / container)
+            if folder.is_dir()
+        ]
+        try:
+            memory = int((found[0] / "memory.peak").read_text()) // (1024 * 1024)
+            processes = int((found[0] / "pids.peak").read_text())
+        except IndexError, OSError, ValueError:
+            lines.append(f"resources: {service} was not measured (no control group found)")
+            continue
+        lines.append(f"resources: {service} used at most {memory} MiB of memory and {processes} processes")
+    return lines
+
+
+def print_resource_use(compose: Sequence[str]) -> None:
+    """Prints resource_use for each running container of the bundle."""
+    containers = {}
+    for container in sh(*compose, "ps", "--quiet", check=False).stdout.split():
+        found = sh("docker", "inspect", "--format", '{{index .Config.Labels "com.docker.compose.service"}} {{.Id}}', container, check=False)
+        if found.returncode == 0 and len(fields := found.stdout.split()) == 2:
+            containers[fields[0]] = fields[1]
+    for line in resource_use(containers):
+        print(line)
+
+
 def tear_down(compose: Sequence[str], show_logs: bool, tail: int = 60) -> None:
-    """Stops the bundle and removes its volumes. With show_logs, the end of each container's log is printed first."""
+    """Stops the bundle and removes its volumes. The resource use of each container is printed first, and with
+    show_logs, the end of each container's log."""
+    print_resource_use(compose)
     if show_logs:
         print(sh(*compose, "logs", "--no-color", "--tail", str(tail), check=False).stdout)
     sh(*compose, "down", "--volumes", "--remove-orphans", check=False)

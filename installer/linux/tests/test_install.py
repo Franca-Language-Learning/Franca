@@ -7,6 +7,7 @@ import ast
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -397,6 +398,83 @@ def test_cosign_is_kept_only_when_its_checksum_matches(tmp_path: Path) -> None:
     with pytest.raises(fi.InstallError, match="checksum"):
         fi.install_cosign(tmp_path / "other", fetch=lambda _url: b"something else", sha256=hashlib.sha256(good).hexdigest())
     assert not (tmp_path / "other").exists()
+
+
+# --- Docker's own settings
+
+
+class Systemctl:
+    """Records the commands it is given and answers each with success."""
+
+    def __init__(self) -> None:
+        self.commands: list[list[str]] = []
+
+    def __call__(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        self.commands.append(list(command))
+        return subprocess.CompletedProcess(list(command), 0, "", "")
+
+
+def test_docker_is_given_log_rotation_live_restore_and_no_new_privileges(tmp_path: Path) -> None:
+    config = tmp_path / "docker" / "daemon.json"
+    systemctl = Systemctl()
+
+    fi.configure_docker(config, run=systemctl)
+
+    written = json.loads(config.read_text(encoding="utf-8"))
+    # The local log driver with a size limit, so that no container's log grows without end (docs/logs.md).
+    assert written["log-driver"] == "local"
+    assert written["log-opts"]["max-size"] == "10m"
+    assert written["log-opts"]["max-file"] == "3"
+    # Containers keep running while Docker itself is upgraded or restarted.
+    assert written["live-restore"] is True
+    # Also for a container that is started through the socket proxy without the bundle's settings.
+    assert written["no-new-privileges"] is True
+    # Windows reaches the published loopback ports through Docker's port proxy under WSL, so it is not switched off.
+    assert "userland-proxy" not in written
+    assert systemctl.commands == [["systemctl", "restart", "docker"]]
+
+
+def test_other_settings_in_dockers_file_are_kept(tmp_path: Path) -> None:
+    config = tmp_path / "daemon.json"
+    config.write_text(json.dumps({"dns": ["192.0.2.53"], "live-restore": False}), encoding="utf-8")
+
+    fi.configure_docker(config, run=Systemctl())
+
+    written = json.loads(config.read_text(encoding="utf-8"))
+    assert written["dns"] == ["192.0.2.53"]
+    assert written["live-restore"] is True
+
+
+def test_docker_is_not_restarted_when_its_settings_are_already_there(tmp_path: Path) -> None:
+    config = tmp_path / "daemon.json"
+    fi.configure_docker(config, run=Systemctl())
+    systemctl = Systemctl()
+
+    fi.configure_docker(config, run=systemctl)
+
+    assert systemctl.commands == []
+
+
+def test_a_docker_settings_file_that_is_not_json_stops_the_installer(tmp_path: Path) -> None:
+    config = tmp_path / "daemon.json"
+    config.write_text("{not json", encoding="utf-8")
+    systemctl = Systemctl()
+
+    with pytest.raises(fi.InstallError, match=str(config)):
+        fi.configure_docker(config, run=systemctl)
+
+    assert config.read_text(encoding="utf-8") == "{not json"
+    assert systemctl.commands == []
+
+
+@pytest.mark.skipif(shutil.which("dockerd") is None, reason="dockerd is not installed")
+def test_docker_accepts_the_settings_file(tmp_path: Path) -> None:
+    config = tmp_path / "daemon.json"
+    fi.configure_docker(config, run=Systemctl())
+
+    result = subprocess.run(["dockerd", "--validate", "--config-file", str(config)], capture_output=True, text=True, check=False)  # noqa: S603, S607
+
+    assert result.returncode == 0, result.stderr
 
 
 # --- starting the bundle

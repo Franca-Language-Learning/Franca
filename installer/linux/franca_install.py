@@ -2,7 +2,8 @@
 Install-Franca.ps1 on Windows, and can be run again: secrets that were made before are kept.
 
 The steps:
-1. Docker Engine and its compose plugin are installed from Docker's own package source, if they are not there yet.
+1. Docker Engine and its compose plugin are installed from Docker's own package source, if they are not there yet,
+   and Docker is given log rotation, live restore and no-new-privileges for each container (configure_docker).
 2. cosign is downloaded and checked against its published checksum.
 3. The latest release is read from GitHub, and the signature of each image is checked with cosign, as the updater
    does each night (franca_updater.py, which is installed beside this file).
@@ -45,6 +46,18 @@ PROGRAM_MAX_BYTES = 300_000_000
 # Docker's signing key for its Debian packages, checked by fingerprint before it is trusted.
 DOCKER_KEY_URL = "https://download.docker.com/linux/debian/gpg"
 DOCKER_KEY_FINGERPRINT = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+# Docker's own settings for each container on the PC (whole-app audit, RUNTIME-07). With the local log driver, at most
+# 30 MB of each container's log is kept, as in compose.yaml for the bundle (docs/logs.md). With live restore, the containers
+# keep running while Docker is upgraded or restarted. no-new-privileges is also given to a container that is started
+# without the bundle's settings. Docker's port proxy (userland-proxy) is left on, because Windows reaches the published
+# loopback ports under WSL through it.
+DOCKER_DAEMON_CONFIG = Path("/etc/docker/daemon.json")
+DOCKER_DAEMON_SETTINGS: dict[str, object] = {
+    "log-driver": "local",
+    "log-opts": {"max-size": "10m", "max-file": "3", "compress": "false"},
+    "live-restore": True,
+    "no-new-privileges": True,
+}
 PROFILES = "updates,backups,tailnet,monitoring"
 BACKUP_UID = 10001  # the app's user, which the backup container runs as
 UPDATER_UID = 10003  # the updater container's user, which writes .env when it installs a release
@@ -342,6 +355,26 @@ def ensure_docker(run: Run = run_command) -> None:
     _check(run(["systemctl", "enable", "--now", "docker"]), "Starting Docker")
 
 
+def configure_docker(path: Path = DOCKER_DAEMON_CONFIG, run: Run = run_command) -> None:
+    """Writes Franca's settings to Docker's daemon.json, keeping the other settings in it, and restarts Docker when the
+    file changed. A file that is not a JSON object stops the installer, and is left as it is."""
+    try:
+        current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError) as error:
+        raise InstallError(f"Docker's settings file {path} could not be read: {error}") from error
+    if not isinstance(current, dict):
+        raise InstallError(f"Docker's settings file {path} is not a JSON object, so Franca's settings were not added.")
+    wanted = current | DOCKER_DAEMON_SETTINGS
+    if wanted == current:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".new")
+    temporary.write_text(json.dumps(wanted, indent=2) + "\n", encoding="utf-8")
+    temporary.chmod(0o644)
+    os.replace(temporary, path)
+    _check(run(["systemctl", "restart", "docker"]), "Restarting Docker with Franca's settings")
+
+
 def verified_release(releases: fu.GitHubReleases, verifier: fu.Verifier) -> fu.Release:
     release = releases.latest()
     missing = sorted(set(fu.IMAGE_KEYS) - set(release.images))
@@ -460,6 +493,7 @@ def main(argv: Sequence[str] = sys.argv[1:]) -> int:
         answers = Answers.from_json(sys.stdin.read())
         if not options.skip_docker:
             ensure_docker()
+            configure_docker()
         if options.release_file:
             release = release_from_file(options.release_file)
         else:

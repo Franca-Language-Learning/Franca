@@ -169,3 +169,21 @@ def test_the_docker_group_is_the_group_of_the_socket(tmp_path: Path) -> None:
     socket.touch()
 
     assert rehearsal.docker_group(socket) == str(socket.stat().st_gid)
+
+
+def test_the_resource_use_of_each_container_is_read_from_its_control_group(tmp_path: Path) -> None:
+    # Docker with systemd puts a container in system.slice/docker-<id>.scope; Docker without systemd in docker/<id>.
+    systemd = tmp_path / "system.slice" / "docker-aaa.scope"
+    plain = tmp_path / "docker" / "bbb"
+    for folder, memory, processes in ((systemd, 150 * 1024 * 1024, 12), (plain, 20 * 1024 * 1024, 3)):
+        folder.mkdir(parents=True)
+        (folder / "memory.peak").write_text(f"{memory}\n")
+        (folder / "pids.peak").write_text(f"{processes}\n")
+
+    lines = rehearsal.resource_use({"app": "aaa", "caddy": "bbb", "gone": "ccc"}, cgroup_root=tmp_path)
+
+    assert lines == [
+        "resources: app used at most 150 MiB of memory and 12 processes",
+        "resources: caddy used at most 20 MiB of memory and 3 processes",
+        "resources: gone was not measured (no control group found)",
+    ]

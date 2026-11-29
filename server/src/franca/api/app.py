@@ -4,9 +4,9 @@ import secrets
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -14,26 +14,8 @@ from franca.api import auth, catalogue, lessons, media, passkeys, preferences, r
 from franca.api.anti_forgery import AntiForgeryMiddleware
 from franca.api.body_limit import BodyLimitMiddleware
 from franca.api.dependencies import API_PREFIX
-from franca.platform import Settings, load_settings, make_engine
-
-
-class Health(BaseModel):
-    # Each response model has an example; the client's mock API answers with it.
-    model_config = ConfigDict(json_schema_extra={"examples": [{"status": "ok", "version": "0.1.0"}]})
-
-    status: str
-    version: str
-
-
-def health_router(settings: Settings) -> APIRouter:
-    router = APIRouter(tags=["platform"])
-
-    @router.get("/health", operation_id="getHealth", summary="Whether the service is running", response_model=Health)
-    def get_health(response: Response) -> Health:
-        response.headers["Cache-Control"] = "no-store"
-        return Health(status="ok", version=settings.version)
-
-    return router
+from franca.api.health import health_router
+from franca.platform import Settings, leave_out_query_strings, load_settings, make_engine
 
 
 def _subclasses(cls: type[BaseModel]) -> list[type[BaseModel]]:
@@ -105,6 +87,7 @@ async def database_busy(request: Request, error: Exception) -> JSONResponse:
 def create_app(settings: Settings | None = None, *, google_transport: Any = None) -> FastAPI:
     """google_transport is for tests: an HTTP transport that answers in place of Google."""
     settings = settings or load_settings()
+    leave_out_query_strings()
     if settings.environment == "production":
         check_production(settings)
     # The version in the contract is the API version, not the release, so the contract file does not change
@@ -128,7 +111,7 @@ def create_app(settings: Settings | None = None, *, google_transport: Any = None
     # Added last, so it is the outermost: a body over the limit is refused before anything else reads it.
     app.add_middleware(BodyLimitMiddleware)
     app.add_exception_handler(OperationalError, database_busy)
-    app.include_router(health_router(settings), prefix=API_PREFIX)
+    app.include_router(health_router(settings, app.state.engine), prefix=API_PREFIX)
     app.include_router(auth.google_router(settings, google_transport), prefix=API_PREFIX)
     app.include_router(passkeys.passkey_router(settings), prefix=API_PREFIX)
     app.include_router(recovery.recovery_router(settings), prefix=API_PREFIX)
