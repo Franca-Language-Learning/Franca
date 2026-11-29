@@ -10,7 +10,8 @@ export default defineConfig({
   plugins: [react(), thirdPartyLicenses()],
   server: { proxy: { "/api": "http://127.0.0.1:8000" } },
   preview: { proxy: { "/api": "http://127.0.0.1:8000" } },
-  build: { sourcemap: true },
+  // No asset is inlined as a data: URL, because the Content Security Policy refuses data: fonts.
+  build: { sourcemap: true, assetsInlineLimit: 0 },
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}", "build/**/*.test.ts"],
