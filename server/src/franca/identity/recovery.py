@@ -65,12 +65,14 @@ def _new_code() -> str:
 def replace_recovery_codes(connection: Connection, learner: Learner, now: datetime) -> list[str]:
     """Makes ten new codes, removes the old ones and returns the new ones. They cannot be shown again."""
     codes = [_new_code() for _ in range(CODE_COUNT)]
+    unused = recovery_code_status(connection, learner).unused
     connection.execute(text("DELETE FROM identity_recovery_code WHERE learner_id = :learner"), {"learner": learner.learner_id})
     connection.execute(
         text("INSERT INTO identity_recovery_code (learner_id, code_hash, created_at) VALUES (:learner, :hash, :now)"),
         [{"learner": learner.learner_id, "hash": HASHER.hash(_clean(code)), "now": iso(now)} for code in codes],
     )
-    record_event(connection, learner.learner_id, "recovery_codes_replaced", now)
+    # The number of unused codes that stopped working is kept, so that the learner can see that codes were replaced.
+    record_event(connection, learner.learner_id, "recovery_codes_replaced", now, {"unused_codes_replaced": str(unused)})
     return codes
 
 
@@ -171,7 +173,13 @@ def finish_recovery_sign_in(connection: Connection, candidate: RecoveryCandidate
     ).rowcount
     if not used:
         raise RecoveryCodeNotAccepted()  # used by another sign-in in the meantime, or replaced by new codes
-    record_event(connection, learner.learner_id, "recovery_code_used", now)
+    record_event(
+        connection,
+        learner.learner_id,
+        "recovery_code_used",
+        now,
+        {"unused_codes_left": str(recovery_code_status(connection, learner).unused)},
+    )
     record_event(connection, learner.learner_id, "sign_in", now, {"method": "recovery_code"})
     return learner
 

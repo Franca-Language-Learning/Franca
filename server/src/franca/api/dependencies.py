@@ -5,7 +5,7 @@ The engine and the settings are put in app.state by create_app, and are read fro
 """
 
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request, Response, status
@@ -34,9 +34,20 @@ def engine_of(request: Request) -> Engine:
     return engine
 
 
+class RefusedWithRecord(HTTPException):
+    """A refusal after which the request's transaction is committed, not rolled back, so that what was written while
+    the request was refused is kept: for example the ended sessions of a learner who has been disabled."""
+
+
 def connection(request: Request) -> Iterator[Connection]:
+    refusal: RefusedWithRecord | None = None
     with engine_of(request).begin() as conn:
-        yield conn
+        try:
+            yield conn
+        except RefusedWithRecord as raised:
+            refusal = raised
+    if refusal is not None:
+        raise refusal
 
 
 # scope="function": the transaction is committed before the response is sent, so a browser that follows a
@@ -53,11 +64,16 @@ def session_token(request: Request) -> str | None:
     return request.cookies.get(session_cookie_name(request.app.state.settings)) or None
 
 
-def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
+def set_session_cookie(response: Response, settings: Settings, token: str, *, expires_at: datetime | None = None) -> None:
+    """Gives the browser the session cookie. It lasts as long as the session: SESSION_DAYS for a new session, or until
+    expires_at for a session that was extended."""
+    max_age = identity.SESSION_DAYS * 24 * 3600
+    if expires_at is not None:
+        max_age = max(0, round((expires_at - utc_now()).total_seconds()))
     response.set_cookie(
         session_cookie_name(settings),
         token,
-        max_age=identity.SESSION_DAYS * 24 * 3600,
+        max_age=max_age,
         httponly=True,
         secure=settings.cookies_secure,
         # Strict: the browser does not send the cookie with a request that another site starts.
@@ -70,10 +86,11 @@ def current_session(request: Request, response: Response, db: Db) -> identity.Se
     token = session_token(request)
     check = identity.learner_for_session(db, token, utc_now()) if token else None
     if check is None or token is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
+        # A session of a disabled learner is ended in the lookup, and that is kept.
+        raise RefusedWithRecord(status.HTTP_401_UNAUTHORIZED, "Not signed in")
     if check.extended:
         # The session was extended in the database, so the cookie in the browser is extended to match.
-        set_session_cookie(response, request.app.state.settings, token)
+        set_session_cookie(response, request.app.state.settings, token, expires_at=check.expires_at)
     return check
 
 
@@ -82,8 +99,9 @@ def current_learner(check: Annotated[identity.SessionCheck, Depends(current_sess
 
 
 def recently_signed_in(check: Annotated[identity.SessionCheck, Depends(current_session)]) -> identity.Learner:
-    """The learner, if they signed in within the last RECENT_SIGN_IN. Steps that add a way in need this, so that
-    someone with a stolen session cookie cannot add one."""
+    """The learner, if they signed in within the last RECENT_SIGN_IN. Steps that add or remove a way in, end sessions
+    or let another person in need this, so that someone with a stolen session cookie cannot take them. Others get 403
+    with the detail sign-in-again, so that the client can ask the learner to sign in again."""
     if check.signed_in_at < iso(utc_now() - RECENT_SIGN_IN):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "sign-in-again")
     return check.learner

@@ -4,14 +4,19 @@ Other modules import this module's package root only (franca.identity), never it
 """
 
 from franca.identity.accounts import (
+    ENDED_SESSION_RETENTION_DAYS,
     INVITATION_DAYS,
     SESSION_DAYS,
+    SESSION_MAX_DAYS,
     Invitation,
     Learner,
     NotAllowed,
     SessionCheck,
     SessionInfo,
     SignInRefused,
+    delete_ended_sessions,
+    disable_learner,
+    enable_learner,
     end_learner_session,
     end_other_sessions,
     end_session,
@@ -21,9 +26,12 @@ from franca.identity.accounts import (
     list_invitations,
     list_sessions,
     normalise_email,
+    record_sign_in_failure,
     session_id_for_token,
     sign_in_with_google,
+    sign_out,
     start_session,
+    withdraw_invitation,
 )
 from franca.identity.passkeys import (
     MAX_PASSKEYS,
@@ -57,6 +65,7 @@ from franca.identity.recovery import (
 
 __all__ = [
     "CODE_COUNT",
+    "ENDED_SESSION_RETENTION_DAYS",
     "INVITATION_DAYS",
     "Invitation",
     "Learner",
@@ -72,11 +81,15 @@ __all__ = [
     "RecoveryCodeStatus",
     "RelyingParty",
     "SESSION_DAYS",
+    "SESSION_MAX_DAYS",
     "SessionCheck",
     "SessionInfo",
     "SignInRefused",
     "TooManyAttempts",
     "add_passkey",
+    "delete_ended_sessions",
+    "disable_learner",
+    "enable_learner",
     "end_learner_session",
     "end_other_sessions",
     "end_session",
@@ -92,6 +105,7 @@ __all__ = [
     "normalise_email",
     "passkey_registration_options",
     "passkey_sign_in_options",
+    "record_sign_in_failure",
     "recovery_code_status",
     "relying_party",
     "remove_passkey",
@@ -100,5 +114,7 @@ __all__ = [
     "sign_in_with_google",
     "sign_in_with_passkey",
     "sign_in_with_recovery_code",
+    "sign_out",
     "start_session",
+    "withdraw_invitation",
 ]

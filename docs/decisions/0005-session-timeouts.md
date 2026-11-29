@@ -1,0 +1,42 @@
+---
+status: proposed
+date: 2026-11-29
+decision-makers: product owner
+---
+
+# How long a sign-in lasts
+
+## Context and problem statement
+
+After a learner signs in, the browser is given a session cookie. Until now the session ended 30 days after it was last used, and each use moved the end 30 days further, so a session that was used once a month never ended. Someone who copied the cookie once could keep using it.
+
+OWASP ASVS 5.0 at level 2 asks for an inactivity timeout and an absolute session lifetime, both written down, with a reason for any difference from NIST SP 800-63B (7.1.1, 7.3.1 and 7.3.2). It asks the same for the time between sign-ins with an outside provider such as Google (7.6.1). For authenticator assurance level 2, NIST SP 800-63B-4 says that the overall timeout should be no more than 24 hours and the inactivity timeout no more than 1 hour. At level 1 it says that the overall timeout should be no more than 30 days, and an inactivity timeout is optional.
+
+How long should a session last?
+
+## Considered options
+
+- A: NIST's figures for level 2 (1 hour without use, 24 hours in all)
+- B: 30 days without use and 90 days in all
+- C: 30 days without use and no limit in all (how it was)
+
+## Decision outcome
+
+Option B. A session ends 30 days after it was last used, and 90 days after the sign-in at the latest, however often it is used. Then the learner signs in again. The 90 days are also the longest time between two sign-ins with Google.
+
+Franca is used on the learners' own devices, over the owner's private network (Tailscale), by a few people the owner knows. A learner studies a little on most days. With option A they would sign in every day, and many times a day after a break of an hour, which would put people off daily study. The risk that NIST's figures are meant for, a shared or public computer on the open internet, is small here: Franca is not reachable from the internet, and each device is signed in to the owner's tailnet.
+
+The difference from NIST's level 2 figures is made up for in these ways:
+
+- Some steps need a sign-in in the last 15 minutes: adding or removing a passkey, making new recovery codes, signing out other devices and inviting a learner (ASVS 7.5.1 and 7.5.2).
+- On the "Your devices" page the learner can see their sessions and sign out the ones they do not recognise.
+- When the owner disables a learner, all of that learner's sessions are ended at once, and they stay ended if the learner is enabled again.
+- The session cookie cannot be read by scripts on the page and is not sent with requests that other sites start. Only a hash of the token is stored.
+
+### Consequences
+
+- A learner who uses Franca every day signs in again about every three months.
+- The browser's cookie ends when the session ends, so a browser does not keep an old cookie.
+- A session that was signed out or has expired is deleted 30 days later, with the name of the browser and system it was used on.
+- The comment on `identity_auth_session` in `contracts/db/tables.sql` names only the 30 days. It is to be brought up to date in the next change to the database contract, with a CHECK that `expires_at` is no later than 90 days after `created_at`.
+- If Franca is ever reachable from the internet, or used on shared computers, this decision is to be looked at again.

@@ -22,6 +22,7 @@ from franca.api.dependencies import (
     API_PREFIX,
     NOT_SIGNED_IN,
     Db,
+    RecentlySignedIn,
     SignedIn,
     engine_of,
     session_cookie_name,
@@ -154,6 +155,7 @@ def auth_router(settings: Settings, oauth: OAuth | None) -> APIRouter:
         except SIGN_IN_ERRORS:
             # A wrong state, nonce, audience, issuer, signature or expiry, Google refusing the code, or Google or
             # the network failing.
+            await run_in_threadpool(identity.record_sign_in_failure, db, None, "google", "failed", utc_now())
             return refused("failed")
 
         def finish() -> str:
@@ -198,7 +200,7 @@ def auth_router(settings: Settings, oauth: OAuth | None) -> APIRouter:
     def sign_out(request: Request, db: Db) -> Response:
         token = session_token(request)
         if token:
-            identity.end_session(db, token, utc_now())
+            identity.sign_out(db, token, utc_now())
         response = Response(status_code=status.HTTP_204_NO_CONTENT)
         response.delete_cookie(session_cookie_name(settings), path="/", secure=settings.cookies_secure, httponly=True, samesite="strict")
         return response
@@ -211,7 +213,7 @@ def auth_router(settings: Settings, oauth: OAuth | None) -> APIRouter:
         response_model=InvitationOut,
         responses={**NOT_SIGNED_IN, 403: {"description": "Only the owner can invite learners"}},
     )
-    def create_invitation(body: InvitationRequest, db: Db, learner: SignedIn) -> InvitationOut:
+    def create_invitation(body: InvitationRequest, db: Db, learner: RecentlySignedIn) -> InvitationOut:
         try:
             return _invitation(identity.invite(db, learner, body.email, utc_now()))
         except identity.NotAllowed as error:
