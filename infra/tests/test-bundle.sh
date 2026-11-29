@@ -45,6 +45,10 @@ base="http://127.0.0.1:$FRANCA_PORT"
 if curl -fsS "$base/api/v1/health" | grep -q '"status":"ok"'; then pass "the API answers through Caddy"; else fail "the API does not answer through Caddy"; fi
 if curl -fsS "$base/" | grep -q '<div id="root">'; then pass "the client is served"; else fail "the client is not served"; fi
 if curl -fsS "$base/some/client/route" | grep -q '<div id="root">'; then pass "client routes fall back to index.html"; else fail "client routes do not fall back to index.html"; fi
+# The health check of the caddy image and Gatus read /healthz. Caddy answers it itself, with 200 and an empty body. If
+# the client's index.html came back instead, the check would depend on the client files and not on Caddy alone.
+healthz_body="$(curl -fsS "$base/healthz")" && healthz_status=0 || healthz_status=$?
+if [[ "$healthz_status" -eq 0 && -z "$healthz_body" ]]; then pass "/healthz answers 200 with an empty body"; else fail "/healthz does not answer 200 with an empty body: ${healthz_body:0:80}"; fi
 if curl -fsSI "$base/" | grep -qi '^x-content-type-options: nosniff'; then pass "the nosniff security header is sent"; else fail "the nosniff security header is missing"; fi
 # grep reads all of the 50 kB file here. With grep -q, grep can stop at the match while curl is still writing, and the
 # pipeline then fails under pipefail, because curl cannot finish writing.
