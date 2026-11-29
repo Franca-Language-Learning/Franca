@@ -121,25 +121,32 @@ def compose_command(bundle: Path, project: str | None = None) -> list[str]:
     return command + ["--project-name", project] if project else command
 
 
+def _peak(folder: Path, name: str) -> int | None:
+    """A number from a control group file, or None when the file is missing or unreadable."""
+    try:
+        return int((folder / name).read_text())
+    except OSError:
+        return None
+    except ValueError:
+        return None
+
+
 def resource_use(containers: Mapping[str, str], cgroup_root: Path = Path("/sys/fs/cgroup")) -> list[str]:
     """The most memory and processes that each container has used, read from its control group (cgroup v2). containers
     maps a service to its full container id. The memory and process limits in compose.yaml are sized from these lines,
-    which the rehearsals print in the job log."""
+    which the rehearsals print in the job log. test-bundle.sh runs this with the runner's own python3, which may be
+    older than 3.14."""
     lines = []
     for service, container in containers.items():
         # Docker with systemd puts a container in system.slice/docker-<id>.scope, and Docker without systemd in docker/<id>.
-        found = [
-            folder
-            for folder in (cgroup_root / "system.slice" / f"docker-{container}.scope", cgroup_root / "docker" / container)
-            if folder.is_dir()
-        ]
-        try:
-            memory = int((found[0] / "memory.peak").read_text()) // (1024 * 1024)
-            processes = int((found[0] / "pids.peak").read_text())
-        except IndexError, OSError, ValueError:
+        folders = (cgroup_root / "system.slice" / f"docker-{container}.scope", cgroup_root / "docker" / container)
+        found = [folder for folder in folders if folder.is_dir()]
+        memory = _peak(found[0], "memory.peak") if found else None
+        processes = _peak(found[0], "pids.peak") if found else None
+        if memory is None or processes is None:
             lines.append(f"resources: {service} was not measured (no control group found)")
             continue
-        lines.append(f"resources: {service} used at most {memory} MiB of memory and {processes} processes")
+        lines.append(f"resources: {service} used at most {memory // (1024 * 1024)} MiB of memory and {processes} processes")
     return lines
 
 
