@@ -25,7 +25,8 @@ monitoring (story E01-010). On a new installation, the start of the wait for the
 backup-waiting.json.
 
 For a real restore, see docs/restoring-a-backup.md: with the app stopped, `restore-latest` puts the latest copy in
-place and keeps the current database beside it.
+place and keeps the current database beside it. The sign-in sessions in the restored copy are ended, so everyone
+signs in again.
 """
 
 from __future__ import annotations
@@ -152,6 +153,19 @@ def keep_current(live: Path, kept: Path) -> None:
                 shutil.copyfile(source, kept.with_name(kept.name + suffix))
 
 
+def end_sessions(path: Path, now: datetime) -> int:
+    """Ends the open sign-in sessions in a restored database and returns how many were ended. Without this, a device that
+    was signed out after the backup was made would be signed in again by the restore. A database without the session
+    table (an empty test database) is left as it is."""
+    stamp = now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        found = connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'identity_auth_session'").fetchone()
+        if not found:
+            return 0
+        ended = connection.execute("UPDATE identity_auth_session SET revoked_at = ? WHERE revoked_at IS NULL", (stamp,))
+        return ended.rowcount
+
+
 def check_database(path: Path) -> str:
     """Checks a database file and returns its schema version (the Alembic revision)."""
     try:
@@ -200,6 +214,10 @@ def database_in_use(path: Path) -> bool:
             connection.execute(f"PRAGMA journal_mode = {mode}")
     except sqlite3.OperationalError:
         return True
+    except sqlite3.DatabaseError:
+        # A file that SQLite cannot read as a database (OPS-02). No program can be using it as one, and this is the
+        # damaged database that a restore is for.
+        return False
     return False
 
 
@@ -303,7 +321,8 @@ class Backup:
         try:
             if not (self.backups / DISK_MARKER).is_file():
                 raise BackupError(
-                    f"The backup disk is not there: {self.backups} has no {DISK_MARKER} file. Check that disk J: is connected."
+                    f"The backup disk is not there: {self.backups} has no {DISK_MARKER} file. Check that disk J: is connected. "
+                    "If this message comes again after the disk is connected, restart the PC."
                 )
             if not last_success and not (self.data / DATABASE).exists():
                 return self._wait_for_database(now)
@@ -434,7 +453,16 @@ class Backup:
         return str(answer.get("version", ""))
 
     def restore_latest(self, now: datetime) -> str:
-        """Puts the latest backup in place of the live database. The app has to be stopped first."""
+        """Puts the latest backup in place of the live database. The app has to be stopped first. Any error, including
+        one nobody expected, is reported as restore-failed with the reason, so the owner gets a result line and not a
+        traceback."""
+        try:
+            return self._restore_latest(now)
+        except Exception as error:  # noqa: BLE001 - the owner gets a result line and the reason, not a traceback
+            (self.data / (DATABASE + ".restore")).unlink(missing_ok=True)
+            return self._report("restore.json", "restore-failed", now, message=f"The restore stopped: {error}")
+
+    def _restore_latest(self, now: datetime) -> str:
         live = self.data / DATABASE
         if self.app_answers() or database_in_use(live):
             return self._report(
@@ -449,6 +477,7 @@ class Backup:
             if restored is None:
                 raise BackupError("The latest backup has no database in it")
             check_database(restored)
+            sessions_ended = end_sessions(restored, now)
             shutil.copyfile(restored, incoming)
             with open(incoming, "rb") as copied:
                 os.fsync(copied.fileno())
@@ -468,7 +497,13 @@ class Backup:
             return self._report("restore.json", "restore-failed", now, message=str(error))
         finally:
             shutil.rmtree(incoming_folder, ignore_errors=True)
-        return self._report("restore.json", "restored", now, message="The latest backup was put in place; the previous database was kept")
+        return self._report(
+            "restore.json",
+            "restored",
+            now,
+            sessionsEnded=str(sessions_ended),
+            message="The latest backup was put in place, and the previous database was kept. Everyone has to sign in again.",
+        )
 
     def _report(self, name: str, result: str, now: datetime, key: str = "at", **details: str) -> str:
         line = {"result": result, key: now.astimezone(UTC).isoformat(timespec="seconds"), **details}

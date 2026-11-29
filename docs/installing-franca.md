@@ -11,7 +11,7 @@ These steps install Franca on your Windows PC (stories E01-011 and E01-012). Fra
 
 ## Installing
 
-5. Open the latest release on https://github.com/Franca-Language-Learning/Franca/releases and download `franca-installer.zip`.
+5. Open the latest release on https://github.com/Franca-Language-Learning/Franca/releases and download `franca-installer.zip`. To check that the file is the one the release made, follow "Checking the installer package" in `docs/verifying-releases.md`.
 6. Right-click the file, choose **Extract All** and click **Extract**.
 7. In the folder that opens, double-click `Install-Franca.cmd`. If a message about allowing the app to make changes appears, click **Yes**.
 8. If the message "Switching on WSL" appears, restart the PC and do step 7 again.
@@ -31,4 +31,5 @@ These steps install Franca on your Windows PC (stories E01-011 and E01-012). Fra
 
 - If the installer stops with a message, fix the problem it describes and run `Install-Franca.cmd` again. Passwords and keys from the earlier run, such as the backup password, are kept.
 - At the question about the Tailscale auth key, press Enter if the `franca` machine is on the **Machines** page of the Tailscale admin console. Otherwise make a new key with steps 8 to 12 of `docs/private-network.md`.
+- If disk J: has Franca backups from an earlier installation, the installer asks for the backup password and whether to put back the latest backup. On a new PC, or after Franca was removed, follow "Restoring onto a new PC" in `docs/restoring-a-backup.md`.
 - If Franca does not open after a restart, open **Task Scheduler** on the PC and check that the task **Franca** is listed with the status **Running**.

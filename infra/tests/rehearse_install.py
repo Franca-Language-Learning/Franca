@@ -15,7 +15,11 @@ The rehearsal:
    user other than root, that the PC's Tailscale name is in .env, that the used key is gone, that the secrets and the
    backup folder have the right owners and permissions, and that a test alert was sent;
 4. runs the installer again with no Tailscale auth key and no ping address, and checks that the saved Tailscale state
-   is used, that the backup password is kept and not shown again, and that the saved ping address is kept.
+   is used, that the backup password is kept and not shown again, and that the saved ping address is kept;
+5. rehearses a new PC (OPS-01): writes a row and backs it up, removes the bundle with its volumes and secrets and the
+   old machine in Headscale, and runs the installer again over the same backup folder. A wrong backup password and no
+   password have to stop it before anything is started. With the old password and the restore answer, the latest
+   backup has to be put back: the row is back, and the backup password is not shown again.
 """
 
 import http.server
@@ -25,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from rehearsal import (
@@ -105,6 +110,72 @@ def new_key() -> str:
     return key
 
 
+def in_app(compose: list[str], script: str) -> str:
+    return sh(*compose, "run", "--rm", "--no-deps", "--entrypoint", "python", "app", "-c", script).stdout.strip()
+
+
+COUNT_ROWS = "import sqlite3; print(sqlite3.connect('/data/franca.db').execute('SELECT count(*) FROM identity_invitation').fetchone()[0])"
+
+
+def project_containers() -> str:
+    return sh("sudo", "docker", "ps", "--all", "--quiet", "--filter", f"label=com.docker.compose.project={PROJECT}").stdout.strip()
+
+
+def rehearse_new_pc(
+    checks: Checks,
+    compose: list[str],
+    bundle: Path,
+    run_installer: Callable[..., subprocess.CompletedProcess[str]],
+    password: str,
+) -> None:
+    """Step 5: the PC dies, and Franca is installed on a new one with the old backup disk (docs/restoring-a-backup.md,
+    "Restoring onto a new PC")."""
+    in_app(
+        compose,
+        "import sqlite3; c = sqlite3.connect('/data/franca.db'); "
+        'c.execute("INSERT INTO identity_invitation (email_norm, created_at, expires_at) '
+        "VALUES ('kept@example.org', '2026-12-01T09:00:00.000Z', '2026-12-08T09:00:00.000Z')\"); c.commit()",
+    )
+    backed_up = sh(*compose, "exec", "-T", "backup", "python", "/app/franca_backup.py", "backup", check=False)
+    checks.check(backed_up.returncode == 0, "the row is backed up before the PC is replaced")
+
+    # The new PC has none of the old one: no bundle folder, no volumes, no secrets. The owner removes the old machine in
+    # the Tailscale admin console, so the new PC gets the same name.
+    sh(*compose, "down", "--volumes", "--remove-orphans")
+    sh("sudo", "rm", "-rf", str(bundle / "secrets"), str(bundle / ".env"), str(bundle / "compose.yaml"))
+    for node in json.loads(headscale("nodes", "list", "--output", "json") or "null") or []:
+        headscale("nodes", "delete", "--identifier", str(node["id"]), "--force")
+
+    wrong = run_installer(new_key(), backup_password=os.urandom(16).hex(), restore_from_backup=True)
+    checks.check(
+        wrong.returncode != 0 and "does not open the backups" in wrong.stderr,
+        "on a new PC, a wrong backup password stops the installer with a message",
+    )
+    checks.check(not (bundle / "secrets").exists() and not project_containers(), "after a wrong backup password, nothing is started")
+    missing = run_installer(new_key(), restore_from_backup=True)
+    checks.check(
+        missing.returncode != 0 and "type the backup password" in missing.stderr,
+        "on a new PC, the installer stops when the backup password is not given",
+    )
+
+    restored = run_installer(new_key(), backup_password=password, restore_from_backup=True)
+    checks.check(restored.returncode == 0, "on a new PC, the installer finishes with the old backup password and the restore answer")
+    if restored.returncode != 0:
+        print(restored.stdout[-3000:], restored.stderr[-3000:], sep="\n")
+    shown = json.loads(restored.stdout.strip().splitlines()[-1]) if restored.stdout.strip() else {}
+    checks.check(shown.get("restored") == "yes", "the installer says that the latest backup was put back")
+    checks.check("backup_password" not in shown, "the backup password typed by the owner is not shown again")
+    checks.check(shown.get("address") == "https://franca.rehearsal.ts.net", "the new PC has the old machine's Tailscale name")
+    checks.check(in_app(compose, COUNT_ROWS) == "1", "on the new PC, the row from the backup is back")
+    kept = in_app(compose, "import pathlib; print(len(list(pathlib.Path('/data').glob('franca-before-restore-*.db'))))")
+    checks.check(kept == "1", "the empty database of the new PC is kept beside the restored one")
+    listed = sh(*compose, "ps", "--format", "{{.Service}} {{.State}} {{.Health}}").stdout.splitlines()
+    problems = services_not_healthy(listed, sh(*compose, "config", "--services").stdout.split())
+    checks.check(not problems, "on the new PC, all services of the bundle are running, and their health checks pass")
+    if problems:
+        print(f"info: {problems}", flush=True)
+
+
 def main() -> int:
     os.chdir(ROOT)
     for service, image in IMAGES.items():
@@ -127,15 +198,15 @@ def main() -> int:
         release.write_text(json.dumps({"version": "1.0.0", "images": IMAGES}), encoding="utf-8")
         compose = ["sudo", *compose_command(bundle)]
 
-        def run_installer(key: str, ping_url: str = PING_URL) -> subprocess.CompletedProcess[str]:
-            answers = {
+        def run_installer(key: str, ping_url: str = PING_URL, **more: object) -> subprocess.CompletedProcess[str]:
+            answers: dict[str, object] = {
                 "owner_email": "owner@example.org",
                 "google_client_id": "123-rehearsal.apps.googleusercontent.com",
                 "google_client_secret": "rehearsal-client-secret",
                 "tailscale_authkey": key,
                 "backup_dir": str(disk / "franca-backups"),
                 "healthchecks_ping_url": ping_url,
-            }
+            } | more
             command = [python, "installer/linux/franca_install.py", "--bundle-dir", str(bundle), "--compose-file", "infra/compose.yaml"]
             command += ["--release-file", str(release), "--skip-docker", "--ntfy-url", ntfy_url, "--project-name", PROJECT]
             # The installer's own folder has the updater's code beside it in the package; here it is found through PYTHONPATH.
@@ -203,6 +274,8 @@ def main() -> int:
             checks.check("backup_password" not in shown_again, "a second run keeps the backup password and does not show it")
             kept = sh("sudo", "cat", str(bundle / "secrets" / "healthchecks_ping_url")).stdout
             checks.check(kept == PING_URL, "an empty answer at the ping question keeps the saved address")
+
+            rehearse_new_pc(checks, compose, bundle, run_installer, shown.get("backup_password", ""))
         finally:
             tear_down(compose, show_logs=bool(checks.failures), tail=40)
             sh("docker", "rm", "--force", HEADSCALE_NAME, check=False)
