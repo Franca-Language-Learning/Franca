@@ -44,7 +44,7 @@ test("the page is ink on paper in the light theme", async ({ page }) => {
   await expectNoAccessibilityViolations(page);
 });
 
-test("the page follows the device's dark setting and passes the contrast check there", async ({ page }) => {
+test("the page is in the dark theme when the device uses dark mode, and passes the contrast check there", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/sign-in");
   expect(await pageColours(page)).toEqual({ background: PAPER.dark, color: INK.dark });
@@ -60,4 +60,34 @@ test("a theme on the html element is used whatever the device's setting", async 
   await page.emulateMedia({ colorScheme: "light" });
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   expect(await pageColours(page)).toEqual({ background: PAPER.dark, color: INK.dark });
+});
+
+/** Puts a your-turn panel, styled with the tokens as the Panel component will be, on the page and returns its border colour. */
+async function yourTurnBorderColour(page: Page) {
+  return page.evaluate(() => {
+    const panel = document.createElement("section");
+    panel.style.background = "var(--surface-your-turn)";
+    panel.style.border = "var(--surface-your-turn-edge)";
+    panel.textContent = "fx";
+    document.body.append(panel);
+    return getComputedStyle(panel).borderTopColor;
+  });
+}
+
+test("the your-turn surface has a border that is seen with forced colours only", async ({ page }) => {
+  await page.goto("/sign-in");
+  expect(await yourTurnBorderColour(page)).toBe("rgba(0, 0, 0, 0)");
+
+  await page.emulateMedia({ forcedColors: "active" });
+  expect(await yourTurnBorderColour(page)).not.toBe("rgba(0, 0, 0, 0)");
+});
+
+test("the licence notice of the built client has the licences of the fonts", async ({ request }) => {
+  const response = await request.get("/THIRD-PARTY-LICENSES.txt");
+  expect(response.ok()).toBe(true);
+  const notice = await response.text();
+  for (const name of ["@fontsource/jost", "@fontsource/literata", "@fontsource/noto-sans-arabic"]) {
+    expect(notice).toContain(`Package: ${name}\n`);
+  }
+  expect(notice).toContain("SIL Open Font License, Version 1.1");
 });

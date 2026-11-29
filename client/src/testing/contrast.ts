@@ -42,11 +42,12 @@ export function contrastRatio(first: string, second: string): number {
 /**
  * Returns the colour tokens of a style sheet: the custom properties named --color-*, --surface-* and --focus-ring-color,
  * with var() references followed. Properties whose names end in -edge are borders, not colours, and are left out.
+ * The first declaration of a token is read. Later ones, such as those for prefers-contrast: more, are left out.
  */
 export function readColourTokens(css: string): Map<string, ThemedColour> {
   const declared = new Map<string, string>();
   for (const [, name, value] of css.matchAll(/(--(?:color-|surface-|focus-ring-color)[\w-]*)\s*:\s*([^;]+);/g)) {
-    if (!name!.endsWith("-edge")) {
+    if (!name!.endsWith("-edge") && !declared.has(name!)) {
       declared.set(name!, value!.trim());
     }
   }

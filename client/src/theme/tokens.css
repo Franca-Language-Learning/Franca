@@ -1,8 +1,9 @@
 /*
  * Franca's design tokens (story E13-002), from the design language agreed on 11 November.
  *
- * Colours are written as light-dark(<light>, <dark>). The theme follows the device's setting, and
- * data-theme="light" or data-theme="dark" on the html element fixes one theme. The pairs of text and background
+ * Colours are written as light-dark(<light>, <dark>). The theme is the one chosen on the device, unless the html
+ * element has data-theme="light" or data-theme="dark". Vite writes light-dark() as custom properties on the html
+ * element, so data-theme and color-scheme have no effect on an inner element. The pairs of text and background
  * colours are checked against WCAG 2.2 AA in src/theme/tokens.test.ts: 4.5:1 for text, 3:1 for lines.
  *
  * The names of the spaces, surfaces, colours of the kinds of language and underlines are the names in
@@ -38,12 +39,14 @@
   /* All English, EN marks included. */
   --color-english: light-dark(#5A5F6E, #A5AAB8);
 
-  /* Outline buttons and fields: 3:1 against the backgrounds. */
+  /* Frames of outline buttons and fields, at 3:1 against the backgrounds. Not for text, placeholders included. */
   --color-line: light-dark(#8A8277, #7A7368);
 
   /* Surfaces. Your turn is where the learner answers, one per screen, with the primary button in it. */
   --surface-paper: var(--color-paper);
   --surface-your-turn: light-dark(#F1EDE4, #262420);
+  /* Not visible, except with forced colours, where the background is replaced and the border is drawn. */
+  --surface-your-turn-edge: var(--line-width) solid transparent;
   --surface-rule-wash: light-dark(#F7EEDB, #2A2418);
   --surface-rule-wash-edge: var(--edge-width) solid var(--color-rule);
   --surface-reference: var(--color-paper);
@@ -103,4 +106,13 @@
   --space-l: clamp(2rem, 1.913rem + 0.4348vw, 2.25rem);
   --space-xl: clamp(3rem, 2.87rem + 0.6522vw, 3.375rem);
   --space-2xl: clamp(4rem, 3.826rem + 0.8696vw, 4.5rem);
+}
+
+/* More contrast, when the learner asks for it on the device. */
+@media (prefers-contrast: more) {
+  :root {
+    --color-muted: var(--color-ink);
+    --color-english: var(--color-ink);
+    --color-line: var(--color-ink);
+  }
 }

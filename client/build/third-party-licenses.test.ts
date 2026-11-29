@@ -142,20 +142,42 @@ describe("renderNotices", () => {
 });
 
 describe("bundledSourcePaths", () => {
-  it("lists the modules of the chunks and the original files of the assets, such as fonts copied from a package", () => {
-    const paths = bundledSourcePaths({
-      "index.js": { type: "chunk", modules: { "/w/node_modules/react/index.js": {}, "/w/client/src/main.tsx": {} } },
-      "jost-latin-400.woff2": {
-        type: "asset",
-        originalFileNames: ["/w/node_modules/@fontsource/jost/files/jost-latin-400-normal.woff2"],
+  it("lists the modules of the chunks and the original files of the assets, resolved against the Vite root", () => {
+    // Vite gives the original file of an asset relative to its root, which is client/.
+    const paths = bundledSourcePaths(
+      {
+        "index.js": { type: "chunk", modules: { "/w/node_modules/react/index.js": {}, "/w/client/src/main.tsx": {} } },
+        "jost-latin-400.woff2": {
+          type: "asset",
+          originalFileNames: [
+            "../node_modules/.pnpm/@fontsource+jost@5.3.0/node_modules/@fontsource/jost/files/jost-latin-400-normal.woff2",
+          ],
+        },
+        "literata-latin-400.woff2": {
+          type: "asset",
+          originalFileNames: ["node_modules/@fontsource/literata/files/literata-latin-400-normal.woff2"],
+        },
+        "THIRD-PARTY-LICENSES.txt": { type: "asset", originalFileNames: [] },
       },
-      "THIRD-PARTY-LICENSES.txt": { type: "asset", originalFileNames: [] },
-    });
+      "/w/client",
+    );
 
     expect(paths).toEqual([
       "/w/node_modules/react/index.js",
       "/w/client/src/main.tsx",
-      "/w/node_modules/@fontsource/jost/files/jost-latin-400-normal.woff2",
+      "/w/node_modules/.pnpm/@fontsource+jost@5.3.0/node_modules/@fontsource/jost/files/jost-latin-400-normal.woff2",
+      "/w/client/node_modules/@fontsource/literata/files/literata-latin-400-normal.woff2",
     ]);
+  });
+
+  it("finds the font package from a relative asset path whatever the working directory", () => {
+    const jost = writePackage("@fontsource/jost", "0.0.1-fixture", "OFL-1.1", { LICENSE: "SIL Open Font License, Version 1.1" });
+    const client = join(root, "client");
+    mkdirSync(client);
+    const relative = join("..", jost.slice(root.length + 1), "dist", "index.js");
+
+    const paths = bundledSourcePaths({ "font.woff2": { type: "asset", originalFileNames: [relative] } }, client);
+
+    expect(collectPackages(paths).map((found) => found.name)).toEqual(["@fontsource/jost"]);
   });
 });

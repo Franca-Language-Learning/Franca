@@ -41,6 +41,15 @@ describe("readColourTokens", () => {
     expect(tokens.has("--space-s")).toBe(false);
   });
 
+  it("reads the first declaration of a token and leaves out later ones, such as those in a media query", () => {
+    const tokens = readColourTokens(`
+      :root { --color-ink: light-dark(#1F1C18, #ECE8E1); --color-muted: light-dark(#6E685F, #9F988D); }
+      @media (prefers-contrast: more) { :root { --color-muted: var(--color-ink); } }
+    `);
+
+    expect(tokens.get("--color-muted")).toEqual({ light: "#6E685F", dark: "#9F988D" });
+  });
+
   it("stops at a var() reference to a property that is not a colour token", () => {
     expect(() => readColourTokens(":root { --surface-paper: var(--color-missing); }")).toThrow(/--color-missing/);
   });

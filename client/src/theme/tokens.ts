@@ -20,7 +20,7 @@ export const space = {
 /** The background of each surface, and its border where it has one. */
 export const surface = {
   paper: { background: "var(--surface-paper)" },
-  "your-turn": { background: "var(--surface-your-turn)" },
+  "your-turn": { background: "var(--surface-your-turn)", border: "var(--surface-your-turn-edge)" },
   "rule-wash": { background: "var(--surface-rule-wash)", borderTop: "var(--surface-rule-wash-edge)" },
   reference: { background: "var(--surface-reference)", border: "var(--surface-reference-edge)" },
 } as const satisfies Record<Surface, { background: string; border?: string; borderTop?: string }>;

@@ -30,6 +30,12 @@ const TEXT_COLOURS = [
 /** The colours that are used for lines: outline buttons and fields, the ochre edges and underline, the focus ring. */
 const LINE_COLOURS = ["--color-line", "--color-rule", "--focus-ring-color"];
 
+/** Colour tokens that are not put on the backgrounds above. Paper is a background, and on-ink is checked on ink. */
+const NOT_ON_BACKGROUNDS = ["--color-paper", "--color-on-ink"];
+
+/** Surfaces that are not in BACKGROUNDS because they have the same colour as one that is. */
+const SAME_AS_A_BACKGROUND = { "--surface-reference": "--surface-paper" };
+
 const REQUIRED: ContrastPair[] = [
   ...TEXT_COLOURS.flatMap((foreground) => BACKGROUNDS.map((background) => ({ foreground, background, minimum: TEXT }))),
   ...LINE_COLOURS.flatMap((foreground) => BACKGROUNDS.map((background) => ({ foreground, background, minimum: LINE }))),
@@ -37,9 +43,47 @@ const REQUIRED: ContrastPair[] = [
   { foreground: "--color-on-ink", background: "--color-ink", minimum: TEXT },
 ];
 
+/** The colour tokens of a style sheet that are in none of the lists above. */
+function unlistedColourTokens(css: string): string[] {
+  const listed = new Set([
+    ...BACKGROUNDS,
+    ...TEXT_COLOURS,
+    ...LINE_COLOURS,
+    ...NOT_ON_BACKGROUNDS,
+    ...Object.keys(SAME_AS_A_BACKGROUND),
+  ]);
+  return [...readColourTokens(css).keys()].filter((name) => !listed.has(name));
+}
+
 describe("contrast of the colour tokens", () => {
   it("reaches WCAG 2.2 AA for each text and line colour on each background, in the light and the dark theme", () => {
     expect(findContrastFailures(readColourTokens(tokensCss), REQUIRED)).toEqual([]);
+  });
+
+  it("has each colour token in one of the lists above, so that a new colour is not left out of the contrast check", () => {
+    expect(unlistedColourTokens(tokensCss)).toEqual([]);
+  });
+
+  it("fails the list check when a colour token is added to tokens.css and not to a list", () => {
+    const added = tokensCss.replace("--color-line:", "--color-english-faded: light-dark(#B4B7C0, #4A4D55);\n  --color-line:");
+    expect(unlistedColourTokens(added)).toEqual(["--color-english-faded"]);
+  });
+
+  it("gives the surfaces outside BACKGROUNDS the colour of a surface that is checked", () => {
+    const tokens = readColourTokens(tokensCss);
+    for (const [surfaceName, sameAs] of Object.entries(SAME_AS_A_BACKGROUND)) {
+      expect(tokens.get(surfaceName), surfaceName).toEqual(tokens.get(sameAs));
+    }
+  });
+
+  it("raises muted text, English and the line colour to ink when more contrast is asked for", () => {
+    const block = /@media \(prefers-contrast: more\) \{\s*:root \{([^}]*)\}/.exec(tokensCss)?.[1] ?? "";
+    const declarations = [...block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => `${name}: ${value}`);
+    expect(declarations).toEqual([
+      "--color-muted: var(--color-ink)",
+      "--color-english: var(--color-ink)",
+      "--color-line: var(--color-ink)",
+    ]);
   });
 
   it("fails when a token is changed to a colour below its ratio", () => {

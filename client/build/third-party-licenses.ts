@@ -11,7 +11,8 @@
  * check-third-party-licenses.ts checks the result against the source maps after the build.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { cwd } from "node:process";
 import type { Plugin } from "vite";
 
 export const NOTICE_FILE_NAME = "THIRD-PARTY-LICENSES.txt";
@@ -125,21 +126,29 @@ type BundleOutput =
 
 /**
  * Returns the source paths of the build output: the modules in the chunks, and the files that assets were copied
- * from, such as the font files that the style sheets take from the @fontsource packages.
+ * from, such as the font files that the style sheets take from the @fontsource packages. Vite gives the files of
+ * assets relative to its root, so they are resolved against viteRoot, and the result does not depend on the folder
+ * that the build is run from.
  */
-export function bundledSourcePaths(bundle: Record<string, BundleOutput>): string[] {
+export function bundledSourcePaths(bundle: Record<string, BundleOutput>, viteRoot: string): string[] {
   return Object.values(bundle).flatMap((output) =>
-    output.type === "chunk" ? Object.keys(output.modules) : output.originalFileNames,
+    output.type === "chunk"
+      ? Object.keys(output.modules)
+      : output.originalFileNames.map((fileName) => resolve(viteRoot, fileName).replaceAll("\\", "/")),
   );
 }
 
 /** The Vite plugin that writes THIRD-PARTY-LICENSES.txt into the build output. */
 export function thirdPartyLicenses(): Plugin {
+  let viteRoot = cwd();
   return {
     name: "franca-third-party-licenses",
     apply: "build",
+    configResolved(config) {
+      viteRoot = config.root;
+    },
     generateBundle(_options, bundle) {
-      const packages = collectPackages(bundledSourcePaths(bundle));
+      const packages = collectPackages(bundledSourcePaths(bundle, viteRoot));
       this.emitFile({ type: "asset", fileName: NOTICE_FILE_NAME, source: renderNotices(packages) });
     },
   };

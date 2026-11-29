@@ -1,6 +1,6 @@
 /*
  * Defaults for the HTML elements, from the design tokens in tokens.css (story E13-002). The shared components in
- * src/components/ build on these.
+ * src/components/ are built on these.
  */
 
 html {
@@ -10,6 +10,7 @@ html {
   font-weight: var(--font-weight-regular);
   line-height: var(--leading-normal);
   /* The text size is not enlarged by the phone after the device is turned on its side. */
+  -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
 
