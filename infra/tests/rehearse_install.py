@@ -146,7 +146,7 @@ def rehearse_new_pc(
     for node in json.loads(headscale("nodes", "list", "--output", "json") or "null") or []:
         headscale("nodes", "delete", "--identifier", str(node["id"]), "--force")
 
-    wrong = run_installer(new_key(), backup_secret=os.urandom(16).hex(), restore_from_backup=True)
+    wrong = run_installer(new_key(), backup_password=os.urandom(16).hex(), restore_from_backup=True)
     checks.check(
         wrong.returncode != 0 and "does not open the backups" in wrong.stderr,
         "on a new PC, a wrong backup password stops the installer with a message",
@@ -158,7 +158,7 @@ def rehearse_new_pc(
         "on a new PC, the installer stops when the backup password is not given",
     )
 
-    restored = run_installer(new_key(), backup_secret=password, restore_from_backup=True)
+    restored = run_installer(new_key(), backup_password=password, restore_from_backup=True)
     checks.check(restored.returncode == 0, "on a new PC, the installer finishes with the old backup password and the restore answer")
     if restored.returncode != 0:
         print(restored.stdout[-3000:], restored.stderr[-3000:], sep="\n")
