@@ -1,5 +1,5 @@
-"""The view retention_expired lists a sign-in session as due 30 days after it was signed out or expired, which is
-when the server deletes it (decision record 0006, story E02-012). Before, the view listed it on the day it ended.
+"""The view retention_expired lists a sign-in session as due 30 days after it was signed out or expired, as the server's
+delete does (decision record 0006, story E02-012). Before, the view listed it on the day it ended.
 
 Revision ID: 0005
 Revises: 0004

@@ -892,7 +892,7 @@ def test_sign_in_sessions_last_30_days_after_last_use(world, db):
 
 
 def test_ended_sign_in_sessions_are_kept_30_days(world, db):
-    # The server deletes a session 30 days after it was signed out or expired (decision record 0006).
+    # The server keeps a session for 30 days after it was signed out or expired (decision record 0006).
     sql = (
         "INSERT INTO identity_auth_session (learner_id, token_hash, device_kind, created_at, last_seen_at, expires_at, revoked_at) "
         "VALUES (?, ?, 'desktop', ?, ?, ?, ?) RETURNING auth_session_id"

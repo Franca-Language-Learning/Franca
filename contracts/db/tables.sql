@@ -2245,7 +2245,9 @@ UNION SELECT vtt_sha256 FROM library_caption_track;
 -- Every row with an expiry date, and that date. A purge job is planned that deletes the rows whose
 -- date has passed, files first and then rows. It is not built yet (whole-app audit, PRIV-02), so the
 -- rows stay in the database until then. A sign-in session is listed 30 days after it was signed out
--- or expired, which is when the server deletes it (decision record 0006).
+-- or expired (decision record 0006). The server deletes it at the first sign-in after that, but keeps
+-- the newest session, so that SQLite does not give its id to a new session, and a session that a
+-- claimed handover names. The purge job is to keep those two as well.
 CREATE VIEW retention_expired AS
 SELECT 'speech_recording' AS table_name, recording_id AS row_id, delete_after AS expired_at FROM speech_recording
 UNION ALL SELECT 'ai_conversation', conversation_id, delete_after FROM ai_conversation
