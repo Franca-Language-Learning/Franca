@@ -18,7 +18,7 @@ def _sqlite_settings(dbapi_connection: Any, _record: Any) -> None:
     # itself (_begin below), so a failed migration leaves the database as it was.
     dbapi_connection.isolation_level = None
     # Foreign keys are off by default in SQLite and cannot be changed inside a transaction, so they are switched on
-    # for each connection. With WAL, readers and the writer can work at the same time. Litestream also needs WAL.
+    # for each connection. With WAL, readers and the writer can work at the same time.
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys = ON")
     cursor.execute("PRAGMA journal_mode = WAL")

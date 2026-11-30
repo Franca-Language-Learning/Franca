@@ -19,7 +19,7 @@ interface SessionFor {
   userAgent: string;
 }
 
-const OWNER: SessionFor = { email: "owner@example.org", name: "Nik", userAgent: "playwright" };
+const OWNER: SessionFor = { email: "owner@example.org", name: "Alex", userAgent: "playwright" };
 
 /** Writes a session to the test database and returns its token. There is no Google sign-in in the browser tests, so
  * the server's sign-in function is called with what Google would have sent. A learner who has not been invited yet is
@@ -42,7 +42,7 @@ function sessionToken(learner: SessionFor): string {
     "for attempt in range(3):",
     "    try:",
     "        with engine.begin() as c:",
-    "            owner = google(c, owner_email, 'Nik')",
+    "            owner = google(c, owner_email, 'Alex')",
     "            try:",
     "                signed_in = google(c, learner['email'], learner['name'])",
     "            except identity.SignInRefused:",

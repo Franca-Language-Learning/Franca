@@ -36,12 +36,20 @@ The screen for inviting learners and for disabling or enabling them is story E02
 
 ### What a learner should know before joining
 
-Tell a friend this before they join:
+Tell a friend this before they join. This is what is stored on 30 November 2026.
 
-- Their study history is stored on your PC and in its backups on disk J:. Their recordings and the text of their conversations with the AI partner are stored there too. These are deleted after 30 days, but a copy can stay in the backups for up to a year.
-- You can see how much each learner has used the AI partner and what it has cost, but not what was said. When a learner reports a problem with an exercise, you see the report and the answer it is about, in Te controleren.
-- As the person who runs the PC, you could open Franca's database and read anything in it. There is nothing in Franca to prevent that.
+- Their Google address is stored in Franca, with the name on their Google account, which Franca shows as their name. When they sign in, the time and the way they signed in are stored, with the browser and the kind of device they used. Their passkeys and recovery codes are stored too, in a form that cannot be used to sign in as them.
+- There are no lessons yet. When lessons are built, their study history will be stored as well, with the answers they give and the notes and goals they write. When the AI partner and speaking practice are built, recordings of their voice and the text of their conversations with the AI partner will be stored too.
+- All of this is in Franca's database on your PC. There are copies of the database in the backups on disk J:, which are kept for up to a year. The last five copies made before updates are kept on the PC. A copy is also made when you put back a backup, and it stays on the PC until you delete it.
+- No data is deleted by Franca yet. It is planned that recordings and conversations with the AI partner are deleted after 30 days, and records of sign-ins after a year at most. Until that is built, everything is kept. After data is deleted in Franca, a copy can stay in the backups for up to a year.
+- In the database you can see their Google address, and when and how they signed in. As the person who runs the PC, you could open Franca's database and read anything in it. There is nothing in Franca to prevent that.
+- When the AI partner is built, you will see how much a learner has used it and what it has cost, but not what was said. When Te controleren is built and a learner reports a problem with an exercise, you will see the report there, with the answer it is about.
+- Franca's log on the PC has a line for each request from their devices. A line has the device's tailnet address and the page or API path. Lines are kept for about eight weeks, or less when Franca is used a lot (`docs/logs.md`). When there is an error in Franca, the log can also have data from the request, such as their e-mail address.
+- Google sees when they sign in with Google, and that the app is called Franca. A sign-in with a passkey or a recovery code does not go through Google.
+- Tailscale has a list of their devices and knows when the devices are online. The log of Tailscale's program on your PC can have the internet addresses that their devices connect from. This log stays on the PC. By default it is uploaded to Tailscale, but in Franca that upload is switched off.
+- Nothing is sent to an AI provider yet, because the AI partner is not built. When it is built, what they say or write to the AI partner will be sent to the AI provider (Anthropic or Mistral), and the provider keeps it for the time in its own terms.
 - If they are a Member of your tailnet, their devices' names and when they were last online are listed in your admin console. If the machine is shared with them, you see the address they accepted the share with.
+- If they want a copy of their data, or want it deleted, they ask you. There is no way to do either in Franca yet. Both are planned. Until then their data is kept, also after you take away their access.
 
 ### Friends: sharing the machine or inviting into the tailnet
 

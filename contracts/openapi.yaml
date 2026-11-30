@@ -1945,7 +1945,7 @@ components:
       type: object
     Me:
       examples:
-      - displayName: Nik
+      - displayName: Alex
         role: owner
       properties:
         displayName:

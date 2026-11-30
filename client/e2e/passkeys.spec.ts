@@ -36,5 +36,5 @@ test("the owner adds a passkey and then signs in with it", async ({ page, contex
   await page.goto("/sign-in");
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByText("You are signed in as Nik.")).toBeVisible();
+  await expect(page.getByText("You are signed in as Alex.")).toBeVisible();
 });

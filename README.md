@@ -10,12 +10,13 @@ This repository is public and has the app's code. The courses, pictures, sound, 
 |---|---|
 | `server/` | The application service in Python (FastAPI): the API and the twelve modules of the learning engine |
 | `client/` | The web client in TypeScript (React and Vite) |
-| `speech/` | Will have the speech container (speech recognition and text to speech). It has its own licence, GPL-3.0-or-later |
+| `speech/` | The speech runtime test of decision record 0005, and later the speech container (speech recognition and text to speech). It has its own licence, GPL-3.0-or-later |
 | `contracts/` | The API description, the pack schemas and the database schema, with their tests |
 | `packs/fixture/` | A small made-up pack (`fx`) for the tests. Real packs are kept in the private repository |
-| `tools/` | The content guard, the pin check, the start-up file check and the Harden-Runner check, with their tests |
+| `tools/` | The scripts that the checks, the pipeline and the release workflow run, such as the content guard and the pin check, with their tests. The first lines of a script say what it is for |
 | `infra/` | The Docker Compose bundle, the image files, the Caddy configuration, the updater, the backup and the health monitoring, with their tests and rehearsals |
-| `docs/` | Decision records (in `docs/decisions/`) and notes for developers |
+| `installer/` | The installer for the Windows PC: a PowerShell part for Windows and a Python part that runs in the Franca system in WSL |
+| `docs/` | The owner's steps for installing and running Franca, decision records (in `docs/decisions/`) and notes for developers |
 | `scripts/` | `setup`, `check` and `update-contract` |
 
 ## Working on the code
@@ -25,7 +26,7 @@ You need [uv](https://docs.astral.sh/uv/) at the version pinned in `pyproject.to
 ```sh
 scripts/setup     # once after cloning: Git hooks, Python and npm packages
 scripts/check     # the checks that the pipeline (GitHub's automatic checks after each push) runs
-scripts/check python client   # only the parts named (guard, python, windows, client or browser)
+scripts/check python client   # some parts: guard, secrets, python, speech, windows, client or browser
 ```
 
 To start the server and the client during development:

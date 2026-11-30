@@ -2,7 +2,7 @@
 
 ## About Franca
 
-Franca is a language-learning app for two learners. It runs on one PC and is reached from their devices over a private network. One person looks after the project, and that person is called the owner in this file. The code is public in this repository so that it can be read and checked. The course material is in a private repository, and the learners' data is on the owner's PC. Neither is in this repository.
+Franca is a language-learning app. One person looks after the project, and that person is called the owner in this file. Franca runs on the owner's PC. The owner and a few people the owner invites, such as family and friends, reach it from their devices over a private network. The code is public in this repository so that it can be read and checked. The course material is in a private repository, and the learners' data is on the owner's PC. Neither is in this repository.
 
 ## Supported versions
 

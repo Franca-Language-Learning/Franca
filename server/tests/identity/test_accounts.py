@@ -26,9 +26,9 @@ def owner(connection: Connection) -> identity.Learner:
 
 
 def test_the_owner_address_becomes_the_owner_on_first_sign_in(connection: Connection) -> None:
-    learner = google(connection, "sub-1", "Owner@Example.org", name="Nik")
+    learner = google(connection, "sub-1", "Owner@Example.org", name="Alex")
     assert learner.role == "owner"
-    assert learner.display_name == "Nik"
+    assert learner.display_name == "Alex"
 
 
 def test_a_second_google_account_with_the_owner_address_is_refused_once_there_is_an_owner(connection: Connection) -> None:

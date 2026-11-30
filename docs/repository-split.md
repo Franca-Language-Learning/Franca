@@ -38,6 +38,12 @@ The fingerprints for the copy check are in `tools/content-fingerprints.txt`, as 
 
 When the fingerprint file has values, the guard needs the key and stops with a message if it is missing. Pull requests from forks get no Actions secrets, so the fingerprints are skipped in their check. They are checked in the merge queue before the merge, if the merge queue is turned on for `main`. On a developer's computer, the key is read from `~/.config/franca/fingerprint-key` or from the variable `FRANCA_FINGERPRINT_KEY`.
 
+### Accepted risk: the key is a repository secret
+
+`FRANCA_FINGERPRINT_KEY` is a repository secret. It is not kept in an environment that is limited to `main`, so a workflow run from any branch of this repository, or from the merge queue, can read it. A person who has the key and the public fingerprint file can test guessed sentences against the private course. Under Harden-Runner, the content guard job can reach `github.com:443` and nothing else, but a person who pushes a branch can change the workflow on it and take that step out.
+
+On 30 November 2026 the owner decided to keep the key as a repository secret and to accept this risk (whole-app audit, SUPPLY-17). With an environment limited to `main` and the merge queue, the fingerprints would no longer be checked on pushes to other branches or in pull requests, so a copied text would be found in the merge queue, after the branch with it is already public. A workflow can be run from a branch of this repository only by people with write access, and the owner decides who has that access. Pull requests from forks get no Actions secrets.
+
 To refresh the fingerprints:
 
 1. In the checkout of `franca`, run `git fetch`, so that `origin/main` is the latest public commit. The public values are read from that commit (`refs/remotes/origin/main`), not from the files in the checkout.

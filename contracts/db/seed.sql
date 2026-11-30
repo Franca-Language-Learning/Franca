@@ -165,7 +165,7 @@ INSERT INTO ai_price (provider, model, min_prompt_tokens, input, output, cache_w
     ('anthropic', 'claude-haiku-5-5',       0,  100000,   500000,  125000,  200000,  10000, '2026-11-21', 'https://platform.claude.com/en/docs/about-claude/pricing'),
     ('anthropic', 'claude-haiku-5-5', 100001,   500000,  2500000,  625000, 1000000,  50000, '2026-11-21', 'https://platform.claude.com/en/docs/about-claude/pricing');
 
--- First spending limits, chosen on 21 November 2026 (see spec/ai_budget.py for the estimate):
+-- First spending limits, chosen on 21 November 2026 (see FIRST_ESTIMATE in server/src/franca/ai/budget.py for the estimate):
 -- learning 40 dollars a month with 3 dollars per learner per day; content jobs 60 dollars a month.
 INSERT INTO ai_budget (category, monthly_limit_microusd, learner_daily_limit_microusd, valid_from) VALUES
     ('learning', 40000000, 3000000, '2026-11-21T00:00:00.000Z'),

@@ -39,7 +39,7 @@ SIGN_IN_ERRORS = (OAuthError, JoseError, httpx2.HTTPError, ValueError, KeyError)
 
 
 class Me(BaseModel):
-    model_config = ConfigDict(json_schema_extra={"examples": [{"displayName": "Nik", "role": "owner"}]})
+    model_config = ConfigDict(json_schema_extra={"examples": [{"displayName": "Alex", "role": "owner"}]})
 
     displayName: str  # noqa: N815 (the API uses camelCase)
     role: str

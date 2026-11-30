@@ -94,17 +94,17 @@ describe("signing in with a recovery code", () => {
     server.use(
       http.post("*/api/v1/auth/recovery-code", async ({ request }) => {
         sent = await request.json();
-        return HttpResponse.json({ displayName: "Nik", role: "owner" });
+        return HttpResponse.json({ displayName: "Alex", role: "owner" });
       }),
-      http.get("*/api/v1/me", () => HttpResponse.json({ displayName: "Nik", role: "owner" })),
+      http.get("*/api/v1/me", () => HttpResponse.json({ displayName: "Alex", role: "owner" })),
     );
     render(<AppRoot initialPath="/sign-in/recovery-code" />);
-    await userEvent.type(await screen.findByLabelText(/E-mail address/), " nik@example.org ");
+    await userEvent.type(await screen.findByLabelText(/E-mail address/), " alex@example.org ");
     await userEvent.type(screen.getByLabelText(/Recovery code/), "abcde-fghjk");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByText("You are signed in as Nik.")).toBeInTheDocument();
-    expect(sent).toEqual({ email: "nik@example.org", code: "abcde-fghjk" });
+    expect(await screen.findByText("You are signed in as Alex.")).toBeInTheDocument();
+    expect(sent).toEqual({ email: "alex@example.org", code: "abcde-fghjk" });
   });
 
   it.each([
@@ -114,7 +114,7 @@ describe("signing in with a recovery code", () => {
   ])("explains a refusal (%j)", async (body, status, message) => {
     server.use(http.post("*/api/v1/auth/recovery-code", () => HttpResponse.json(body, { status })));
     render(<AppRoot initialPath="/sign-in/recovery-code" />);
-    await userEvent.type(await screen.findByLabelText(/E-mail address/), "nik@example.org");
+    await userEvent.type(await screen.findByLabelText(/E-mail address/), "alex@example.org");
     await userEvent.type(screen.getByLabelText(/Recovery code/), "AAAAA-AAAAA");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(message);

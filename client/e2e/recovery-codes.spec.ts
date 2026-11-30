@@ -21,5 +21,5 @@ test("the owner makes recovery codes and signs in with one", async ({ page, cont
   await page.getByLabel("Recovery code").fill(codes[0]?.toLowerCase() ?? "");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByText("You are signed in as Nik.")).toBeVisible();
+  await expect(page.getByText("You are signed in as Alex.")).toBeVisible();
 });

@@ -37,9 +37,9 @@ describe("sign-in page", () => {
 
 describe("home page and the signed-in learner", () => {
   it("names the signed-in learner", async () => {
-    server.use(http.get("*/api/v1/me", () => HttpResponse.json({ displayName: "Nik", role: "owner" })));
+    server.use(http.get("*/api/v1/me", () => HttpResponse.json({ displayName: "Alex", role: "owner" })));
     render(<AppRoot initialPath="/" />);
-    expect(await screen.findByText("You are signed in as Nik.")).toBeInTheDocument();
+    expect(await screen.findByText("You are signed in as Alex.")).toBeInTheDocument();
   });
 
   it("offers the sign-in page to someone who is not signed in", async () => {

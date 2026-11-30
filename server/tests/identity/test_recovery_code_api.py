@@ -48,7 +48,7 @@ def test_a_learner_signs_in_with_a_code(client: TestClient, database_path: Path)
     response = client.post("/api/v1/auth/recovery-code", json={"email": OWNER_EMAIL, "code": code})
 
     assert response.status_code == 200
-    assert response.json() == {"displayName": "Nik", "role": "owner"}
+    assert response.json() == {"displayName": "Alex", "role": "owner"}
     assert "__Host-franca_session=" in response.headers["set-cookie"]
     assert client.get("/api/v1/recovery-codes").json()["unused"] == 9
 
