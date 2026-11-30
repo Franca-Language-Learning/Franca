@@ -443,6 +443,31 @@ def test_an_archive_that_is_not_in_distfiles_is_downloaded_from_its_own_address(
     assert rows[4].address == "https://busybox.net/downloads/busybox-1.37.0.tar.bz2"
 
 
+EDGE_DISTFILE = "https://distfiles.alpinelinux.org/distfiles/edge/busybox-1.37.0.tar.bz2"
+
+
+def test_an_archive_that_is_not_in_the_branch_folder_of_distfiles_is_downloaded_from_its_edge_folder(tmp_path: Path) -> None:
+    # The branch folder of distfiles may not have an archive that was downloaded when the package was built in edge,
+    # and the archive's own address may refuse scripts (gitlab.alpinelinux.org answers HTTP 418).
+    web = alpine_web({EDGE_DISTFILE: TARBALL})
+    del web.files[DISTFILE]
+
+    rows = fetch.fetch_sources([built_package()], tmp_path, web, SHELL)
+
+    assert rows[4].address == EDGE_DISTFILE
+    assert "https://busybox.net/downloads/busybox-1.37.0.tar.bz2" not in web.requested
+
+
+def test_an_archive_in_the_edge_folder_of_distfiles_with_another_checksum_is_not_used(tmp_path: Path) -> None:
+    web = alpine_web({EDGE_DISTFILE: b"another tarball", "https://busybox.net/downloads/busybox-1.37.0.tar.bz2": TARBALL})
+    del web.files[DISTFILE]
+
+    rows = fetch.fetch_sources([built_package()], tmp_path, web, SHELL)
+
+    assert rows[4].address == "https://busybox.net/downloads/busybox-1.37.0.tar.bz2"
+    assert (tmp_path / "alpine" / "busybox-1.37.0-r19" / "busybox-1.37.0.tar.bz2").read_bytes() == TARBALL
+
+
 def test_a_source_file_with_no_checksum_in_the_apkbuild_stops_the_script(tmp_path: Path) -> None:
     text = apkbuild(19).decode().replace(f"{sha512(PATCH)}  0001-made-up.patch\n", "")
 

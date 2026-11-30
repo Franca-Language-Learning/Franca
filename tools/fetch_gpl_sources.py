@@ -10,8 +10,11 @@ name the same source package and version, and each file is checked against its s
 Alpine: the folder of the origin in the aports repository on gitlab.alpinelinux.org, at the commit that the package
 was built from, which is the c: line of the package in the image's /lib/apk/db/installed. The folder has the APKBUILD,
 the patches, and the install and trigger scripts. The APKBUILD must give the listed pkgver and pkgrel. The remote files
-in its source list are downloaded from distfiles.alpinelinux.org, in the folder of the Alpine branch, or from their own
-address when distfiles does not have them. The files in the source list are checked against their SHA-512 in the
+in its source list are downloaded from distfiles.alpinelinux.org, in the folder of the Alpine branch and then in the
+edge folder, or from their own address when distfiles does not have them. The edge folder is tried because a package
+that was built in edge before the branch was made can be missing from the branch folder, and the own address can refuse
+scripts (since 30 November 2026, gitlab.alpinelinux.org answers HTTP 418 to downloads of its /-/archive/ pages). A
+file from any of these addresses is used only when it matches its SHA-512 in the APKBUILD. The files in the source list are checked against their SHA-512 in the
 APKBUILD's sha512sums. The other files in the folder have no checksum in the APKBUILD. They are checked by the commit
 only, and this is noted in the manifest.
 
@@ -80,6 +83,8 @@ PAGE_SIZE = 100
 MAX_PAGES = 5
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 DISTFILES = "https://distfiles.alpinelinux.org/distfiles"
+# The folder of distfiles for the packages built in edge, tried after the folder of the branch.
+DISTFILES_EDGE = f"{DISTFILES}/edge"
 # A file name from a .dsc or an APKBUILD: no folders, and not . or ..
 FILE_NAME = re.compile(r"^(?!\.\.?$)[A-Za-z0-9._+~@=,-]+$")
 REMOTE_SCHEMES = ("http", "https", "ftp")
@@ -546,7 +551,7 @@ def fetch_alpine(package: dict[str, Any], folder: Path, download: Download, shel
         target = folder / name
         used = None
         problems = []
-        for candidate in (f"{DISTFILES}/v{package['release']}/{name}", address):
+        for candidate in (f"{DISTFILES}/v{package['release']}/{name}", f"{DISTFILES_EDGE}/{name}", address):
             try:
                 if not download(candidate, target):
                     problems.append(f"{candidate}: not found")

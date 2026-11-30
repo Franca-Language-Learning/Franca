@@ -530,16 +530,49 @@ def dockerd_runs() -> bool:
         return False
 
 
+DOCKERD_SKIP_REASON = "dockerd cannot be run here; infra/tests/rehearse_install.py makes this check in the Container bundle job"
+
+
+def validate_with_dockerd(config: Path) -> subprocess.CompletedProcess[str]:
+    """Runs dockerd --validate on the settings file, or skips the test when dockerd cannot be run here.
+
+    The check is made again when the test runs, and not only when the tests are collected: in the server job of pull
+    request #72, dockerd was found when the tests were collected and was gone from the PATH when this test ran."""
+    if not dockerd_runs():
+        pytest.skip(DOCKERD_SKIP_REASON)
+    try:
+        return subprocess.run(["dockerd", "--validate", "--config-file", str(config)], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    except FileNotFoundError:
+        pytest.skip(DOCKERD_SKIP_REASON)
+
+
+def test_the_docker_check_is_skipped_when_dockerd_is_not_on_the_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+
+    with pytest.raises(pytest.skip.Exception, match="dockerd cannot be run here"):
+        validate_with_dockerd(tmp_path / "daemon.json")
+
+
+def test_the_docker_check_is_skipped_when_dockerd_is_gone_by_the_time_it_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def gone(command: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+        if "--validate" in command:
+            raise FileNotFoundError(2, "No such file or directory", "dockerd")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/dockerd")
+    monkeypatch.setattr(subprocess, "run", gone)
+
+    with pytest.raises(pytest.skip.Exception, match="dockerd cannot be run here"):
+        validate_with_dockerd(tmp_path / "daemon.json")
+
+
 # The same check is made with real Docker in infra/tests/rehearse_install.py, in the pipeline's Container bundle job.
-@pytest.mark.skipif(
-    not dockerd_runs(),
-    reason="dockerd cannot be run here; infra/tests/rehearse_install.py makes this check in the Container bundle job",
-)
+@pytest.mark.skipif(not dockerd_runs(), reason=DOCKERD_SKIP_REASON)
 def test_docker_accepts_the_settings_file(tmp_path: Path) -> None:
     config = tmp_path / "daemon.json"
     fi.configure_docker(config, run=Systemctl())
 
-    result = subprocess.run(["dockerd", "--validate", "--config-file", str(config)], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    result = validate_with_dockerd(config)
 
     assert result.returncode == 0, result.stderr
 
