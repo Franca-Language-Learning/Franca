@@ -6,12 +6,13 @@
 # The jobs, in order:
 #   build    one job for each image: build, vulnerability scan, SBOM, and the GPL source. Read permission only.
 #   pack     the GPL source attachments of all the images (tools/pack_gpl_sources.py). Read permission only.
-#   publish  one job for each image: push, signature and attestations.
+#   publish  one job for each image: push by digest, signature and attestations, and then the version tag.
 #   release  the GitHub release with the attachments.
 #
-# A release is made by pushing a tag such as v0.1.0. The publish and release jobs run in the "release" environment,
-# which accepts tags starting with v only; the id-token permission (for keyless signing) is given in this workflow
-# only.
+# A release is made by pushing a version tag such as v0.1.0. The workflow is not run for other tags, such as v0.2.0-rc1,
+# because the updater skips a release whose tag is not in the form vX.Y.Z (audit findings SUPPLY-05 and OPS-16). The
+# publish and release jobs run in the "release" environment, which accepts tags starting with v only. The id-token
+# permission (for keyless signing) is given in this workflow only.
 #
 # Harden-Runner is in block mode in these jobs (story E01-015), as in ci.yml, so a connection to a host that is not in
 # the job's allowed-endpoints is refused. The lists were taken from the post-run lines of Harden-Runner in the logs of
@@ -33,7 +34,7 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions: {}
 
@@ -67,6 +68,9 @@ jobs:
       # the runner.
       BUILDKIT_IMAGE: "moby/buildkit:buildx-stable-1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"  # renovate: image
       VERSION: ${{ github.ref_name }}
+      # docker/build-push-action uploads a record of the build as an artifact, kept for 90 days. It is not needed, and
+      # the build's output is in the artifacts below (review of 26 November, commit 3464382).
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
     steps:
       # The hosts that the steps need, for the six images together:
       #   checkout: github.com.
@@ -239,7 +243,7 @@ jobs:
       VERSION: ${{ github.ref_name }}
     steps:
       # The hosts that the steps need:
-      #   login and Push: ghcr.io.
+      #   login, Push and Add the version tag: ghcr.io.
       #   cosign-installer: github.com and release-assets.githubusercontent.com, for the download of cosign.
       #   Sign the image: ghcr.io, tuf-repo-cdn.sigstore.dev (Sigstore's trust root), fulcio.sigstore.dev (the
       #     certificate), rekor.sigstore.dev (the transparency log) and timestamp.sigstore.dev (the signed timestamp).
@@ -247,7 +251,8 @@ jobs:
       #     attestation is stored on GitHub) and ghcr.io (the attestation is pushed next to the image).
       #   Not called by v0.1.0: *.rekor.sigstore.dev, the yearly Rekor v2 logs, which cosign uses when Sigstore's signing
       #     config names them. pkg-containers.githubusercontent.com, ghcr.io's blob storage, in case a layer that is
-      #     already on ghcr.io is read.
+      #     already on ghcr.io is read. Push and Add the version tag copy from the OCI archive on the runner, so they
+      #     read no blob from ghcr.io.
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
@@ -274,38 +279,65 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # Skopeo is installed on the runner. With --preserve-digests the manifest is pushed unchanged, and the step checks
-      # that the registry's digest is the digest in the OCI archive that was scanned in the build job.
+      # that the registry's digest is the digest in the OCI archive that was scanned in the build job. The image is
+      # pushed by its digest, without a tag. It gets the version tag in the step "Add the version tag", after it has
+      # been signed and attested, so an image with the version tag has its signature and attestations (audit finding
+      # SUPPLY-05).
       - name: Push
         id: push
         run: |
           skopeo --version
           expected="$(tar -xOf image-oci.tar index.json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["manifests"][0]["digest"])')"
           skopeo copy --preserve-digests --digestfile pushed-digest.txt \
-            --dest-authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" oci-archive:image-oci.tar "docker://$IMAGE:$VERSION"
+            --dest-authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" oci-archive:image-oci.tar "docker://$IMAGE@$expected"
           pushed="$(cat pushed-digest.txt)"
           if [[ "$pushed" != "$expected" ]]; then
             echo "The registry has $pushed, and the scanned image is $expected." >&2
             exit 1
           fi
+          echo "Pushed $IMAGE@$pushed without a tag."
           echo "digest=$pushed" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       - name: Sign the image
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"
+      # No storage record is made for the attestations. A storage record is for GitHub's list of an organisation's
+      # artifacts, which Franca does not use, and it needs the artifact-metadata permission, which this job does not
+      # have. Without the permission, each step of the v0.1.0 release warned that the record could not be made.
       - name: Attach the build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+          create-storage-record: false
+      # actions/attest-sbom is deprecated, so actions/attest is used, with the larger limit for HTTP headers that
+      # actions/attest-sbom and actions/attest-build-provenance give it (review of 26 November, commit 3464382).
       - name: Attach the SBOM
-        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: "--max-http-header-size=32768"
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           sbom-path: sbom-${{ matrix.image }}.spdx.json
           push-to-registry: true
+          create-storage-record: false
+      # The signed image is given the version tag. The manifest in the OCI archive is pushed again under the tag,
+      # unchanged, so the tag names the same digest, and the step checks this. The layers are on ghcr.io already, so
+      # they are not uploaded again.
+      - name: Add the version tag
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          skopeo copy --preserve-digests --digestfile tagged-digest.txt \
+            --dest-authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" oci-archive:image-oci.tar "docker://$IMAGE:$VERSION"
+          tagged="$(cat tagged-digest.txt)"
+          if [[ "$tagged" != "$DIGEST" ]]; then
+            echo "The tag $VERSION names $tagged, and the signed image is $DIGEST." >&2
+            exit 1
+          fi
       - name: Record the digest
         env:
           DIGEST: ${{ steps.push.outputs.digest }}

@@ -161,29 +161,71 @@ def test_an_unexpected_image_list_is_refused(lines: list[str]) -> None:
         fu.parse_images(lines)
 
 
+RELEASES_URL = "https://api.github.com/repos/Franca-Language-Learning/Franca/releases?per_page=10"
+RELEASE_PAGE = "https://github.com/Franca-Language-Learning/Franca/releases/download"
+
+
+def listed_release(tag: str, *, draft: bool = False, prerelease: bool = False) -> dict[str, object]:
+    """A release as GitHub lists it, with the image lists of app and caddy."""
+    return {
+        "tag_name": tag,
+        "draft": draft,
+        "prerelease": prerelease,
+        "assets": [
+            {"name": "digest-app.txt", "browser_download_url": f"{RELEASE_PAGE}/{tag}/digest-app.txt"},
+            {"name": "digest-caddy.txt", "browser_download_url": f"{RELEASE_PAGE}/{tag}/digest-caddy.txt"},
+            {"name": "sbom-app.spdx.json", "browser_download_url": f"{RELEASE_PAGE}/{tag}/sbom-app.spdx.json"},
+        ],
+    }
+
+
 def test_the_latest_release_is_read_from_github() -> None:
-    base = "https://github.com/Franca-Language-Learning/Franca/releases/download/v1.1.0"
     pages = {
-        "https://api.github.com/repos/Franca-Language-Learning/Franca/releases/latest": json.dumps(
-            {
-                "tag_name": "v1.1.0",
-                "assets": [
-                    {"name": "digest-app.txt", "browser_download_url": f"{base}/digest-app.txt"},
-                    {"name": "digest-caddy.txt", "browser_download_url": f"{base}/digest-caddy.txt"},
-                    {"name": "sbom-app.spdx.json", "browser_download_url": f"{base}/sbom-app.spdx.json"},
-                ],
-            }
-        ),
-        f"{base}/digest-app.txt": APP + "\n",
-        f"{base}/digest-caddy.txt": CADDY + "\n",
+        RELEASES_URL: json.dumps([listed_release("v1.1.0")]),
+        f"{RELEASE_PAGE}/v1.1.0/digest-app.txt": APP + "\n",
+        f"{RELEASE_PAGE}/v1.1.0/digest-caddy.txt": CADDY + "\n",
     }
     release = fu.GitHubReleases(fetch=lambda url: pages[url].encode()).latest()
     assert release == NEW
 
 
+def test_a_release_whose_tag_is_not_a_version_is_skipped_and_the_newest_version_is_read() -> None:
+    # Audit finding OPS-16: a tag such as v1.3.0-rc.1 stopped every update. Only the image lists of v1.1.0 can be
+    # fetched here, so reading another release fails the test.
+    listed = [
+        listed_release("v1.3.0-rc.1"),
+        listed_release("nightly"),
+        listed_release("v1.4.0", draft=True),
+        listed_release("v1.5.0", prerelease=True),
+        listed_release("1.6.0"),  # without the v, the signature check could not pass (see Version.tag)
+        listed_release("v1.0.5"),
+        listed_release("v1.1.0"),
+        {"name": "a release with no tag"},
+    ]
+    pages = {
+        RELEASES_URL: json.dumps(listed),
+        f"{RELEASE_PAGE}/v1.1.0/digest-app.txt": APP + "\n",
+        f"{RELEASE_PAGE}/v1.1.0/digest-caddy.txt": CADDY + "\n",
+    }
+    release = fu.GitHubReleases(fetch=lambda url: pages[url].encode()).latest()
+    assert release == NEW
+
+
+def test_a_list_with_no_version_tag_is_an_update_error() -> None:
+    page = json.dumps([listed_release("v1.3.0-rc.1"), listed_release("v1.4.0", prerelease=True)])
+    with pytest.raises(fu.UpdateError, match="version tag such as v1.2.3"):
+        fu.GitHubReleases(fetch=lambda url: page.encode()).latest()
+
+
+def test_a_github_answer_that_is_not_a_list_is_an_update_error() -> None:
+    page = json.dumps({"message": "Not Found"})
+    with pytest.raises(fu.UpdateError, match="could not be read"):
+        fu.GitHubReleases(fetch=lambda url: page.encode()).latest()
+
+
 def test_an_image_list_from_somewhere_else_is_refused() -> None:
     page = json.dumps(
-        {"tag_name": "v1.1.0", "assets": [{"name": "digest-app.txt", "browser_download_url": "https://evil.example/digest-app.txt"}]}
+        [{"tag_name": "v1.1.0", "assets": [{"name": "digest-app.txt", "browser_download_url": "https://evil.example/digest-app.txt"}]}]
     )
     with pytest.raises(fu.UpdateError, match="not on the repository's release page"):
         fu.GitHubReleases(fetch=lambda url: page.encode()).latest()
@@ -455,6 +497,38 @@ def test_the_snapshot_and_restore_scripts_work_on_a_real_database(tmp_path: Path
     exec(fu._with_arguments(fu.RESTORE_SCRIPT, str(snapshot), str(live)), {})  # noqa: S102
     with sqlite3.connect(live) as connection:
         assert connection.execute("SELECT x FROM t").fetchall() == [(1,)]
+
+
+class Killed(BaseException):
+    """Stands in for the one-off container being killed."""
+
+
+def test_the_old_write_ahead_log_is_removed_before_the_snapshot_is_put_in_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # From the review of pull request 64: if the old -wal and -shm files were removed after the snapshot was put in
+    # place, a kill between the two steps would leave the old write-ahead log beside the restored database, and SQLite
+    # would apply it to the restored database at the next start.
+    import sqlite3
+
+    live = tmp_path / "franca.db"
+    snapshot = tmp_path / "snapshots" / "franca-1.db"
+    snapshot.parent.mkdir()
+    with sqlite3.connect(snapshot) as connection:
+        connection.execute("CREATE TABLE t (x)")
+    live.write_bytes(b"the database of the version that did not start")
+    for suffix in ("-wal", "-shm"):
+        live.with_name(live.name + suffix).write_bytes(b"left by the version that did not start")
+
+    files_when_replaced: list[set[str]] = []
+
+    def killed_at_the_replace(source: object, target: object) -> None:
+        files_when_replaced.append({path.name for path in tmp_path.iterdir()})
+        raise Killed
+
+    monkeypatch.setattr(os, "replace", killed_at_the_replace)
+    with pytest.raises(Killed):
+        exec(fu._with_arguments(fu.RESTORE_SCRIPT, str(snapshot), str(live)), {})  # noqa: S102
+
+    assert files_when_replaced == [{"franca.db", "franca.db.restore", "snapshots"}]
 
 
 def test_old_snapshots_are_removed_and_the_last_five_kept(tmp_path: Path) -> None:
