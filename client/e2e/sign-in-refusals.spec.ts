@@ -2,7 +2,7 @@
 // There is no Google in the browser tests, so the sign-in page for each refusal from Google sign-in is opened at the
 // address the server sends the browser to: /sign-in?error=<reason>. The reasons are the ones in
 // server/src/franca/api/auth.py.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { expectNoAccessibilityViolations } from "./helpers";
 
 const GOOGLE_REFUSALS = [

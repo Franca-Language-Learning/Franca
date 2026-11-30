@@ -1,7 +1,8 @@
 // The devices page, in a real browser against the real server (story E02-003): signing out one other device, and
 // signing out all other devices. Each device is a separate browser context with its own session cookie.
 import { randomUUID } from "node:crypto";
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+import { expect, test, watchPolicyViolations } from "./fixtures";
 import { expectNoAccessibilityViolations, signInAsLearner } from "./helpers";
 
 const COMPUTER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
@@ -16,9 +17,16 @@ function newLearner() {
   return { email: `devices-${randomUUID()}@example.org`, name: "Sam" };
 }
 
-/** Opens a page in a new browser context, signed in as the learner on another device. */
-async function otherDevice(browser: Browser, learner: { email: string; name: string }, userAgent: string): Promise<Page> {
+/** Opens a page in a new browser context, signed in as the learner on another device. Violations of the
+ * Content-Security-Policy in that context go into the test's list (e2e/fixtures.ts). */
+async function otherDevice(
+  browser: Browser,
+  learner: { email: string; name: string },
+  userAgent: string,
+  violations: string[],
+): Promise<Page> {
   const context = await browser.newContext();
+  await watchPolicyViolations(context, violations);
   await signInAsLearner(context, { ...learner, userAgent });
   return context.newPage();
 }
@@ -28,10 +36,10 @@ async function expectSignedOut(page: Page) {
   await expect(page.getByText("You are not signed in.")).toBeVisible();
 }
 
-test("the learner signs out on one other device", async ({ page, context, browser }) => {
+test("the learner signs out on one other device", async ({ page, context, browser, policyViolations }) => {
   const learner = newLearner();
   await signInAsLearner(context, { ...learner, userAgent: COMPUTER });
-  const phone = await otherDevice(browser, learner, PHONE);
+  const phone = await otherDevice(browser, learner, PHONE, policyViolations);
 
   await page.goto("/");
   await page.getByRole("link", { name: "Your devices" }).click();
@@ -46,11 +54,11 @@ test("the learner signs out on one other device", async ({ page, context, browse
   await expectSignedOut(phone);
 });
 
-test("the learner signs out on all other devices", async ({ page, context, browser }) => {
+test("the learner signs out on all other devices", async ({ page, context, browser, policyViolations }) => {
   const learner = newLearner();
   await signInAsLearner(context, { ...learner, userAgent: COMPUTER });
-  const phone = await otherDevice(browser, learner, PHONE);
-  const tablet = await otherDevice(browser, learner, TABLET);
+  const phone = await otherDevice(browser, learner, PHONE, policyViolations);
+  const tablet = await otherDevice(browser, learner, TABLET, policyViolations);
 
   await page.goto("/devices");
   await expect(page.getByRole("listitem")).toHaveCount(3);

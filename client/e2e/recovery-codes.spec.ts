@@ -1,5 +1,5 @@
 // Making recovery codes and signing in with one, in a real browser against the real server (story E02-002).
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { expectNoAccessibilityViolations, signInAsOwner } from "./helpers";
 
 test("the owner makes recovery codes and signs in with one", async ({ page, context }) => {

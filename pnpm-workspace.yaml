@@ -16,3 +16,10 @@ allowBuilds:
   # in package.json. The client lists none, because the mock API is used in tests (Node) only, so the script is
   # not run.
   msw: false
+# Changes to packages, applied by pnpm at install (`pnpm patch`, then `pnpm patch-commit`). The patch names an exact
+# version. After an update of the package, pnpm stops the install until the patch is made again for the new version or
+# taken out because the change is in the release.
+# - react-aria: LiveAnnouncer.clear() empties the announcer with replaceChildren() in place of innerHTML = '', which
+#   Trusted Types refuse (story E02-004, infra/caddy/Caddyfile).
+patchedDependencies:
+  react-aria@3.53.1: patches/react-aria@3.53.1.patch
