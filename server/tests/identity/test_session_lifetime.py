@@ -1,6 +1,7 @@
 """How long a sign-in session lasts: 30 days after its last use, and 90 days after the sign-in at most (ASVS 5.0 7.3.1
 and 7.3.2, decision record 0006). Ended sessions are deleted after 30 days."""
 
+import hashlib
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
@@ -81,6 +82,60 @@ def test_sessions_that_ended_more_than_30_days_ago_are_deleted_at_the_next_sign_
     left = connection.execute(text("SELECT count(*) FROM identity_auth_session")).scalar_one()
     assert left == 3  # recent_revoked, still_open and the new one
     assert identity.learner_for_session(connection, still_open, NOW + timedelta(days=61)) is not None
+
+
+def test_the_retention_view_lists_the_ended_sessions_that_the_server_deletes(connection: Connection) -> None:
+    # The view retention_expired in contracts/db/tables.sql and delete_ended_sessions are two copies of one rule
+    # (decision record 0006), so they are compared on the same rows. The newest session is open, so the server's
+    # exception for the newest session does not apply here.
+    learner = sign_in(connection)
+    now = NOW + timedelta(days=100)
+    retention = timedelta(days=identity.ENDED_SESSION_RETENTION_DAYS)
+    millisecond = timedelta(milliseconds=1)
+    ends = {  # (revoked_at, expires_at) of each session
+        "signed out long ago": (now - retention - timedelta(days=5), now + timedelta(days=20)),
+        "signed out recently": (now - timedelta(days=5), now + timedelta(days=20)),
+        "expired long ago": (None, now - retention - timedelta(days=5)),
+        "expired recently": (None, now - timedelta(days=5)),
+        "signed out after it expired": (now - timedelta(days=5), now - retention - timedelta(days=5)),
+        "ended 30 days ago to the millisecond": (now - retention, now + timedelta(days=20)),
+        "ended 1 ms more than 30 days ago": (None, now - retention - millisecond),
+        "open": (None, now + timedelta(days=20)),
+    }
+    ids = {}
+    for name, (revoked_at, expires_at) in ends.items():
+        ids[name] = connection.execute(
+            text(
+                "INSERT INTO identity_auth_session (learner_id, token_hash, device_kind, created_at, last_seen_at, expires_at, "
+                "revoked_at) VALUES (:learner, :hash, 'desktop', :created, :seen, :expires, :revoked) RETURNING auth_session_id"
+            ),
+            {
+                "learner": learner.learner_id,
+                "hash": hashlib.sha256(name.encode()).digest(),
+                "created": iso(now - timedelta(days=200)),
+                "seen": iso(expires_at - timedelta(days=identity.SESSION_DAYS)),
+                "expires": iso(expires_at),
+                "revoked": iso(revoked_at) if revoked_at else None,
+            },
+        ).scalar_one()
+    listed = set(
+        connection.execute(
+            text("SELECT row_id FROM retention_expired WHERE table_name = 'identity_auth_session' AND expired_at < :now"),
+            {"now": iso(now)},
+        ).scalars()
+    )
+
+    identity.delete_ended_sessions(connection, now)
+
+    left = set(connection.execute(text("SELECT auth_session_id FROM identity_auth_session")).scalars())
+    deleted = set(ids.values()) - left
+    assert {name for name, id_ in ids.items() if id_ in listed} == {name for name, id_ in ids.items() if id_ in deleted}
+    assert deleted == {
+        ids["signed out long ago"],
+        ids["expired long ago"],
+        ids["signed out after it expired"],
+        ids["ended 1 ms more than 30 days ago"],
+    }
 
 
 def test_a_session_that_a_claimed_handover_names_is_kept_and_sign_in_still_works(database_path: Path) -> None:

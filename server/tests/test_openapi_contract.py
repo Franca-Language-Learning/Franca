@@ -4,11 +4,16 @@ The client is generated from the contract, so a change to a route that is not wr
 failing test. After changing a route, run:  scripts/update-contract
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute
+from starlette.routing import BaseRoute
 
 from franca.api import create_app
+from franca.api.dependencies import recently_signed_in
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "openapi.yaml"
 
@@ -48,4 +53,29 @@ def test_every_json_response_has_an_example() -> None:
                     schema = schemas[schema["$ref"].rsplit("/", 1)[-1]]
                 if not schema.get("examples"):
                     missing.append(f"{method.upper()} {path} {status}")
+    assert missing == []
+
+
+def _api_routes(routes: list[BaseRoute]) -> Iterator[APIRoute]:
+    # FastAPI 0.165 keeps an included router's routes inside the router (original_router); older versions copy them.
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield route
+        elif (included := getattr(route, "original_router", None)) is not None:
+            yield from _api_routes(included.routes)
+
+
+def _calls(dependant: Dependant) -> Iterator[object]:
+    for dependency in dependant.dependencies:
+        yield dependency.call
+        yield from _calls(dependency)
+
+
+def test_operations_that_need_a_recent_sign_in_describe_the_sign_in_again_answer() -> None:
+    # The client reads the 403 answer to know when to ask the learner to sign in again (decision record 0006).
+    app = create_app()
+    operations = {o["operationId"]: o for methods in app.openapi()["paths"].values() for o in methods.values()}
+    needing = [r.operation_id for r in _api_routes(app.routes) if recently_signed_in in _calls(r.dependant)]
+    assert "signOutDevice" in needing, "no route was found that needs a recent sign-in"
+    missing = [o for o in needing if "sign-in-again" not in operations[o]["responses"].get("403", {}).get("description", "")]
     assert missing == []

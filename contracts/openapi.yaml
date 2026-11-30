@@ -4966,7 +4966,8 @@ paths:
         '401':
           description: Not signed in
         '403':
-          description: Only the owner can invite learners
+          description: The learner signed in more than 15 minutes ago (sign-in-again),
+            or is not the owner
         '422':
           content:
             application/json:
@@ -5675,6 +5676,8 @@ paths:
           description: Successful Response
         '401':
           description: Not signed in
+        '403':
+          description: The learner signed in more than 15 minutes ago (sign-in-again)
         '404':
           description: The learner has no passkey with this id
         '422':
@@ -5938,6 +5941,8 @@ paths:
           description: Successful Response
         '401':
           description: Not signed in
+        '403':
+          description: The learner signed in more than 15 minutes ago (sign-in-again)
       summary: Signs out every device of the learner except this one
       tags:
       - identity
@@ -5956,6 +5961,8 @@ paths:
           description: Successful Response
         '401':
           description: Not signed in
+        '403':
+          description: The learner signed in more than 15 minutes ago (sign-in-again)
         '404':
           description: The learner has no open session with this id
         '422':
