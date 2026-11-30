@@ -407,7 +407,9 @@ jobs:
           # The report and the steps for the M0 rehearsal on the owner's PC (story E01-019).
           cp installer/windows/Get-FrancaReport.ps1 installer/windows/Get-FrancaReport.cmd docs/m0-rehearsal.md franca-installer/
           (cd franca-installer && zip -q -r "../assets/franca-installer.zip" .)
-          sha256sum assets/franca-installer.zip > assets/franca-installer.zip.sha256
+          # Run in the folder, so that the line names franca-installer.zip without a folder and sha256sum -c works where
+          # the owner downloads the two files.
+          (cd assets && sha256sum franca-installer.zip > franca-installer.zip.sha256)
       - name: Attach the build provenance of the installer package and the GPL source
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

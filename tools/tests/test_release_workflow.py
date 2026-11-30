@@ -1,5 +1,6 @@
-"""Tests for the tag filter and the order of the steps in the publish job of the release workflow, and for the check
-commands in docs/verifying-releases.md (audit findings SUPPLY-05 and SUPPLY-06).
+"""Tests for the tag filter and the order of the steps in the publish job of the release workflow, for the checksum file
+of the installer package, and for the check commands in docs/verifying-releases.md (audit findings SUPPLY-05 and
+SUPPLY-06).
 
 The release workflow is run by a version tag only, so these tests read the workflow file.
 """
@@ -7,6 +8,8 @@ The release workflow is run by a version tag only, so these tests read the workf
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -103,11 +106,38 @@ def test_the_build_records_are_not_uploaded() -> None:
     assert release_workflow()["jobs"]["build"]["env"]["DOCKER_BUILD_RECORD_UPLOAD"] == "false"
 
 
-def doc_commands(program: str) -> list[str]:
-    """The commands in the docs' code blocks that start with the program, with their continued lines joined."""
+@pytest.mark.skipif(shutil.which("bash") is None or shutil.which("sha256sum") is None, reason="needs bash and sha256sum")
+def test_the_checksum_file_of_the_installer_package_names_the_file_without_a_folder(tmp_path: Path) -> None:
+    # The v0.1.1 checksum file named assets/franca-installer.zip, so sha256sum -c failed in the folder that the owner
+    # downloads both files into. The line from the workflow is run on a stand-in package.
+    script = release_step("Make the installer package")["run"]
+    lines = [line.strip() for line in script.splitlines()]
+    (command,) = [line for line in lines if "sha256sum" in line and not line.startswith("#")]
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "franca-installer.zip").write_bytes(b"stand-in package")
+
+    subprocess.run(["bash", "-euo", "pipefail", "-c", command], cwd=tmp_path, check=True)
+
+    line = (tmp_path / "assets" / "franca-installer.zip.sha256").read_text(encoding="utf-8")
+    assert re.fullmatch(r"[0-9a-f]{64}  franca-installer\.zip\n", line), line
+    check = subprocess.run(["sha256sum", "-c", "franca-installer.zip.sha256"], cwd=tmp_path / "assets", capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout + check.stderr
+
+
+def release_step(name: str) -> dict[str, Any]:
+    """A step of the job that makes the GitHub release, by its name."""
+    steps: list[dict[str, Any]] = release_workflow()["jobs"]["release"]["steps"]
+    return next(step for step in steps if step.get("name") == name)
+
+
+def doc_commands(program: str, language: str = "sh") -> list[str]:
+    """The commands in the docs' code blocks of the language that start with the program, with their continued lines
+    joined."""
     text = DOCS.read_text(encoding="utf-8").replace("\\\n", " ")
-    blocks = re.findall(r"```sh\n(.*?)```", text, flags=re.DOTALL)
-    return [line for block in blocks for line in block.splitlines() if line.startswith(program + " ")]
+    blocks = re.findall(rf"```{language}\n(.*?)```", text, flags=re.DOTALL)
+    # A code block in a numbered step is indented.
+    lines = [line.strip() for block in blocks for line in block.splitlines()]
+    return [line for line in lines if line.startswith(program + " ")]
 
 
 def test_the_signature_check_in_the_docs_names_the_release_workflow_at_the_version_tag() -> None:
@@ -144,3 +174,11 @@ def test_the_docs_say_what_happens_when_the_newest_release_cannot_be_checked() -
     text = DOCS.read_text(encoding="utf-8")
     assert "Nightly/Update" in text
     assert "marked as a pre-release" in text
+
+
+def test_the_docs_show_how_to_check_the_installer_package_with_its_checksum_file() -> None:
+    # The commands are run in the folder where franca-installer.zip and franca-installer.zip.sha256 were downloaded.
+    assert doc_commands("sha256sum") == ["sha256sum -c franca-installer.zip.sha256"]
+    (command,) = doc_commands("(Get-FileHash", language="powershell")
+    assert "franca-installer.zip -Algorithm SHA256" in command
+    assert "Get-Content franca-installer.zip.sha256" in command

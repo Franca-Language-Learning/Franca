@@ -59,6 +59,27 @@ gh attestation verify franca-installer.zip \
   --cert-identity 'https://github.com/Franca-Language-Learning/Franca/.github/workflows/release.yml@refs/tags/<version>'
 ```
 
+There is also a checksum file, `franca-installer.zip.sha256`, in each release. It has the SHA-256 of the package. The checksum shows that the download is complete and not changed, but it is published on the same page as the package, so it does not show who made the package. To check it without the GitHub CLI, download both files into one folder and follow these steps.
+
+On Windows:
+
+1. Open the folder in File Explorer, click the address bar, type `powershell` and press Enter.
+2. Paste this command and press Enter:
+
+   ```powershell
+   (Get-FileHash franca-installer.zip -Algorithm SHA256).Hash -eq (Get-Content franca-installer.zip.sha256).Split(' ')[0]
+   ```
+
+3. If `True` is shown, the package matches the checksum. If `False` is shown, delete both files and download them again.
+
+On Linux, in the folder:
+
+```sh
+sha256sum -c franca-installer.zip.sha256
+```
+
+The check passes when `franca-installer.zip: OK` is shown. On macOS, the command is `shasum -a 256 -c franca-installer.zip.sha256`.
+
 ## Licence notices
 
 The release workflow builds and publishes six images: `franca-app`, `franca-caddy`, `franca-updater`, `franca-backup`, `franca-tailscale` and `franca-status`. The Franca authors have to pass on the licence notices of the third-party software in these images. The image of the socket-proxy container, in the updates profile, is LinuxServer's. It is pulled from lscr.io by digest, as LinuxServer publishes it, so the notices for it are LinuxServer's.
