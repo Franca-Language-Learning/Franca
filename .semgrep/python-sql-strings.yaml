@@ -1,0 +1,28 @@
+rules:
+  - id: franca.python.sql-built-from-strings
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This SQL statement is built from strings in Python (an f-string, %, .format() or +). A value in it can change
+      the statement. Pass the values as bound parameters instead, for example
+      execute(text("SELECT * FROM learner WHERE id = :id"), {"id": learner_id}).
+    metadata:
+      category: security
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.execute($SQL, ...)
+              - pattern: $DB.executemany($SQL, ...)
+              - pattern: $DB.executescript($SQL, ...)
+              - pattern: $DB.exec_driver_sql($SQL, ...)
+              - pattern: sqlalchemy.text($SQL, ...)
+              - pattern: text($SQL, ...)
+          - metavariable-pattern:
+              metavariable: $SQL
+              pattern-either:
+                - pattern: f"..."
+                - pattern: '"..." % $ARGS'
+                - pattern: '"...".format(...)'
+                - pattern: '"..." + $X'
+                - pattern: '$X + "..."'

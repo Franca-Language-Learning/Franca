@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "react-aria-components";
-import { NotSignedIn } from "../../account/messages";
-import { isNotSignedIn, listSessions, type Session, signOutDevice, signOutOtherDevices } from "../../api/client";
+import { NotSignedIn, SignInAgain } from "../../account/messages";
+import { isNotSignedIn, listSessions, needsRecentSignIn, type Session, signOutDevice, signOutOtherDevices } from "../../api/client";
 
 const WHEN = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const DEVICE_KINDS: Record<string, string> = { desktop: "Computer", tablet: "Tablet", phone: "Phone" };
@@ -29,7 +29,12 @@ function DeviceItem({ session }: { session: Session }) {
           Sign out
         </Button>
       )}
-      {signOut.isError && <p role="alert">Signing out on that device did not work. Please try again.</p>}
+      {signOut.isError &&
+        (needsRecentSignIn(signOut.error) ? (
+          <SignInAgain action="sign out on another device" pageName="Your devices" />
+        ) : (
+          <p role="alert">Signing out on that device did not work. Please try again.</p>
+        ))}
     </li>
   );
 }
@@ -77,7 +82,12 @@ export function DevicesPage() {
           <Button onPress={() => setConfirming(true)}>Sign out on all other devices…</Button>
         ))}
       {signOutOthers.isSuccess && <p role="status">You are now signed out on all other devices.</p>}
-      {signOutOthers.isError && <p role="alert">Signing out on other devices did not work. Please try again.</p>}
+      {signOutOthers.isError &&
+        (needsRecentSignIn(signOutOthers.error) ? (
+          <SignInAgain action="sign out on your other devices" pageName="Your devices" />
+        ) : (
+          <p role="alert">Signing out on other devices did not work. Please try again.</p>
+        ))}
 
       <p>
         <Link to="/">Back to the home page</Link>

@@ -370,6 +370,72 @@ def test_a_damaged_backup_is_not_put_in_place(tmp_path: Path) -> None:
         assert live.execute("PRAGMA journal_mode").fetchone() == ("wal",)
 
 
+def test_a_damaged_live_database_is_replaced_and_kept_as_it_was(tmp_path: Path) -> None:
+    # The case the restore exists for: a full disk or a bad write has left a live file that SQLite cannot open.
+    backup, _restic = make(tmp_path)
+    backup.back_up(NOW)
+    live = tmp_path / "data" / "franca.db"
+    for extra in ("franca.db-wal", "franca.db-shm"):
+        (tmp_path / "data" / extra).unlink(missing_ok=True)
+    live.write_bytes(b"this is not a database " * 200)
+
+    assert backup.restore_latest(NOW) == "restored"
+
+    assert count_notes(live) == 1
+    kept = list((tmp_path / "data").glob("franca-before-restore-*.db"))
+    assert [path.read_bytes() for path in kept] == [b"this is not a database " * 200]
+
+
+def test_a_file_that_sqlite_cannot_open_counts_as_not_in_use(tmp_path: Path) -> None:
+    # Nothing can have a file open as a database when SQLite cannot read it as one.
+    damaged = tmp_path / "franca.db"
+    damaged.write_bytes(b"\x00garbage" * 512)
+
+    assert fb.database_in_use(damaged) is False
+
+
+def test_an_unexpected_error_in_a_restore_is_reported_as_a_failed_restore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    backup, _restic = make(tmp_path)
+    backup.back_up(NOW)
+
+    def breaks(_self: fb.Restic, _target: Path) -> None:
+        raise RuntimeError("something nobody expected")
+
+    monkeypatch.setattr(fb.Restic, "restore_latest", breaks)
+
+    assert backup.restore_latest(NOW) == "restore-failed"
+
+    report = status(tmp_path, "restore.json")
+    assert report["result"] == "restore-failed"
+    assert "something nobody expected" in report["message"]
+    assert not (tmp_path / "data" / "franca.db.restore").exists()
+    assert count_notes(tmp_path / "data" / "franca.db") == 1
+
+
+SESSIONS = """
+CREATE TABLE identity_auth_session (auth_session_id INTEGER PRIMARY KEY, token_hash BLOB NOT NULL, revoked_at TEXT);
+INSERT INTO identity_auth_session VALUES (1, x'01', NULL), (2, x'02', '2026-12-01T08:00:00.000Z'), (3, x'03', NULL);
+"""
+
+
+def test_after_a_restore_the_open_sign_in_sessions_are_ended(tmp_path: Path) -> None:
+    # A device that was signed out after the backup would otherwise be signed in again by the restore (PRIV-07).
+    backup, _restic = make(tmp_path)
+    with closing(sqlite3.connect(tmp_path / "data" / "franca.db")) as live, live:
+        live.executescript(SESSIONS)
+    backup.back_up(NOW)
+
+    assert backup.restore_latest(NOW) == "restored"
+
+    with closing(sqlite3.connect(tmp_path / "data" / "franca.db")) as restored:
+        ended = restored.execute("SELECT auth_session_id, revoked_at FROM identity_auth_session ORDER BY 1").fetchall()
+    assert ended == [(1, "2026-12-07T03:30:00.000Z"), (2, "2026-12-01T08:00:00.000Z"), (3, "2026-12-07T03:30:00.000Z")]
+    report = status(tmp_path, "restore.json")
+    assert report["sessionsEnded"] == "2"
+    assert "sign in again" in report["message"]
+    assert not list((tmp_path / "data").glob("franca.db-*"))
+
+
 # --- the schedule
 
 
@@ -389,7 +455,10 @@ def test_without_the_marker_file_the_backup_disk_counts_as_missing(tmp_path: Pat
     assert backup.back_up(NOW) == "backup-failed"
 
     assert "init" not in verbs(restic)
-    assert "backup disk" in status(tmp_path, "backup.json")["message"]
+    message = status(tmp_path, "backup.json")["message"]
+    assert "backup disk" in message
+    # WSL mounts a disk only when the Franca system starts, so a disk that is connected later is not seen (OPS-14).
+    assert "restart the PC" in message
 
 
 def test_a_repository_that_cannot_be_opened_is_not_replaced_by_a_new_one(tmp_path: Path) -> None:

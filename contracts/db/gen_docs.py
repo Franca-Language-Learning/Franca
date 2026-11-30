@@ -95,9 +95,9 @@ def main() -> None:
 
     info, fks = {}, {}
     for t in names:
-        info[t] = list(db.execute(f"PRAGMA table_info({t})"))
+        info[t] = list(db.execute("SELECT * FROM pragma_table_info(?)", (t,)))
         groups: dict[int, list] = {}
-        for r in db.execute(f"PRAGMA foreign_key_list({t})"):
+        for r in db.execute("SELECT * FROM pragma_foreign_key_list(?)", (t,)):
             groups.setdefault(r[0], [r[2], [], [], r[6]])
             groups[r[0]][1].append(r[3])
             groups[r[0]][2].append(r[4])

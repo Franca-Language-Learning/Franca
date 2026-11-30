@@ -275,6 +275,7 @@ def marked_images(text: str) -> list[str]:
 
 
 def run_docker(command: list[str]) -> str:
+    # nosemgrep: dangerous-subprocess-use-audit - a docker command made in this script, run without a shell
     result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=120)
     if result.returncode != 0:
         raise PinError(result.stderr.strip() or f"{command[0]} failed")

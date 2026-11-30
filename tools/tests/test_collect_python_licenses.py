@@ -166,3 +166,134 @@ def test_the_command_line_fails_on_a_package_without_a_licence_file(site: Path, 
 
     assert result.returncode == 1
     assert "bare 1.0" in result.stderr
+
+
+# --- A package whose wheel has no licence file, built from the same source as another package
+#
+# sherpa-onnx-core, in the speech image, has the compiled libraries of sherpa-onnx and no licence file. Its licence is
+# that of sherpa-onnx, which is built from the same source and has the file. With --licence-from, the other package's
+# files are copied for it, and packages.txt says where they came from.
+
+
+def test_a_package_can_take_the_licence_files_of_another_package(site: Path, tmp_path: Path) -> None:
+    write_distribution(site, "tool", "2.0", ["License: Apache licensed"], {"licenses/LICENSE": "Apache License\n"})
+    write_distribution(site, "tool-core", "2.0", [], {})
+    out = tmp_path / "out"
+
+    collect_python_licenses.collect([str(site)], out, licence_from={"tool-core": "tool"})
+
+    assert (out / "tool-core-2.0" / "LICENSE").read_text() == "Apache License\n"
+    lines = (out / "packages.txt").read_text().splitlines()
+    assert "tool-core 2.0: Apache licensed (the licence files of tool, which is built from the same source)" in lines
+
+
+def test_package_names_are_matched_as_pip_matches_them(site: Path, tmp_path: Path) -> None:
+    write_distribution(site, "tool_one", "2.0", ["License: Apache licensed"], {"licenses/LICENSE": "Apache License\n"})
+    write_distribution(site, "tool-one-core", "2.0", [], {})
+    out = tmp_path / "out"
+
+    collect_python_licenses.collect([str(site)], out, licence_from={"Tool.One_Core": "tool-one"})
+
+    assert (out / "tool-one-core-2.0" / "LICENSE").is_file()
+
+
+def test_a_licence_file_can_be_named_for_a_package_whose_wheel_has_none(site: Path, tmp_path: Path) -> None:
+    # onnxruntime, for example, has its LICENSE in the package folder and not in .dist-info.
+    write_distribution(site, "runtime", "1.0", ["License: MIT License"], {})
+    licence = tmp_path / "LICENSE"
+    licence.write_text("MIT License\n")
+    notices = tmp_path / "ThirdPartyNotices.txt"
+    notices.write_text("Notices\n")
+    out = tmp_path / "out"
+
+    collect_python_licenses.collect([str(site)], out, licence_files_for={"runtime": [licence, notices]})
+
+    assert (out / "runtime-1.0" / "LICENSE").read_text() == "MIT License\n"
+    assert (out / "runtime-1.0" / "ThirdPartyNotices.txt").is_file()
+    assert "runtime 1.0: MIT License (licence files named in the image build)" in (out / "packages.txt").read_text().splitlines()
+
+
+def test_licence_from_a_package_that_is_not_installed_stops_the_collection(site: Path, tmp_path: Path) -> None:
+    write_distribution(site, "tool-core", "2.0", [], {})
+
+    with pytest.raises(collect_python_licenses.MissingLicenceError, match="tool-core"):
+        collect_python_licenses.collect([str(site)], tmp_path / "out", licence_from={"tool-core": "tool"})
+
+
+def test_licence_from_on_the_command_line(site: Path, tmp_path: Path) -> None:
+    write_distribution(site, "tool", "2.0", ["License-Expression: Apache-2.0"], {"licenses/LICENSE": "Apache License\n"})
+    write_distribution(site, "tool-core", "2.0", [], {})
+    write_distribution(site, "runtime", "1.0", [], {})
+    licence = tmp_path / "LICENSE"
+    licence.write_text("MIT License\n")
+    out = tmp_path / "out"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(TOOLS / "collect_python_licenses.py"),
+            str(out),
+            "--path",
+            str(site),
+            "--licence-from",
+            "tool-core=tool",
+            "--licence-file",
+            f"runtime={licence}",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (out / "tool-core-2.0" / "LICENSE").is_file()
+    assert (out / "runtime-1.0" / "LICENSE").is_file()
+
+
+def test_licence_from_a_package_of_another_version_stops_the_collection(site: Path, tmp_path: Path) -> None:
+    write_distribution(site, "tool", "2.0", ["License-Expression: Apache-2.0"], {"licenses/LICENSE": "Apache License\n"})
+    write_distribution(site, "tool-core", "9.9", [], {})
+
+    with pytest.raises(collect_python_licenses.MissingLicenceError, match="tool-core 9.9.*tool 2.0"):
+        collect_python_licenses.collect([str(site)], tmp_path / "out", licence_from={"tool-core": "tool"})
+
+
+def test_an_empty_named_licence_file_stops_the_collection(site: Path, tmp_path: Path) -> None:
+    write_distribution(site, "runtime", "1.0", ["License: MIT License"], {})
+    empty = tmp_path / "LICENSE"
+    empty.write_text("")
+
+    with pytest.raises(collect_python_licenses.MissingLicenceError, match="empty"):
+        collect_python_licenses.collect([str(site)], tmp_path / "out", licence_files_for={"runtime": [empty]})
+
+
+def test_an_option_for_a_package_that_is_not_installed_stops_the_collection(site: Path, tmp_path: Path) -> None:
+    write_distribution(site, "tool", "2.0", ["License-Expression: Apache-2.0"], {"licenses/LICENSE": "Apache License\n"})
+    licence = tmp_path / "LICENSE"
+    licence.write_text("MIT License\n")
+
+    with pytest.raises(collect_python_licenses.MissingLicenceError, match="not-installed.*runtime"):
+        collect_python_licenses.collect(
+            [str(site)], tmp_path / "out", licence_from={"not-installed": "tool"}, licence_files_for={"runtime": [licence]}
+        )
+
+
+def test_an_option_for_a_package_with_its_own_licence_file_stops_the_collection(site: Path, tmp_path: Path) -> None:
+    # The option would not be used, so it is probably out of date.
+    write_distribution(site, "runtime", "1.0", ["License: MIT License"], {"licenses/LICENSE": "MIT License\n"})
+    licence = tmp_path / "OTHER"
+    licence.write_text("Other\n")
+
+    with pytest.raises(collect_python_licenses.MissingLicenceError, match="runtime"):
+        collect_python_licenses.collect([str(site)], tmp_path / "out", licence_files_for={"runtime": [licence]})
+
+
+def test_licence_from_keeps_the_sboms_of_the_package_itself(site: Path, tmp_path: Path) -> None:
+    write_distribution(site, "tool", "2.0", ["License-Expression: Apache-2.0"], {"licenses/LICENSE": "Apache License\n"})
+    write_distribution(site, "tool-core", "2.0", [], {"sboms/core.cdx.json": "{}\n"})
+    out = tmp_path / "out"
+
+    collect_python_licenses.collect([str(site)], out, licence_from={"tool-core": "tool"})
+
+    assert (out / "tool-core-2.0" / "sboms" / "core.cdx.json").is_file()

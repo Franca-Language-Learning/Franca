@@ -163,6 +163,7 @@ class DownloadFailed(Exception):
 def _download_once(address: str, target: Path) -> bool:
     request = urllib.request.Request(address, headers={"User-Agent": USER_AGENT})  # noqa: S310 # the schemes are checked by the callers
     try:
+        # nosemgrep: dynamic-urllib-use-detected - the schemes are checked by the callers
         with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, target.open("wb") as file:  # noqa: S310
             shutil.copyfileobj(response, file, length=1 << 20)
     except urllib.error.HTTPError as error:
@@ -344,6 +345,7 @@ def evaluate_apkbuild(text: str, shell: Sequence[str], arch: str) -> Apkbuild:
     prologue = f"CARCH='{arch}' CBUILD='{host}' CHOST='{host}' CTARGET='{host}' srcdir=/nonexistent/src startdir=/nonexistent\n"
     epilogue = "".join(f'\nprintf "%s\\n" "{MARKER}{name}" "${name}"' for name in APKBUILD_VARIABLES)
     environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/nonexistent", "LC_ALL": "C"}
+    # nosemgrep: dangerous-subprocess-use-audit - in the pipeline, the image's shell in a container with no network
     result = subprocess.run(  # noqa: S603 # the shell command is given by the workflow
         list(shell),
         input=prologue + text + "\n" + epilogue + "\n",

@@ -1,0 +1,51 @@
+diff --git a/dist/private/live-announcer/LiveAnnouncer.cjs b/dist/private/live-announcer/LiveAnnouncer.cjs
+index 9875ec59c1e0219c3f6ecf64c610621e5c16e873..5096c3f79769227ac3d352b99b2568f21e7bc65f 100644
+--- a/dist/private/live-announcer/LiveAnnouncer.cjs
++++ b/dist/private/live-announcer/LiveAnnouncer.cjs
+@@ -107,9 +107,10 @@ class $74b2c5b1e7ea9589$var$LiveAnnouncer {
+         }, timeout);
+     }
+     clear(assertiveness) {
++        // Changed for Franca: replaceChildren() in place of innerHTML = '', which Trusted Types refuse.
+         if (!this.node) return;
+-        if ((!assertiveness || assertiveness === 'assertive') && this.assertiveLog) this.assertiveLog.innerHTML = '';
+-        if ((!assertiveness || assertiveness === 'polite') && this.politeLog) this.politeLog.innerHTML = '';
++        if ((!assertiveness || assertiveness === 'assertive') && this.assertiveLog) this.assertiveLog.replaceChildren();
++        if ((!assertiveness || assertiveness === 'polite') && this.politeLog) this.politeLog.replaceChildren();
+     }
+ }
+ 
+diff --git a/dist/private/live-announcer/LiveAnnouncer.js b/dist/private/live-announcer/LiveAnnouncer.js
+index 8f0994d6cd3acf68bb314bf7e6fc5c055f19c6f6..880a683baccd5a5c86e3144b22bf75a944f95017 100644
+--- a/dist/private/live-announcer/LiveAnnouncer.js
++++ b/dist/private/live-announcer/LiveAnnouncer.js
+@@ -74,9 +74,10 @@ class $a53edfcc12185fd0$var$LiveAnnouncer {
+         }, timeout);
+     }
+     clear(assertiveness) {
++        // Changed for Franca: replaceChildren() in place of innerHTML = '', which Trusted Types refuse.
+         if (!this.node) return;
+-        if ((!assertiveness || assertiveness === 'assertive') && this.assertiveLog) this.assertiveLog.innerHTML = '';
+-        if ((!assertiveness || assertiveness === 'polite') && this.politeLog) this.politeLog.innerHTML = '';
++        if ((!assertiveness || assertiveness === 'assertive') && this.assertiveLog) this.assertiveLog.replaceChildren();
++        if ((!assertiveness || assertiveness === 'polite') && this.politeLog) this.politeLog.replaceChildren();
+     }
+     constructor(){
+         this.node = null;
+diff --git a/dist/private/live-announcer/LiveAnnouncer.mjs b/dist/private/live-announcer/LiveAnnouncer.mjs
+index 3ac1d43b6d80394356dcd03114d4f7f69fbcb8da..63aea3a849607d86479e17558c71a5d094514079 100644
+--- a/dist/private/live-announcer/LiveAnnouncer.mjs
++++ b/dist/private/live-announcer/LiveAnnouncer.mjs
+@@ -99,9 +99,10 @@ class $a46cf152bb926da5$var$LiveAnnouncer {
+         }, timeout);
+     }
+     clear(assertiveness) {
++        // Changed for Franca: replaceChildren() in place of innerHTML = '', which Trusted Types refuse.
+         if (!this.node) return;
+-        if ((!assertiveness || assertiveness === 'assertive') && this.assertiveLog) this.assertiveLog.innerHTML = '';
+-        if ((!assertiveness || assertiveness === 'polite') && this.politeLog) this.politeLog.innerHTML = '';
++        if ((!assertiveness || assertiveness === 'assertive') && this.assertiveLog) this.assertiveLog.replaceChildren();
++        if ((!assertiveness || assertiveness === 'polite') && this.politeLog) this.politeLog.replaceChildren();
+     }
+ }
+ 

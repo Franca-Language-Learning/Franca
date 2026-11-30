@@ -114,6 +114,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             empty_config.write_text("", encoding="utf-8")
             config = str(empty_config)
         try:
+            # nosemgrep: dangerous-subprocess-use-audit - OSV-Scanner, checked against its hash, run without a shell
             scan = subprocess.run(
                 scan_command(options.program, options.format, options.output_file, config),
                 stderr=subprocess.PIPE,

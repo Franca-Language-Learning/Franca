@@ -167,6 +167,8 @@ def main() -> int:
                 compose._compose("--profile", "updates", "up", "--detach", "--no-build", "--wait", "--wait-timeout", "60", "socket-proxy")
             )
             checks.check(started.returncode == 0, "the socket proxy starts and its health check passes")
+            if started.returncode != 0:
+                print(started.stdout, started.stderr, sep="\n", file=sys.stderr)
             check_hardened(checks, compose._compose("--profile", "updates"), "socket-proxy", "the socket proxy")
             probed = through_proxy(
                 compose, "cd /app && python -c 'import franca_updater as fu; print(fu.docker_api_probe(\"tcp://socket-proxy:2375\")())'"

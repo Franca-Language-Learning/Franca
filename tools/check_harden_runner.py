@@ -56,6 +56,7 @@ ACTION = "step-security/harden-runner@"
 # There are none at the moment.
 REUSABLE_WORKFLOW_EXCEPTIONS: dict[tuple[str, str], str] = {}
 # A host name, which may start with *. for a wildcard, a colon and a port number.
+# nosemgrep: regex_dos - the parts are split by dots, so the pattern has no nested repeats that can overlap
 ENDPOINT = re.compile(r"^(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+:(?P<port>[0-9]{1,5})$")
 HIGHEST_PORT = 65535
 SEPARATE_LINES = (

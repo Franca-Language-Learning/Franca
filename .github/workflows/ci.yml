@@ -22,6 +22,12 @@ on:
 
 permissions: {}
 
+# Steps are run with bash -eo pipefail, so a command that fails on the left of a pipe fails the step (audit finding
+# SUPPLY-09). Without this, a run: step is run with bash -e only.
+defaults:
+  run:
+    shell: bash
+
 # The weekly run has a group of its own, so that a push to main does not cancel it while it waits.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'schedule' || 'change' }}
@@ -98,11 +104,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: $/.github/actions/setup-pnpm
+      - uses: $/.github/actions/setup-pnpm  # nosemgrep: third-party-action-not-pinned-to-commit-sha, github-actions-mutable-action-tag - an action in this repository, read from the same commit
       # The locked packages, the API types against the contract, the type check, the module boundaries, the tests and
       # the build.
       - name: Client checks (scripts/check client)
         run: scripts/check client
+
+  # Semgrep (an M0 gate, audit finding SUPPLY-01). Semgrep is installed from tools/semgrep/uv.lock, pinned by version
+  # and hash. The rules are Franca's own in .semgrep/ and the security rules of the Semgrep registry's repository,
+  # fetched from github.com at a pinned commit (docs/code-scanning.md). A finding fails the job. The job has no token
+  # in its environment, and Semgrep's metrics and version check are switched off.
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >
+            api.github.com:443
+            files.pythonhosted.org:443
+            github.com:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - name: Semgrep (tools/run-semgrep.sh)
+        run: tools/run-semgrep.sh
 
   browser-tests:
     name: Browser tests
@@ -136,7 +172,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
-      - uses: $/.github/actions/setup-pnpm
+      - uses: $/.github/actions/setup-pnpm  # nosemgrep: third-party-action-not-pinned-to-commit-sha, github-actions-mutable-action-tag - an action in this repository, read from the same commit
       # The server runs from this environment, so the environment is checked for start-up files before Python is started.
       - name: Install the locked packages
         run: |
@@ -269,7 +305,9 @@ jobs:
         id: gpl-source-changes
         if: github.event_name == 'pull_request'
         run: |
-          if git diff --name-only HEAD^1 HEAD | grep -qE '^(tools/(list_gpl_packages\.py|fetch_gpl_sources\.py|pack_gpl_sources\.py|gpl-source-bundle\.sh|gpl_licence_reviewed\.txt)|\.github/workflows/(release|ci)\.yml)$'; then
+          # The list is read first, so that a failure of git diff stops the step instead of leaving grep with nothing to read.
+          changed_files="$(git diff --name-only HEAD^1 HEAD)"
+          if grep -qE '^(tools/(list_gpl_packages\.py|fetch_gpl_sources\.py|pack_gpl_sources\.py|gpl-source-bundle\.sh|gpl_licence_reviewed\.txt)|\.github/workflows/(release|ci)\.yml)$' <<< "$changed_files"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Download the source of the GPL and LGPL packages in each image (nothing is attached)
@@ -352,3 +390,5 @@ jobs:
           # Licences whose terms would apply to the app's code if a package under them were used. The app's code is Apache-2.0 (LICENSE).
           # The speech container is GPL-3.0-or-later and has its own dependencies (speech/LICENSE).
           deny-licenses: AGPL-1.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, SSPL-1.0
+          # piper-tts (GPL-3.0-or-later, with espeak-ng) is a package of the speech container only (speech/uv.lock, decision record 0005).
+          allow-dependencies-licenses: pkg:pypi/piper-tts

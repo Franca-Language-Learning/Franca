@@ -1,0 +1,32 @@
+rules:
+  - id: franca.typescript.inner-html
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Text is written into the page as HTML here (innerHTML, outerHTML, insertAdjacentHTML or document.write). Text
+      from a learner, a course pack or the server could add a script. Use textContent, or build the elements with
+      React. The page's Trusted Types policy refuses these assignments too (story E02-004).
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    pattern-either:
+      - pattern: $ELEMENT.innerHTML = $VALUE
+      - pattern: $ELEMENT.outerHTML = $VALUE
+      - pattern: $ELEMENT["innerHTML"] = $VALUE
+      - pattern: $ELEMENT["outerHTML"] = $VALUE
+      - pattern: $ELEMENT.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+      - pattern: document.writeln(...)
+  - id: franca.typescript.dangerously-set-inner-html
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      dangerouslySetInnerHTML puts text into the page as HTML. Text from a learner, a course pack or the server could
+      add a script. Render the text as React children instead.
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    pattern-either:
+      - pattern: <$ELEMENT dangerouslySetInnerHTML={...} />
+      - pattern: "{dangerouslySetInnerHTML: ...}"
+      - pattern: "React.createElement($ELEMENT, {..., dangerouslySetInnerHTML: $VALUE, ...}, ...)"

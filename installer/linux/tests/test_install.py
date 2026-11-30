@@ -30,7 +30,7 @@ IMAGES = {
 RELEASE = fu.Release(fu.Version(1, 0, 0), IMAGES)
 
 
-def answers(tmp_path: Path, **changes: str) -> fi.Answers:
+def answers(tmp_path: Path, **changes: object) -> fi.Answers:
     backups = tmp_path / "disk-j"
     backups.mkdir(exist_ok=True)
     values = {
@@ -668,3 +668,279 @@ def test_programs_are_downloaded_up_to_their_own_size_limit(monkeypatch: pytest.
     monkeypatch.setattr(fi.fu, "http_fetch", lambda url, limit, accept: calls.append((url, limit, accept)) or b"")
     fi.download_program(fi.COSIGN_URL)
     assert calls == [(fi.COSIGN_URL, fi.PROGRAM_MAX_BYTES, "application/octet-stream")]
+
+
+# --- a backup disk that has Franca backups already (OPS-01)
+
+
+def with_backups(tmp_path: Path) -> Path:
+    """Makes the backup folder look as it does after Franca has backed up to it: a restic repository with its config."""
+    repository = tmp_path / "disk-j" / "franca-backups" / "restic"
+    repository.mkdir(parents=True)
+    (repository / "config").write_bytes(b"encrypted")
+    return repository.parent
+
+
+# The backup password that opens the stand-in repository.
+OLD_SECRET = "the-old-password"
+
+
+class BackupDisk:
+    """Stands in for docker. `docker run -i ... restic cat config` opens the repository when the password on standard
+    input is `opens_with`, and exits with restic's code 12 otherwise. `docker volume inspect` finds the volumes in
+    `volumes`. The restore answers with `restore_result`."""
+
+    def __init__(self, opens_with: str = OLD_SECRET, volumes: set[str] | None = None, restore_result: str = "restored") -> None:
+        self.password = opens_with
+        self.volumes = volumes if volumes is not None else {"franca_app-data"}
+        self.restore_result = restore_result
+        self.commands: list[list[str]] = []
+        self.passwords_seen: list[str] = []
+
+    def feed(self, command: Sequence[str], text: str) -> subprocess.CompletedProcess[str]:
+        command = list(command)
+        self.commands.append(command)
+        self.passwords_seen.append(text)
+        if text == self.password:
+            return subprocess.CompletedProcess(command, 0, "{}", "")
+        return subprocess.CompletedProcess(command, 12, "", "Fatal: wrong password or no key found\n")
+
+    def __call__(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        command = list(command)
+        self.commands.append(command)
+        if command[:3] == ["docker", "volume", "inspect"]:
+            found = command[3] in self.volumes
+            return subprocess.CompletedProcess(command, 0 if found else 1, "", "")
+        if "restore-latest" in command:
+            line = json.dumps({"result": self.restore_result, "message": "the reason"})
+            return subprocess.CompletedProcess(command, 0 if self.restore_result == "restored" else 1, line + "\n", "")
+        if "status" in command and "tailscale" in command:
+            return subprocess.CompletedProcess(command, 0, json.dumps({"Self": {"DNSName": "franca.tail1234.ts.net."}}), "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+
+def bundle_folder(tmp_path: Path) -> Path:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir(exist_ok=True)
+    return bundle
+
+
+def test_the_existing_backup_password_is_an_optional_answer_kept_out_of_repr(tmp_path: Path) -> None:
+    assert answers(tmp_path).backup_password == ""
+    given = answers(tmp_path, backup_password=" the-old-password ")
+    assert given.backup_password == "the-old-password"
+    assert "the-old-password" not in repr(given)
+
+
+def test_a_backup_password_with_a_line_break_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(fi.InstallError, match="backup password"):
+        answers(tmp_path, backup_password="two\nlines")
+
+
+def test_a_backup_folder_with_a_restic_repository_has_backups(tmp_path: Path) -> None:
+    folder = tmp_path / "disk-j" / "franca-backups"
+    assert fi.has_backups(folder) is False
+    with_backups(tmp_path)
+    assert fi.has_backups(folder) is True
+
+
+def test_without_backups_on_the_disk_nothing_is_checked(tmp_path: Path) -> None:
+    docker = BackupDisk()
+
+    fi.check_backups(answers(tmp_path), bundle_folder(tmp_path), IMAGES["backup"], restore=False, run=docker, feed=docker.feed)
+
+    assert docker.commands == []
+
+
+def test_the_typed_backup_password_is_checked_against_the_repository_on_standard_input(tmp_path: Path) -> None:
+    with_backups(tmp_path)
+    bundle = bundle_folder(tmp_path)
+    docker = BackupDisk()
+
+    fi.check_backups(
+        answers(tmp_path, backup_password="the-old-password"), bundle, IMAGES["backup"], restore=True, run=docker, feed=docker.feed
+    )
+
+    run = next(command for command in docker.commands if command[:2] == ["docker", "run"])
+    assert run[-5:] == ["restic", "--no-lock", "--no-cache", "cat", "config"]
+    assert IMAGES["backup"] in run
+    assert f"{tmp_path / 'disk-j' / 'franca-backups'}:/backups:ro" in run
+    assert "--network" in run and run[run.index("--network") + 1] == "none"
+    # The password goes to restic on standard input. It is in no argument, and no file is written for it.
+    assert "-i" in run and "RESTIC_PASSWORD_FILE=/dev/stdin" in run
+    assert not any("the-old-password" in part or "/run/secrets/" in part for part in run)
+    assert docker.passwords_seen == ["the-old-password"]
+    assert list(bundle.iterdir()) == []
+
+
+def test_a_wrong_backup_password_stops_the_installer_and_keeps_the_saved_one(tmp_path: Path) -> None:
+    with_backups(tmp_path)
+    bundle = bundle_folder(tmp_path)
+    (bundle / "secrets").mkdir()
+    (bundle / "secrets" / "backup_password").write_text("the-old-password", encoding="utf-8")
+
+    with pytest.raises(fi.InstallError, match="does not open the backups") as stopped:
+        docker = BackupDisk()
+        fi.check_backups(
+            answers(tmp_path, backup_password="mistyped"), bundle, IMAGES["backup"], restore=True, run=docker, feed=docker.feed
+        )
+
+    assert "password manager" in str(stopped.value)
+    assert "Franca was not started" in str(stopped.value)
+    assert (bundle / "secrets" / "backup_password").read_text(encoding="utf-8") == "the-old-password"
+
+
+def test_without_a_typed_password_the_saved_one_is_checked(tmp_path: Path) -> None:
+    # A later run on the same PC: the owner presses Enter at the question.
+    with_backups(tmp_path)
+    bundle = bundle_folder(tmp_path)
+    (bundle / "secrets").mkdir()
+    (bundle / "secrets" / "backup_password").write_text("the-old-password", encoding="utf-8")
+    docker = BackupDisk()
+
+    fi.check_backups(answers(tmp_path), bundle, IMAGES["backup"], restore=False, run=docker, feed=docker.feed)
+
+    assert docker.passwords_seen == ["the-old-password"]
+
+
+def test_a_new_pc_without_a_typed_password_is_stopped_with_a_message(tmp_path: Path) -> None:
+    with_backups(tmp_path)
+    docker = BackupDisk()
+
+    with pytest.raises(fi.InstallError, match="type the backup password from your password manager"):
+        fi.check_backups(answers(tmp_path), bundle_folder(tmp_path), IMAGES["backup"], restore=True, run=docker, feed=docker.feed)
+
+    assert docker.commands == []
+
+
+def test_backups_on_the_disk_and_no_data_on_the_pc_need_a_choice(tmp_path: Path) -> None:
+    # Without a restore, the backup service would back up the new empty database, and that would become the latest.
+    with_backups(tmp_path)
+    docker = BackupDisk(volumes=set())
+
+    with pytest.raises(fi.InstallError, match="put back the latest backup"):
+        fi.check_backups(
+            answers(tmp_path, backup_password="the-old-password"),
+            bundle_folder(tmp_path),
+            IMAGES["backup"],
+            restore=False,
+            run=docker,
+            feed=docker.feed,
+        )
+
+
+def test_an_unfinished_restore_needs_the_restore_answer_again(tmp_path: Path) -> None:
+    # An earlier run stopped after the app had made its data volume and before the backup was put back. Without this
+    # check, the volume would count as Franca data on this PC, and the backup service would back up the empty database.
+    with_backups(tmp_path)
+    bundle = bundle_folder(tmp_path)
+    (bundle / "secrets").mkdir()
+    (bundle / "secrets" / "backup_password").write_text(OLD_SECRET, encoding="utf-8")
+    (bundle / "secrets" / fi.RESTORE_PENDING).touch()
+    docker = BackupDisk()
+
+    with pytest.raises(fi.InstallError, match="did not finish putting back the latest backup"):
+        fi.check_backups(answers(tmp_path), bundle, IMAGES["backup"], restore=False, run=docker, feed=docker.feed)
+
+    fi.check_backups(answers(tmp_path), bundle, IMAGES["backup"], restore=True, run=docker, feed=docker.feed)
+
+
+def test_a_restore_needs_backups_on_the_disk(tmp_path: Path) -> None:
+    with pytest.raises(fi.InstallError, match="no Franca backups"):
+        fi.check_backups(answers(tmp_path), bundle_folder(tmp_path), IMAGES["backup"], restore=True, run=BackupDisk())
+
+
+def test_the_typed_backup_password_is_written_and_not_shown_again(tmp_path: Path) -> None:
+    folder = tmp_path / "secrets"
+
+    shown = fi.write_secrets(folder, answers(tmp_path, backup_password="the-old-password"))
+
+    assert (folder / "backup_password").read_text(encoding="utf-8") == "the-old-password"
+    assert set(shown) == {"ntfy_topic"}
+
+
+def test_the_installation_checks_the_backups_before_anything_changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fi, "check_docker_socket", lambda *_args: None)
+    checked: list[tuple[str, bool]] = []
+
+    def check(_answers: fi.Answers, _bundle: Path, image: str, restore: bool, run: object, project: object = None) -> None:
+        checked.append((image, restore))
+        raise Stop
+
+    monkeypatch.setattr(fi, "check_backups", check)
+    bundle = tmp_path / "bundle"
+    docker = FakeDocker()
+
+    with pytest.raises(Stop):
+        fi.install(answers(tmp_path, restore_from_backup=True), bundle, RELEASE, ROOT / "infra" / "compose.yaml", run=docker)
+
+    assert checked == [(IMAGES["backup"], True)]
+    # The images are downloaded first, so the backup image is there for the check.
+    assert any(command[:2] == ["docker", "pull"] and IMAGES["backup"] in command for command in docker.commands)
+    assert not (bundle / "secrets").exists()
+    assert not (bundle / "compose.yaml").exists()
+
+
+def compose_steps(docker: BackupDisk) -> list[str]:
+    """The docker compose commands, shortened to their verb and service."""
+    steps = []
+    for command in docker.commands:
+        if command[:2] != ["docker", "compose"]:
+            continue
+        verb = next(part for part in command[4:] if part in {"up", "stop", "run", "exec"})
+        service = command[-1] if verb in {"up", "stop"} and not command[-1].isdigit() else ""
+        if verb == "run":
+            service = "restore-latest" if "restore-latest" in command else "?"
+        if verb == "exec":
+            continue
+        steps.append(f"{verb} {service}".strip())
+    return steps
+
+
+def test_a_restore_puts_the_backup_back_before_the_backup_service_starts(tmp_path: Path) -> None:
+    bundle = bundle_folder(tmp_path)
+    given = answers(tmp_path)
+    fi.write_secrets(bundle / "secrets", given)
+    fi.write_env(bundle, RELEASE, given, tailscale_name=None)
+    docker = BackupDisk()
+
+    fi.start_bundle(bundle, RELEASE, given, run=docker, restore=True)
+
+    # The app is started once, so its data volume is made, then stopped. The rest, with the backup service, is started
+    # after the restore.
+    assert compose_steps(docker) == ["up tailscale", "up app", "stop app", "run restore-latest", "up"]
+    assert not (bundle / "secrets" / fi.RESTORE_PENDING).exists()
+
+
+def test_a_restore_that_fails_stops_the_installer_before_the_backup_service_starts(tmp_path: Path) -> None:
+    bundle = bundle_folder(tmp_path)
+    given = answers(tmp_path)
+    fi.write_secrets(bundle / "secrets", given)
+    fi.write_env(bundle, RELEASE, given, tailscale_name=None)
+    docker = BackupDisk(restore_result="restore-failed")
+
+    with pytest.raises(fi.InstallError, match="could not be put back: the reason"):
+        fi.start_bundle(bundle, RELEASE, given, run=docker, restore=True)
+
+    assert compose_steps(docker)[-1] == "run restore-latest"
+    # A later run is refused unless the owner asks for the restore again (check_backups).
+    assert (bundle / "secrets" / fi.RESTORE_PENDING).exists()
+
+
+def test_without_a_restore_the_bundle_starts_as_before(tmp_path: Path) -> None:
+    bundle = bundle_folder(tmp_path)
+    given = answers(tmp_path)
+    fi.write_secrets(bundle / "secrets", given)
+    fi.write_env(bundle, RELEASE, given, tailscale_name=None)
+    docker = BackupDisk()
+
+    fi.start_bundle(bundle, RELEASE, given, run=docker)
+
+    assert compose_steps(docker) == ["up tailscale", "up"]
+
+
+@pytest.mark.parametrize(("given", "restore"), [(True, True), (False, False), ("yes", False), (None, False)])
+def test_the_restore_is_one_of_the_answers(tmp_path: Path, given: object, restore: bool) -> None:
+    changes = {} if given is None else {"restore_from_backup": given}
+
+    assert answers(tmp_path, **changes).restore_from_backup is restore

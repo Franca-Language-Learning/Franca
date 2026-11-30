@@ -1,0 +1,43 @@
+Source of the software in this image
+
+This image is the test image of Franca's speech container (story E09-011). It is built
+from the public repository https://github.com/Franca-Language-Learning/Franca, and it is
+not published. Franca's speech code, in the folder speech/ of that repository, is licensed
+under the GNU General Public License version 3 or later (LICENSE in this folder). The
+commit that this image was built from is named at the end of this file. Its source is the
+repository at that commit, which anyone can download from GitHub.
+
+The programs in the image that are under the GNU GPL or the GNU LGPL, and the programs
+whose compiled code is inside other packages, are listed here with the address of their
+source at the version in this image:
+
+piper-tts 1.8.0, GPL-3.0-or-later (piper.phonemize_espeak and the espeakbridge module)
+  https://github.com/OHF-Voice/piper1-gpl/tree/v1.8.0
+  (commit 639388b6317fc4731e91d53da42aea68fd4166ff), and the source package
+  piper_tts-1.8.0.tar.gz on https://pypi.org/project/piper-tts/1.8.0/#files
+
+espeak-ng, GPL-3.0-or-later, built into the espeakbridge module of piper-tts, with its
+ucd-tools library, and its data in piper/espeak-ng-data/
+  https://github.com/espeak-ng/espeak-ng/tree/724808c
+  (the commit named in piper-tts's CMakeLists.txt)
+
+sherpa-onnx and sherpa-onnx-core 2.0.2, Apache-2.0. The compiled libraries in
+sherpa-onnx-core have other projects' code built in. The projects, with their versions and
+addresses, are named in the cmake/ folder of the sherpa-onnx source. Among them are
+onnxruntime (MIT), kaldi-native-fbank, kaldi-native-io, kaldi-decoder, kaldi-hmm-gmm,
+kaldifst, OpenFst and simple-sentencepiece (Apache-2.0), utf8proc (MIT), kissfft
+(BSD-3-Clause), nlohmann json (MIT) and hclust-cpp.
+  https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.2
+  (commit 5d2bd37de78b223a2e8e00e25483d12c5b164299)
+
+alsa-lib 1.2.12, LGPL-2.1-or-later, the library sherpa_onnx.libs/libasound-*.so.2.0.0 that
+is bundled in the sherpa-onnx wheel. Its licence is alsa-lib-LGPL-2.1.txt in this folder.
+  https://www.alsa-project.org/files/pub/lib/alsa-lib-1.2.12.tar.bz2
+
+The Debian packages of the base image have their source at the same versions on
+https://deb.debian.org and https://snapshot.debian.org (see README.txt).
+
+When the speech image is published (story E09-001), the source of these programs will be
+attached to the Franca release with the image's version, as for the other images
+(docs/verifying-releases.md in the repository).
+

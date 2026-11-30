@@ -1,0 +1,98 @@
+# Speech runtime test (story E09-011, decision record 0005): sherpa-onnx with Parakeet, Whisper, Silero VAD and the
+# Belgian Piper voices, on the processor of the runner.
+#
+# The job checks the speech project (scripts/check speech), downloads the models in speech/models.txt, which are
+# pinned by SHA-256 and refused when younger than seven days (speech/runtime_test/fetch_models.py), builds the test
+# image from speech/Dockerfile, lists its licence folder, and runs the runtime test in the image with no network. The
+# measured speed and the result of each check are in the job's log and on the run's summary page. It runs on pull
+# requests that change the speech folder or the files that the image is built with, and by hand (Run workflow).
+#
+# Harden-Runner is in block mode. The hosts are for the image build (Docker Hub, ghcr.io for uv, Debian and PyPI),
+# for setup-uv, and for the model downloads from the sherpa-onnx release page on GitHub.
+name: Speech runtime test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "speech/**"
+      - ".github/workflows/speech-runtime.yml"
+      - "tools/check-startup-files.sh"
+      - "tools/startup-files-allowed.txt"
+      - "tools/collect_python_licenses.py"
+
+permissions: {}
+
+# Steps are run with bash -eo pipefail, so a command that fails on the left of a pipe fails the step (audit finding
+# SUPPLY-09). Without this, a run: step is run with bash -e only.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: speech-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  speech-runtime:
+    name: Speech runtime test
+    runs-on: ubuntu-24.04
+    # The job took under 5 minutes on 29 November 2026, of which the model downloads and unpacking took 3.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            auth.docker.io:443
+            deb.debian.org:443
+            deb.debian.org:80
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            files.pythonhosted.org:443
+            ghcr.io:443
+            github.com:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudfront.docker.com:443
+            registry-1.docker.io:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - name: Speech checks (scripts/check speech)
+        run: scripts/check speech
+      - name: Download the models, checked against their SHA-256
+        run: python3 -I speech/runtime_test/fetch_models.py "$RUNNER_TEMP/speech-models"
+      # On a pull request, the source offer names the head commit of the pull request, not the merge commit.
+      - name: Build the test image
+        env:
+          FRANCA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: docker build --file speech/Dockerfile --build-arg "FRANCA_COMMIT=$FRANCA_COMMIT" --tag franca/speech-test .
+      # The containers run with no network, no capabilities and a read-only file system, as user 10001 (the image's).
+      - name: List the licence folder of the image
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --entrypoint sh franca/speech-test -c '
+            set -eu
+            cd /usr/share/licenses/franca
+            for file in LICENSE NOTICE README.txt SOURCE.txt alsa-lib-LGPL-2.1.txt python/packages.txt; do
+              test -s "$file" || { echo "$file is missing or empty" >&2; exit 1; }
+            done
+            grep -q "Version 3, 29 June 2007" LICENSE
+            grep -q "^Franca commit: [0-9a-f]\{40\}$" SOURCE.txt
+            grep -q "^piper-tts .*: GPL-3.0-or-later" python/packages.txt
+            find . -type f | sort
+            cat SOURCE.txt python/packages.txt'
+      # shell: bash runs the script with pipefail, so a failed test fails the step and is not hidden by tee.
+      - name: Run the runtime test in the image, with no network
+        shell: bash
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            --memory=6g --pids-limit=256 --volume "$RUNNER_TEMP/speech-models:/models:ro" \
+            franca/speech-test /models | tee -a "$GITHUB_STEP_SUMMARY"

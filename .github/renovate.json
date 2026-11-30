@@ -58,6 +58,37 @@
       "groupName": "GitHub Actions"
     },
     {
+      "description": "The actions and the BuildKit image in the release workflow run in the jobs that build, sign and attest the images, so their updates are reviewed by a person before they are merged, after the seven-day wait (audit finding SUPPLY-03). An action that is also used in other workflows is updated in the same grouped pull request, which Renovate then does not merge either. The rule comes after the rules that merge updates and group the actions, because later rules win.",
+      "matchFileNames": [
+        ".github/workflows/release.yml"
+      ],
+      "automerge": false,
+      "addLabels": [
+        "needs-review"
+      ]
+    },
+    {
+      "description": "Semgrep and the rules from the Semgrep registry's repository check the code (tools/run-semgrep.sh), so their updates are reviewed by a person before they are merged. The rules are pinned by commit, which has no release date, so the seven-day rule cannot be applied by Renovate: the person who reviews checks that the commit is at least seven days old. The rules are updated once a month.",
+      "matchDepNames": [
+        "semgrep",
+        "https://github.com/semgrep/semgrep-rules"
+      ],
+      "automerge": false,
+      "addLabels": [
+        "needs-review"
+      ]
+    },
+    {
+      "description": "The rules from the Semgrep registry's repository: see the rule above.",
+      "matchDepNames": [
+        "https://github.com/semgrep/semgrep-rules"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "schedule": [
+        "before 6am on the first day of the month"
+      ]
+    },
+    {
       "description": "A uv update can change _virtualenv.py, whose hash is in tools/startup-files-allowed.txt, so updates to the uv program and the uv image are reviewed before they are merged.",
       "matchDepNames": [
         "astral-sh/uv",
@@ -184,6 +215,16 @@
       "addLabels": [
         "needs-review"
       ]
+    },
+    {
+      "description": "Updates of the speech container's packages are reviewed, because the speech runtime test is not a required check (decision record 0005). The rule is last, so that it comes after the rule that merges minor and patch updates.",
+      "matchFileNames": [
+        "speech/**"
+      ],
+      "automerge": false,
+      "addLabels": [
+        "needs-review"
+      ]
     }
   ],
   "customManagers": [
@@ -278,6 +319,16 @@
       ],
       "datasourceTemplate": "nuget",
       "registryUrlTemplate": "https://www.powershellgallery.com/api/v2/"
+    },
+    {
+      "customType": "regex",
+      "description": "The commit of the Semgrep registry's repository whose rules tools/run-semgrep.sh uses, marked with a renovate comment. Renovate writes the newest commit of the branch.",
+      "managerFilePatterns": [
+        "/^tools/run-semgrep\\.sh$/"
+      ],
+      "matchStrings": [
+        "rules_commit=(?<currentDigest>[a-f0-9]{40})  # renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) branch=(?<currentValue>\\S+)"
+      ]
     }
   ]
 }

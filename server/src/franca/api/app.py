@@ -9,12 +9,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from franca.api import auth, catalogue, lessons, media, passkeys, preferences, recovery, reviews, sessions
 from franca.api.anti_forgery import AntiForgeryMiddleware
 from franca.api.body_limit import BodyLimitMiddleware
-from franca.api.dependencies import API_PREFIX
+from franca.api.dependencies import API_PREFIX, cookie_name
 from franca.api.health import health_router
+from franca.api.no_store import NoStoreMiddleware
 from franca.platform import Settings, leave_out_query_strings, load_settings, make_engine
 
 
@@ -57,6 +59,17 @@ def keep_nulls_in_examples(app: FastAPI) -> None:
 
 
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# The names that the other containers of the bundle use: the updater and the health monitoring call app:8000, and the
+# health monitoring calls caddy:8080, which passes the name on.
+BUNDLE_HOSTS = ("app", "caddy")
+
+
+def allowed_hosts(settings: Settings) -> list[str]:
+    """The host names the app answers on in production: its public address (the Tailscale name), this computer, and the
+    names inside the bundle. A request with another name in its Host header gets 400. This stops a website from
+    pointing a name of its own at 127.0.0.1 (DNS rebinding) and calling the API from the owner's browser."""
+    public = (urlsplit(settings.public_url).hostname or "").lower()
+    return sorted({public, "localhost", "127.0.0.1", *BUNDLE_HOSTS} - {""})
 
 
 def check_production(settings: Settings) -> None:
@@ -103,13 +116,19 @@ def create_app(settings: Settings | None = None, *, google_transport: Any = None
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.session_secret or secrets.token_urlsafe(32),
-        session_cookie="franca_oauth",
+        # Over https the name starts with __Host-, so another computer in the tailnet cannot plant its own sign-in
+        # state in this browser (ASVS 5.0 10.1.2).
+        session_cookie=cookie_name("franca_oauth", settings.cookies_secure),
         max_age=600,
         same_site="lax",
         https_only=settings.cookies_secure,
     )
-    # Added last, so it is the outermost: a body over the limit is refused before anything else reads it.
+    app.add_middleware(NoStoreMiddleware, prefix=API_PREFIX)
+    # A body over the limit is refused before anything else reads it. Only the host check is outside it, and it reads
+    # no body.
     app.add_middleware(BodyLimitMiddleware)
+    if settings.environment == "production":
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts(settings))
     app.add_exception_handler(OperationalError, database_busy)
     app.include_router(health_router(settings, app.state.engine), prefix=API_PREFIX)
     app.include_router(auth.google_router(settings, google_transport), prefix=API_PREFIX)

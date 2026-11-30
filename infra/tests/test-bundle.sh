@@ -50,6 +50,15 @@ if curl -fsS "$base/some/client/route" | grep -q '<div id="root">'; then pass "c
 healthz_body="$(curl -fsS "$base/healthz")" && healthz_status=0 || healthz_status=$?
 if [[ "$healthz_status" -eq 0 && -z "$healthz_body" ]]; then pass "/healthz answers 200 with an empty body"; else fail "/healthz does not answer 200 with an empty body: ${healthz_body:0:80}"; fi
 if curl -fsSI "$base/" | grep -qi '^x-content-type-options: nosniff'; then pass "the nosniff security header is sent"; else fail "the nosniff security header is missing"; fi
+# The security headers that Caddy sends pass the list that securityheaders.com grades (story E02-004). The site cannot
+# reach Franca on the tailnet, so the list is checked here instead (infra/tests/security_headers.py).
+for path in / /some/client/route /healthz /api/v1/health /api/v1/me; do
+    if headers_result="$(curl -sS -D - -o /dev/null "$base$path" | python3 -I infra/tests/security_headers.py)"; then
+        pass "the security headers of $path pass the A-grade list"
+    else
+        fail "the security headers of $path: $headers_result"
+    fi
+done
 # grep reads all of the 50 kB file here. With grep -q, grep can stop at the match while curl is still writing, and the
 # pipeline then fails under pipefail, because curl cannot finish writing.
 if curl -fsS "$base/THIRD-PARTY-LICENSES.txt" | grep '^Package: react$' >/dev/null; then pass "the client's licence notices are served"; else fail "the client's licence notices are not served at /THIRD-PARTY-LICENSES.txt"; fi
@@ -105,16 +114,20 @@ if https_through_caddy >/dev/null 2>&1; then
 else
     pass "the handshake on the Tailscale name fails while tailscaled has no certificate"
 fi
-tls_log="$(docker logs "$tls_container" 2>&1 || true)"
-if grep "failed to get permission for on-demand certificate" <<< "$tls_log" | grep -qF "$tls_name"; then
-    pass "Caddy logs an error with the Tailscale name when tailscaled has no certificate"
+# The two checks of the log pass on an empty log, so they are made only when the log could be read and has lines.
+if tls_log="$(docker logs "$tls_container" 2>&1)" && [[ -n "$tls_log" ]]; then
+    if grep "failed to get permission for on-demand certificate" <<< "$tls_log" | grep -qF "$tls_name"; then
+        pass "Caddy logs an error with the Tailscale name when tailscaled has no certificate"
+    else
+        fail "Caddy logs no error with the Tailscale name when tailscaled has no certificate"
+    fi
+    if grep -iE 'acme|letsencrypt|zerossl' <<< "$tls_log"; then
+        fail "Caddy's log mentions a public certificate authority (the lines above)"
+    else
+        pass "Caddy asks no public certificate authority for a certificate"
+    fi
 else
-    fail "Caddy logs no error with the Tailscale name when tailscaled has no certificate"
-fi
-if grep -iE 'acme|letsencrypt|zerossl' <<< "$tls_log"; then
-    fail "Caddy's log mentions a public certificate authority (the lines above)"
-else
-    pass "Caddy asks no public certificate authority for a certificate"
+    fail "Caddy's log could not be read or is empty, so it was not checked for the Tailscale name or a public certificate authority"
 fi
 if [[ "$failures" -ne 0 ]]; then
     echo "$tls_log" | tail -20
@@ -205,13 +218,18 @@ declare -A repository_files=([LICENSE]=LICENSE [NOTICE]=NOTICE [README.txt]=infr
 # Prints the folders named in a list in the licence folder of an image that are missing or have no files. The Go lists
 # (modules.txt) name "go <version>" and "<module> <version>", whose folders are go@<version> and <module>@<version>, and
 # the Python list (packages.txt) names "<package> <version>: <licence>", whose folder is <package>-<version>.
+# The image's sh has no pipefail, so the folder names are read into a variable first: when sed fails or prints
+# nothing, the function fails instead of printing no folders.
 empty_licence_folders() {
     docker run --rm --entrypoint sh "$1" -c '
         cd "$(dirname "$1")" || exit 1
         case "$1" in
-            */modules.txt) sed "s/^go /go@/; s/ /@/" modules.txt ;;
-            */packages.txt) sed "s/:.*//; s/ /-/" packages.txt ;;
-        esac | while read -r folder; do
+            */modules.txt) folders="$(sed "s/^go /go@/; s/ /@/" modules.txt)" || exit 1 ;;
+            */packages.txt) folders="$(sed "s/:.*//; s/ /-/" packages.txt)" || exit 1 ;;
+            *) exit 1 ;;
+        esac
+        [ -n "$folders" ] || exit 1
+        printf "%s\n" "$folders" | while read -r folder; do
             [ -n "$(find "$folder" -type f 2>/dev/null | head -n 1)" ] || echo "$folder"
         done' sh "$licences/$2"
 }

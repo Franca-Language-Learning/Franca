@@ -1,0 +1,21 @@
+# The model files of the speech runtime test (story E09-011, decision record 0005).
+# Each file is pinned by the SHA-256 of the download, and runtime_test/fetch_models.py does not keep a download with
+# another hash. The files are release attachments of k2-fsa/sherpa-onnx, in the release named in the second column. In
+# the address, {tag} is that release name.
+#
+# The seven-day rule: fetch_models.py also refuses a file that the server says was changed less than seven days ago
+# (its Last-Modified header). When a line is changed, the date of the new file is checked in the same way by a person
+# before the pull request is merged. The models are not updated by Renovate.
+#
+# A .tar.bz2 file is unpacked into the models folder, where it makes a folder with the name in the first column. Any
+# other file is copied there under its own name. The last column is the licence of what is in the file, and decision
+# record 0005 has the details, with the licences of the voices' training data. The voice archives also have
+# espeak-ng-data/ from espeak-ng (GPL-3.0-or-later), which the test does not use, and the rdh archive has two example
+# scripts from sherpa-onnx (Apache-2.0).
+#
+# name                                         release      SHA-256 of the file                                               address                                                                     licence
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8     asr-models   1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9  https://github.com/k2-fsa/sherpa-onnx/releases/download/{tag}/{name}.tar.bz2  CC-BY-4.0
+sherpa-onnx-whisper-turbo                      asr-models   b11acbbcd660b44a8e0df33724feb5aaa709cf65668f2823d59f656312544f22  https://github.com/k2-fsa/sherpa-onnx/releases/download/{tag}/{name}.tar.bz2  MIT
+silero_vad_v5.onnx                             asr-models   6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396  https://github.com/k2-fsa/sherpa-onnx/releases/download/{tag}/{name}          MIT
+vits-piper-nl_BE-nathalie-medium               tts-models   c7484313abea395243e872196bc75181c07aad8120b8a61e0f6f4b3863b6a7c8  https://github.com/k2-fsa/sherpa-onnx/releases/download/{tag}/{name}.tar.bz2  MIT AND CC0-1.0 AND LicenseRef-Lessac-Blizzard-2013 AND GPL-3.0-or-later
+vits-piper-nl_BE-rdh-medium                    tts-models   3e99e86fcd1ec1bf04bb68fc9e1588e5b88c4a5fa2ee507bd46ca9a947420d84  https://github.com/k2-fsa/sherpa-onnx/releases/download/{tag}/{name}.tar.bz2  MIT AND CC0-1.0 AND GPL-3.0-or-later AND Apache-2.0

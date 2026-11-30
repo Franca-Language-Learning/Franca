@@ -9,6 +9,7 @@ __pycache__/
 .import_linter_cache/
 node_modules/
 client/dist/
+client/e2e/pages/dist/
 *.tsbuildinfo
 coverage/
 htmlcov/
