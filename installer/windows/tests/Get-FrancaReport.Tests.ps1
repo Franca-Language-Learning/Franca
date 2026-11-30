@@ -135,6 +135,10 @@ Describe 'Format-DatabaseCopy' {
     It 'says when there are none' {
         Format-DatabaseCopy -Line @() | Should -Be '  none'
     }
+    It 'gives the name of a copy whose size or time cannot be read, and goes on with the others' {
+        $lines = Format-DatabaseCopy -Line @('snapshots/franca-odd.db||', 'snapshots/franca-x.db|1048576|1796118005.5')
+        $lines | Should -Be @('  snapshots/franca-odd.db, size and time unknown', '  snapshots/franca-x.db, 1.0 MB, 2026-12-01 09:40 UTC')
+    }
 }
 
 Describe 'Format-HealthAnswer' {
@@ -196,6 +200,10 @@ Describe 'Protect-ReportText' {
         $lines[0] | Should -Be 'a [hidden] b'
         $lines[1] | Should -Be '[hidden] [hidden] [hidden]'
     }
+    It 'hides a ping address without https:// and an ntfy address with its topic' {
+        $lines = Protect-ReportText -Line @('hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b', 'https://ntfy.sh/franca-k3v9x2m8q1w7 ntfy.sh/franca-k3v9x2m8q1w7')
+        $lines | Should -Be @('[hidden]', '[hidden] [hidden]')
+    }
 }
 
 Describe 'New-FrancaReport' {
@@ -227,6 +235,30 @@ Describe 'New-FrancaReport' {
     It 'has no secrets and no e-mail address' {
         $script:Text | Should -Not -Match 'hc-ping\.com'
         $script:Text | Should -Not -Match 'owner@example\.org'
+    }
+    It 'hides a secret or an e-mail address in any part of the text that is printed' {
+        # Made-up secrets in the fields that the report prints: the messages of the status files, the version in the
+        # health answer, the name of a check and the reason why the heartbeat is off. Without the filter, each of
+        # them would reach the report.
+        $planted = @(
+            '##health'
+            '{"status":"ok","version":"learner@example.org"}'
+            '##checks'
+            '[{"name":"https://ntfy.sh/franca-k3v9x2m8q1w7","group":"Franca","results":[{"success":false}]}]'
+            '##updater'
+            '{"result": "check-failed", "checkedAt": "2026-12-01T09:40:05+00:00", "message": "https://hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b"}'
+            '##backup'
+            '{"result": "backup-failed", "at": "2026-12-01T09:45:00+00:00", "message": "tskey-auth-x"}'
+            '##restore'
+            '{"result": "restore-failed", "at": "2026-12-01T09:50:00+00:00", "message": "GOCSPX-made-up-secret"}'
+            '##heartbeat'
+            '2026-12-01T09:59:20Z franca-status: the heartbeat is off: hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b'
+        )
+        $text = (New-FrancaReport -Collected $planted -Windows @{} -Now $script:Now) -join "`n"
+        foreach ($secret in @('learner@example', 'ntfy.sh', 'franca-k3v9x2m8q1w7', 'hc-ping', '0f5a7c2e', 'tskey', 'GOCSPX')) {
+            $text | Should -Not -Match ([regex]::Escape($secret))
+        }
+        ([regex]::Matches($text, '\[hidden\]')).Count | Should -Be 6
     }
     It 'works without the facts from Windows' {
         $report = New-FrancaReport -Collected $script:Collected -Windows @{} -Now $script:Now

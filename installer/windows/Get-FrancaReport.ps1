@@ -12,7 +12,7 @@
     - the checks on the health dashboard, and whether the heartbeat to healthchecks.io is sent
 
     The report changes nothing on the PC. It has no secrets: only the listed lines of .env are read, and any ping
-    address, key, client secret or e-mail address that reaches the text is hidden before it is shown.
+    address, ntfy address, key, client secret or e-mail address that reaches the text is hidden before it is shown.
     The steps of the rehearsal are in docs/m0-rehearsal.md. Run it with Get-FrancaReport.cmd.
 #>
 [CmdletBinding()]
@@ -246,9 +246,14 @@ function Format-DatabaseCopy {
     param([AllowEmptyCollection()] [string[]] $Line = @())
     $lines = @(foreach ($text in @($Line)) {
             $path, $bytes, $seconds = Split-Field -Text $text -Separator '|' -Count 3
-            $size = ([double] $bytes / 1MB).ToString('0.0', $Invariant) + ' MB'
-            $time = [DateTimeOffset]::FromUnixTimeSeconds([int64] [Math]::Floor([double]::Parse($seconds, $Invariant))).UtcDateTime
-            "  $path, $size, $(Format-UtcTime -Value $time)"
+            try {
+                $size = ([double]::Parse($bytes, $Invariant) / 1MB).ToString('0.0', $Invariant) + ' MB'
+                $time = [DateTimeOffset]::FromUnixTimeSeconds([int64] [Math]::Floor([double]::Parse($seconds, $Invariant))).UtcDateTime
+                "  $path, $size, $(Format-UtcTime -Value $time)"
+            } catch {
+                # A line that cannot be read does not stop the report.
+                "  $path, size and time unknown"
+            }
         })
     if ($lines.Count -eq 0) { return '  none' }
     return $lines
@@ -333,10 +338,14 @@ function Format-TaskResult {
 }
 
 function Protect-ReportText {
-    <# Hides ping addresses, Tailscale keys, Google client secrets and e-mail addresses, in case one reached the text. #>
+    <#
+    Hides ping addresses, ntfy addresses with their topic, Tailscale keys, Google client secrets and e-mail addresses,
+    in case one reached the text.
+    #>
     param([AllowEmptyCollection()] [AllowEmptyString()] [string[]] $Line = @())
     $patterns = @(
-        'https?://hc-ping\.com/\S+',
+        '(https?://)?hc-ping\.com/\S+',
+        '(https?://)?ntfy\.sh/\S+',
         'tskey-\S+',
         'GOCSPX-\S+',
         '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
@@ -436,7 +445,8 @@ function Show-FrancaReport {
         Set-Clipboard -Value ($report -join "`r`n")
         Write-Host 'The report is copied. Paste it into the chat with Claude.' -ForegroundColor Green
     } catch {
-        Write-Host 'Select the report above with the mouse, press Enter to copy it, and paste it into the chat with Claude.'
+        Write-Host 'The report could not be copied. Select it with the mouse and press Enter to copy it.'
+        Write-Host 'Then paste it into the chat with Claude.'
     }
 }
 
