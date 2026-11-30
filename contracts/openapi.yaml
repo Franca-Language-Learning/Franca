@@ -4922,7 +4922,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
           description: Successful Response
-      summary: Whether the service is running
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+          description: The database cannot be read
+      summary: Whether the service is running and can read its database
       tags:
       - platform
   /api/v1/invitations:

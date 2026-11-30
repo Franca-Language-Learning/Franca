@@ -30,8 +30,9 @@ SECRET_NAMES = (
 HEADSCALE = "headscale/headscale:0.29.7@sha256:11f81665e842809db9fe3006a38c56a66e968baa5abd4bac498e86445572b970"  # renovate: image
 # Settings of the Tailscale containers in a rehearsal, so that nothing is sent to Tailscale's servers. Logs are not
 # uploaded to log.tailscale.com, and the router is not asked to open a port. The relay (DERP) in Headscale is reached
-# over plain HTTP, because Headscale has no certificate in the rehearsal. The bundle's own settings in
-# infra/compose.yaml are not changed, because on the PC the container is a device in the owner's tailnet at Tailscale.
+# over plain HTTP, because Headscale has no certificate in the rehearsal. Of these, TS_NO_LOGS_NO_SUPPORT is in the
+# bundle's own settings in infra/compose.yaml too. The other two are not, because on the PC the container is a device in
+# the owner's tailnet at Tailscale.
 TAILSCALE_REHEARSAL_ENVIRONMENT = {
     "TS_NO_LOGS_NO_SUPPORT": "true",
     "TS_DEBUG_USE_DERP_HTTP": "true",
@@ -121,8 +122,50 @@ def compose_command(bundle: Path, project: str | None = None) -> list[str]:
     return command + ["--project-name", project] if project else command
 
 
+def _peak(folder: Path, name: str) -> int | None:
+    """A number from a control group file, or None when the file is missing or unreadable."""
+    try:
+        return int((folder / name).read_text())
+    except OSError:
+        return None
+    except ValueError:
+        return None
+
+
+def resource_use(containers: Mapping[str, str], cgroup_root: Path = Path("/sys/fs/cgroup")) -> list[str]:
+    """The most memory and processes that each container has used, read from its control group (cgroup v2). containers
+    maps a service to its full container id. The memory and process limits in compose.yaml are sized from these lines,
+    which the rehearsals print in the job log. test-bundle.sh runs this with the runner's own python3, which may be
+    older than 3.14."""
+    lines = []
+    for service, container in containers.items():
+        # Docker with systemd puts a container in system.slice/docker-<id>.scope, and Docker without systemd in docker/<id>.
+        folders = (cgroup_root / "system.slice" / f"docker-{container}.scope", cgroup_root / "docker" / container)
+        found = [folder for folder in folders if folder.is_dir()]
+        memory = _peak(found[0], "memory.peak") if found else None
+        processes = _peak(found[0], "pids.peak") if found else None
+        if memory is None or processes is None:
+            lines.append(f"resources: {service} was not measured (no control group found)")
+            continue
+        lines.append(f"resources: {service} used at most {memory // (1024 * 1024)} MiB of memory and {processes} processes")
+    return lines
+
+
+def print_resource_use(compose: Sequence[str]) -> None:
+    """Prints resource_use for each running container of the bundle."""
+    containers = {}
+    for container in sh(*compose, "ps", "--quiet", check=False).stdout.split():
+        found = sh("docker", "inspect", "--format", '{{index .Config.Labels "com.docker.compose.service"}} {{.Id}}', container, check=False)
+        if found.returncode == 0 and len(fields := found.stdout.split()) == 2:
+            containers[fields[0]] = fields[1]
+    for line in resource_use(containers):
+        print(line)
+
+
 def tear_down(compose: Sequence[str], show_logs: bool, tail: int = 60) -> None:
-    """Stops the bundle and removes its volumes. With show_logs, the end of each container's log is printed first."""
+    """Stops the bundle and removes its volumes. The resource use of each container is printed first, and with
+    show_logs, the end of each container's log."""
+    print_resource_use(compose)
     if show_logs:
         print(sh(*compose, "logs", "--no-color", "--tail", str(tail), check=False).stdout)
     sh(*compose, "down", "--volumes", "--remove-orphans", check=False)

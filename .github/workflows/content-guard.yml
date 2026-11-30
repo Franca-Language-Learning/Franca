@@ -1,6 +1,7 @@
-# Content guard (story E01-014): course material, media, learner data and secrets must not be in this public
-# repository. The pre-push hook is what prevents a leak; this workflow finds one after a push, on every branch and
-# tag, so it can be removed quickly (docs/repository-split.md, "If course material was pushed by mistake").
+# Content guard (story E01-014): material from the owner's sources, media, learner data and secrets must not be in
+# this public repository (decision record 0007). The pre-push hook is what prevents a leak; this workflow finds one
+# after a push, on every branch and tag, so it can be removed quickly (docs/repository-split.md, "If private material
+# was pushed by mistake"). The weekly run checks the heads of pull requests as well.
 name: Content guard
 
 on:
@@ -38,6 +39,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The checkout has the branches and tags. On the weekly run the guard checks every ref, so the heads of pull
+      # requests are fetched as well, under the same names. A pull request from a fork that was never merged is then
+      # checked too. The fetch goes to github.com, which is on the list of allowed endpoints above. No token is used,
+      # because the repository is public. If it is made private after a leak, this step fails until it is public again.
+      - name: Fetch the heads of pull requests for the weekly run
+        if: github.event_name == 'schedule'
+        run: git fetch --quiet --no-tags origin '+refs/pull/*/head:refs/pull/*/head'
       - name: Check every file version in the new commits
         env:
           FRANCA_FINGERPRINT_KEY: ${{ secrets.FRANCA_FINGERPRINT_KEY }}

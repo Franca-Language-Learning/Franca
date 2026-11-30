@@ -372,7 +372,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether the service is running */
+        /** Whether the service is running and can read its database */
         get: operations["getHealth"];
         put?: never;
         post?: never;
@@ -4805,6 +4805,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description The database cannot be read */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

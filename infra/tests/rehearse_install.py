@@ -9,7 +9,7 @@ to Tailscale or to a public certificate authority (see rehearse_tailnet.py). The
 tried on the owner's PC.
 
 The rehearsal:
-1. starts Headscale and makes a sign-up key;
+1. has the installer's Docker settings file checked by dockerd --validate, starts Headscale and makes a sign-up key;
 2. runs the installer with the owner's answers on its standard input and a local release;
 3. checks that each service of the bundle is running and has a passing health check, that the socket proxy runs as a
    user other than root, that the PC's Tailscale name is in .env, that the used key is gone, that the secrets and the
@@ -46,6 +46,10 @@ from rehearsal import (
     sh,
     tear_down,
 )
+
+sys.path[:0] = [str(ROOT / "installer" / "linux"), str(ROOT / "infra" / "updater")]
+
+import franca_install  # noqa: E402
 
 PROJECT = f"franca-install-rehearsal-{os.getpid()}"
 NETWORK = f"franca-install-rehearsal-{os.getpid()}"
@@ -176,6 +180,18 @@ def rehearse_new_pc(
         print(f"info: {problems}", flush=True)
 
 
+def check_docker_settings(checks: Checks, folder: Path) -> None:
+    """Docker's own check of the daemon.json that the installer writes. The unit test in
+    installer/linux/tests/test_install.py makes the same check, but it is skipped in the pipeline's server job, where
+    Harden-Runner switches Docker off. Docker is not restarted here: the restart is answered by a stand-in."""
+    config = folder / "daemon.json"
+    franca_install.configure_docker(config, run=lambda command: subprocess.CompletedProcess(list(command), 0, "", ""))
+    validated = sh("dockerd", "--validate", "--config-file", str(config), check=False)
+    checks.check(validated.returncode == 0, "Docker accepts the settings file that the installer writes (dockerd --validate)")
+    if validated.returncode != 0:
+        print(validated.stdout[-3000:], validated.stderr[-3000:], sep="\n")
+
+
 def main() -> int:
     os.chdir(ROOT)
     for service, image in IMAGES.items():
@@ -187,6 +203,7 @@ def main() -> int:
     ntfy_url = f"http://127.0.0.1:{recorder.server_address[1]}"
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
+        check_docker_settings(checks, work)
         bundle = work / "opt-franca"
         disk = work / "disk-j"
         disk.mkdir()

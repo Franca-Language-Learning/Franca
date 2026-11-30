@@ -2,7 +2,8 @@
 one does not start.
 
 Each run:
-1. The latest release is read from GitHub: its version and the digests of its images.
+1. The release with the highest version is read from GitHub: its version and the digests of its images. Drafts and
+   pre-releases are skipped, and so are releases whose tag is not a version such as v1.2.3.
 2. A release that is not newer than the installed one is not installed.
 3. The signature of each image is checked with cosign. The signature has to come from the release workflow of
    Franca's repository, for this version's tag, through GitHub's OpenID Connect issuer.
@@ -52,6 +53,9 @@ IMAGE_PATTERN = re.compile(
     r"^ghcr\.io/franca-language-learning/franca-(?P<service>app|caddy|updater|backup|tailscale|status)@sha256:[0-9a-f]{64}$"
 )
 VERSION_PATTERN = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+# How many releases are read from GitHub's list, newest first. One release is about 45 kB of JSON, so ten are about
+# 450 kB, under the 1 MB limit of http_fetch.
+RELEASES_LISTED = 10
 # The .env keys that name each image. A release has to have the app and caddy images; they are started at once. New
 # updater and backup images are checked and written to .env too, and are used from the next start of the bundle. New
 # tailscale and status images are started after the app is healthy (STARTED_AFTER_THE_APP).
@@ -185,17 +189,39 @@ def http_fetch(
     return body
 
 
+def newest_release(listed: Sequence[object]) -> tuple[Version, Mapping[str, object]]:
+    """The release with the highest version in GitHub's list of releases (audit finding OPS-16).
+
+    Drafts and pre-releases are skipped, as GitHub's "latest release" skips them. A release whose tag is not a version
+    in the form v1.2.3 is skipped too, so that a tag such as v1.3.0-rc.1 does not stop updates. The tag has to be
+    written exactly as Version.tag writes it, because the signature check names that tag."""
+    found: list[tuple[Version, Mapping[str, object]]] = []
+    for release in listed:
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            continue
+        tag = release.get("tag_name")
+        if isinstance(tag, str) and VERSION_PATTERN.match(tag) and Version.parse(tag).tag == tag:
+            found.append((Version.parse(tag), release))
+    if not found:
+        raise UpdateError(f"None of the newest {RELEASES_LISTED} releases on GitHub has a version tag such as v1.2.3")
+    return max(found, key=lambda pair: pair[0])
+
+
 @dataclass(slots=True)
 class GitHubReleases:
     fetch: Fetch = http_fetch
     repository: str = REPOSITORY
 
     def latest(self) -> Release:
+        """The release with the highest version among the newest releases on GitHub (see newest_release)."""
         try:
-            release = json.loads(self.fetch(f"https://api.github.com/repos/{self.repository}/releases/latest"))
-            version = Version.parse(str(release["tag_name"]))
+            listed = json.loads(self.fetch(f"https://api.github.com/repos/{self.repository}/releases?per_page={RELEASES_LISTED}"))
+            if not isinstance(listed, list):
+                raise TypeError(f"GitHub's list of releases is not a list: {str(listed)[:120]}")
+            version, release = newest_release(listed)
             lines: list[str] = []
-            for asset in release.get("assets", []):
+            assets = release.get("assets", [])
+            for asset in assets if isinstance(assets, list) else []:
                 if re.fullmatch(r"digest-[a-z]+\.txt", str(asset.get("name", ""))):
                     url = str(asset["browser_download_url"])
                     if not url.startswith(f"https://github.com/{self.repository}/releases/download/"):
@@ -363,7 +389,9 @@ for old in snapshots[:-{kept}]:
 """
 
 # The snapshot is copied beside the database and then put in its place in one step, so a crash or a full disk during
-# the copy leaves the database as it was.
+# the copy leaves the database as it was. The -wal and -shm files of the database that is replaced are removed before
+# that step. If they were removed after it, a kill between the two would leave the old write-ahead log beside the
+# restored database, and SQLite would apply it to that database when it is next opened.
 RESTORE_SCRIPT = """
 import os, pathlib, shutil, sys
 snapshot, live = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
@@ -371,9 +399,9 @@ incoming = live.with_name(live.name + '.restore')
 shutil.copyfile(snapshot, incoming)
 with open(incoming, 'rb') as copied:
     os.fsync(copied.fileno())
-os.replace(incoming, live)
 for extra in (live.with_name(live.name + '-wal'), live.with_name(live.name + '-shm')):
     extra.unlink(missing_ok=True)
+os.replace(incoming, live)
 """
 
 

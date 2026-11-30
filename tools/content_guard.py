@@ -1,24 +1,32 @@
-"""Content guard: keeps course material, media, learner data and secrets out of the public repository (story E01-014).
+"""Content guard: keeps material from the owner's sources, media, learner data and secrets out of the public repository
+(story E01-014).
 
-Franca's code is public and its content is private (decision record 0001, docs/repository-split.md). Anything
-pushed to a public repository can be copied before it is removed. The pre-push hook is what prevents a leak; the
-pipeline check finds one after the push, when the file is already public.
+Franca's code and its own writing are public, and the material taken from the owner's sources is private (decision
+records 0001 and 0007, docs/repository-split.md). Anything pushed to a public repository can be copied before it is
+removed. The pre-push hook is what prevents a leak; the pipeline check finds one after the push, when the file is
+already public.
 
   pre-commit hook   python3 -I tools/content_guard.py --staged
   pre-push hook     python3 -I tools/content_guard.py --push REMOTE   (Git passes the refs on standard input)
   pipeline          python3 -I tools/content_guard.py --ci            (reads the GitHub event)
   scripts/check     python3 -I tools/content_guard.py --index
   whole history     python3 -I tools/content_guard.py --history
+  list of commits   python3 -I tools/content_guard.py --commits FILE  (each commit against origin/main)
 
-The push, pipeline and history checks look at every file version in every new commit, under every path it had,
-so a file that was added and removed again is found. The guard uses the Python standard library only and is run
-with -I, so PYTHONPATH, the user's site folder and files in the current folder are not loaded.
+The push, pipeline, history and commit-list checks look at every file version in every new commit, under every path
+it had, so a file that was added and removed again is found. The history check reads every ref in the checkout; the
+weekly run in the pipeline fetches the heads of pull requests (refs/pull/*/head) first, so that a pull request that
+was not merged is checked too. The guard uses the Python standard library only and is run with -I, so PYTHONPATH,
+the user's site folder and files in the current folder are not loaded.
 
 Fingerprints of the private repository are HMAC-SHA-256 values made with a key that is kept out of this
 repository (see docs/repository-split.md). They are made from the files in the Git index of franca-content, apart
-from the files listed in NOT_FINGERPRINTED and NOT_FINGERPRINTED_NAMES, which are not fingerprinted. Values of a
-file in TOOLING_PATHS that are also values of a file outside packs/ in origin/main of a checkout of this repository
-are left out, and the paths are printed. One comment line of any other file is left out in the same way when it is
+from the files listed in NOT_FINGERPRINTED and NOT_FINGERPRINTED_NAMES, which are not fingerprinted. So the copy
+check finds text that is in franca-content. Text that was written somewhere else, such as Dutch examples written for
+Franca, has no fingerprint and is not refused; under decision record 0007 it may be public. A paraphrase close to a
+source counts as source material and is kept in franca-content, but the guard cannot find it, and it cannot find text
+from one of the owner's sources that is not in franca-content. Values of a file in TOOLING_PATHS that are also
+values of a file outside packs/ in origin/main of a checkout of this repository are left out, and the paths are printed. One comment line of any other file is left out in the same way when it is
 also in packs/fixture/. The refresh stops when any other file of franca-content has text in origin/main. To refresh
 the fingerprints, run git fetch in the checkout of this repository, then run this in the top folder of a checkout of
 franca-content:
@@ -1108,6 +1116,72 @@ def push_contents(stdin: str, remote: str) -> Found:
     return found
 
 
+# A commit ID in a list for --commits: 4 to 64 hexadecimal digits, as Git prints full and short IDs. Anything else is
+# refused, so that a line such as --all is not passed to Git as an option.
+COMMIT_ID = re.compile(r"^[0-9a-fA-F]{4,64}$")
+
+
+def listed_commit_ids(text: str) -> list[str]:
+    """The commit IDs in a list for --commits: the first word of each line. Blank lines and lines that start with #
+    are left out, so the output of  git log --oneline  can be used as it is."""
+    ids = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        words = line.split()
+        if not words or words[0].startswith("#"):
+            continue
+        if not COMMIT_ID.match(words[0]):
+            raise GuardError(f"line {number} does not start with a commit ID. Put one commit ID at the start of each line.")
+        ids.append(words[0])
+    if not ids:
+        raise GuardError("the list has no commit IDs. Put one commit ID at the start of each line.")
+    return ids
+
+
+def _commit_of(revision: str) -> str | None:
+    """The full ID of a commit, or None when the checkout does not have it."""
+    try:
+        return _decode(_git("rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}")).strip()
+    except GuardError:
+        return None
+
+
+def _is_ancestor(commit: str, other: str) -> bool:
+    """Whether a commit is in the history of another commit."""
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, other], capture_output=True).returncode == 0
+
+
+def listed_commits(path: Path, base: str = DEFAULT_PUBLIC_REF) -> Found:
+    """What the commits in a list file add to base: the commits that each listed commit has and base does not have.
+
+    A listed commit that is already in base adds nothing, and its ID is printed with a notice. Stops with a GuardError
+    when the file cannot be read, when a line does not start with a commit ID, when base or a listed commit is not in
+    the checkout, or when all the listed commits are in base, because then nothing would be checked.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise GuardError(f"the list of commits {path} cannot be read ({error}).") from None
+    ids = listed_commit_ids(text)
+    base_commit = _commit_of(base)
+    if base_commit is None:
+        raise GuardError(f"{base} cannot be read. Run  git fetch origin  first, so that the commits are compared with main on GitHub.")
+    resolved = {commit_id: _commit_of(commit_id) for commit_id in ids}
+    if missing := [commit_id for commit_id, sha in resolved.items() if sha is None]:
+        raise GuardError(
+            f"these commits cannot be read in this checkout: {', '.join(missing)}. Run  git fetch origin  first, or check the IDs."
+        )
+    shas = [sha for sha in dict.fromkeys(resolved.values()) if sha is not None]
+    in_base = [sha for sha in shas if _is_ancestor(sha, base_commit)]
+    if len(in_base) == len(shas):
+        raise GuardError(
+            f"all the listed commits are already in {base}, so there is nothing to check. Check that the list has the IDs of the"
+            " commits that are not on main."
+        )
+    for sha in in_base:
+        print(f"Commit {sha} is already in {base}, so it adds nothing to check.", file=sys.stderr)
+    return commits([*shas, f"^{base_commit}"])
+
+
 def parse_range(text: str) -> list[str]:
     if "..." in text or ".." not in text:
         raise GuardError(f"--range needs BASE..HEAD, not {text!r}. To check every commit, use --history.")
@@ -1161,8 +1235,8 @@ def _report(problems: list[tuple[str, list[str]]]) -> int:
         for reason in reasons:
             print(f"      {reason}", file=sys.stderr)
     print(
-        "\nCourse material, pictures, sound, harvested text, learner data and secrets are kept in the private repository"
-        " franca-content or on the PC. Before a commit, remove the files with  git restore --staged <file>. If they"
+        "\nMaterial from the owner's sources, pictures, sound, harvested text, learner data and secrets are kept in the"
+        " private repository franca-content or on the PC. Before a commit, remove the files with  git restore --staged <file>. If they"
         " are already committed, remove them from the commits, or ask for help before going on."
         " See docs/repository-split.md.",
         file=sys.stderr,
@@ -1204,6 +1278,8 @@ def _contents_for(args: argparse.Namespace) -> Found:
         return all_refs()
     if args.range:
         return commits(parse_range(args.range))
+    if args.commits:
+        return listed_commits(args.commits)
     if args.ci:
         event_name, event = _ci_event()
         revisions = ci_revisions(event_name, event, os.environ.get("GITHUB_REF", ""))
@@ -1237,6 +1313,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--staged", action="store_true", help="check the files staged for the next commit")
     mode.add_argument("--push", metavar="REMOTE", help="check the commits being pushed to REMOTE (pre-push hook)")
     mode.add_argument("--range", metavar="BASE..HEAD", help="check every file version and message in these commits")
+    mode.add_argument(
+        "--commits", metavar="FILE", type=Path, help="check the commits listed in FILE, one ID per line, each against origin/main"
+    )
     mode.add_argument("--ci", action="store_true", help="check the commits of the current GitHub Actions event")
     mode.add_argument("--index", action="store_true", help="check every file in the index")
     mode.add_argument("--history", action="store_true", help="check every file version and message in every commit and ref")

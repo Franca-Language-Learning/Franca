@@ -1,16 +1,16 @@
 # What goes in which repository
 
-The product owner decided on 26 November 2026 that Franca's code is kept in a public repository and its content in a private one (decision record [0001](decisions/0001-public-code-private-content.md)). A file that is pushed to a public repository can be copied before anyone notices, so course material must not reach this repository even for a moment.
+The product owner decided on 26 November 2026 that Franca's code is kept in a public repository and its content in a private one (decision record [0001](decisions/0001-public-code-private-content.md)). On 30 November 2026 the owner amended that decision (decision record [0007](decisions/0007-own-text-may-be-public.md)). Text written for Franca may be public, such as Dutch course text and IPA transcriptions. Material taken from the owner's sources, which are his books and the other material in `franca-content`, has to stay private. A file that is pushed to a public repository can be copied before anyone notices, so that material must not reach this repository even for a moment.
 
 ## The three places
 
 | Place | What is kept there |
 |---|---|
-| `franca` (this repository, public) | The app's code, tests, contracts, documentation, and the made-up fixture pack `fx` |
-| `franca-content` (private) | Language packs, lessons, word lists, pictures, sound, video, harvested texts, and the source of the content guard's fingerprints |
+| `franca` (this repository, public) | The app's code, tests, contracts, documentation, the made-up fixture pack `fx`, and other text written for Franca |
+| `franca-content` (private) | The material taken from the owner's sources, language packs, pictures, sound, video, harvested texts, and the source of the content guard's fingerprints |
 | The owner's PC | Learner data, backups, secrets, and material that may not be shared under its licence |
 
-If you are not sure where a file belongs, put it in `franca-content`.
+A paraphrase that is close to a source counts as source material, so in content sessions it is kept in `franca-content`. If you are not sure where a file belongs, put it in `franca-content`.
 
 ## The content guard
 
@@ -28,11 +28,34 @@ The content guard, `tools/content_guard.py`, is run by both Git hooks (before a 
 
 Submodules are refused, because their address would be public. The push and pipeline checks also look at commit and tag messages for the marker, secrets and copied lines, and at files or folders that a tag points to directly.
 
-A leak is prevented by the pre-push hook. The pipeline runs the same check on every branch and tag, but only after the push, when the file is already public. A pushed branch or tag is checked over its own history. GitHub sends no push event for some pushes, such as more than three tags at once, so a weekly run checks every branch and tag as well. Do not skip the hooks with `--no-verify`. The hooks are installed by `scripts/setup`.
+A leak is prevented by the pre-push hook. The pipeline runs the same check on every branch and tag, but only after the push, when the file is already public. A pushed branch or tag is checked over its own history. GitHub sends no push event for some pushes, such as more than three tags at once, so a weekly run checks every branch and tag as well. Before the weekly check, the heads of the pull requests (`refs/pull/*/head`) are fetched, so a pull request that was not merged is checked too, such as one from a fork. Do not skip the hooks with `--no-verify`. The hooks are installed by `scripts/setup`.
 
 When the repository is created, the product owner turns on secret scanning with push protection in its GitHub settings, as a second check for secrets.
 
+### Checking a list of commits
+
+To check some commits that are not on `main`, such as the commits of a draft branch, put their IDs in a text file, one at the start of each line. The output of `git log --oneline` can be used as it is. Blank lines and lines that start with `#` are left out. Then:
+
+1. Run `git fetch origin`, so that `origin/main` is the latest commit on GitHub and the listed commits are in the checkout.
+2. Run:
+
+   ```sh
+   python3 -I tools/content_guard.py --commits commits.txt
+   ```
+
+Each listed commit is checked with the commits before it that are not in `origin/main`, in the same way as a push. A listed commit that is already in `origin/main` adds nothing, and its ID is printed with a notice. If all the listed commits are in `origin/main`, the guard stops with a message, because there is nothing to check. The guard stops with a message when a line does not start with a commit ID, or when a commit or `origin/main` cannot be read. For the copy check, the guard needs the fingerprint key, as for the other checks.
+
+To check the heads of pull requests on your own computer with `--history`, fetch them first with `git fetch origin '+refs/pull/*/head:refs/pull/*/head'`.
+
 ## Fingerprints
+
+### What the fingerprints cover
+
+The fingerprints are made from `franca-content`, so the copy check finds text that is in that repository, whoever wrote it. Text that was written somewhere else has no fingerprint and is not refused. For example, Dutch examples written for a test from the design notes pass the guard, and under decision record 0007 they may be public.
+
+The guard cannot find a paraphrase that is close to a source, because its lines are not the same as the lines in `franca-content`. It cannot find text from one of the owner's sources that is not in `franca-content` either, such as a book that has not been added to it yet. Keeping that text out of this repository is up to the people who write the content. Whether a text is close to a source is decided in the content session that writes it. If that is not clear, the text is kept in `franca-content`.
+
+### The fingerprint file
 
 The fingerprints for the copy check are in `tools/content-fingerprints.txt`, as HMAC-SHA-256 values of the private files and of their long lines. The values are made with a key that is kept in `franca-content` as `secrets/fingerprint-key`, and in this repository's Actions secrets as `FRANCA_FINGERPRINT_KEY`. Anyone who can read `franca-content` can read the content itself, so keeping the key there gives them nothing more. Without the key, nobody can tell from the values whether a given text is in `franca-content`.
 
@@ -131,7 +154,7 @@ In the pipeline, the job "Content guard" runs two guards on the new commits: the
 
 ### Accepted risk: the key is a repository secret
 
-`FRANCA_FINGERPRINT_KEY` is a repository secret. It is not kept in an environment that is limited to `main`, so a workflow run from any branch of this repository, or from the merge queue, can read it. A person who has the key and the public fingerprint file can test guessed sentences against the private course. Under Harden-Runner, the content guard job can reach `github.com:443` and nothing else, but a person who pushes a branch can change the workflow on it and take that step out.
+`FRANCA_FINGERPRINT_KEY` is a repository secret. It is not kept in an environment that is limited to `main`, so a workflow run from any branch of this repository, or from the merge queue, can read it. A person who has the key and the public fingerprint file can test guessed sentences against the files in `franca-content`. Under Harden-Runner, the content guard job can reach `github.com:443` and nothing else, but a person who pushes a branch can change the workflow on it and take that step out.
 
 On 30 November 2026 the owner decided to keep the key as a repository secret and to accept this risk (whole-app audit, SUPPLY-17). With an environment limited to `main` and the merge queue, the fingerprints would no longer be checked on pushes to other branches or in pull requests, so a copied text would be found in the merge queue, after the branch with it is already public. A workflow can be run from a branch of this repository only by people with write access, and the owner decides who has that access. Pull requests from forks get no Actions secrets.
 
@@ -157,9 +180,9 @@ Someone who uses the GitHub command line and is an owner can renew the limit wit
 gh api --method PUT orgs/Franca-Language-Learning/interaction-limits -f limit=collaborators_only -f expiry=six_months
 ```
 
-## If course material was pushed by mistake
+## If private material was pushed by mistake
 
 1. Tell the product owner straight away.
 2. Make the repository private in its GitHub settings, so that no more copies can be made.
-3. Remove the file from the history and force-push, then ask GitHub Support to remove cached views of the commit.
+3. Remove the file from the history and force-push, then ask GitHub Support to remove cached views of the commit. A force-push does not change the commits of a closed pull request or of a pull request from a fork, which can still be read as `refs/pull/<number>/head`. Ask GitHub Support to remove those refs as well. The weekly run of the content guard reads them, so it fails until they are removed.
 4. Treat anything in the file as possibly copied, and check whether a source's licence requires telling its owner.

@@ -6,6 +6,7 @@
 - Renovate does not merge updates to the actions and images in the release workflow, or to Semgrep, without a person's
   review.
 - The job "Content guard" runs the guard of the base commit as well as the guard of the commit under test.
+- The weekly run of the job "Content guard" fetches the heads of pull requests before the guard checks every ref.
 """
 
 from __future__ import annotations
@@ -179,7 +180,7 @@ def test_the_buildkit_image_is_read_by_renovate_from_the_release_workflow() -> N
 
 def test_the_guard_job_runs_the_guard_of_the_base_commit_too() -> None:
     steps = load(ROOT / ".github" / "workflows" / "content-guard.yml")["jobs"]["content-guard"]["steps"]
-    runs = [step for step in steps if "run" in step]
+    runs = [step for step in steps if "run" in step and "if" not in step]  # the weekly fetch has an if: and is left out
     assert runs[0]["run"] == "python3 -I tools/content_guard.py --ci"
     base_step = runs[1]
     # The script is read from the base commit when the base commit has it (tests in test_content_guard_from_base.py).
@@ -189,3 +190,22 @@ def test_the_guard_job_runs_the_guard_of_the_base_commit_too() -> None:
     )
     assert base_step["env"]["FRANCA_FINGERPRINT_KEY"] == "${{ secrets.FRANCA_FINGERPRINT_KEY }}"
     assert "if" not in base_step
+
+
+# --- the weekly run of the content guard reads the heads of pull requests
+
+
+def test_the_weekly_guard_run_fetches_the_heads_of_pull_requests_before_the_guard() -> None:
+    job = load(ROOT / ".github" / "workflows" / "content-guard.yml")["jobs"]["content-guard"]
+    steps = job["steps"]
+    names = [step.get("name", step.get("uses", "")) for step in steps]
+    fetch_index = next(i for i, step in enumerate(steps) if "refs/pull/*/head" in step.get("run", ""))
+    guard_index = next(i for i, step in enumerate(steps) if step.get("run") == "python3 -I tools/content_guard.py --ci")
+    assert fetch_index < guard_index, names
+    fetch = steps[fetch_index]
+    assert fetch["if"] == "github.event_name == 'schedule'"
+    assert "+refs/pull/*/head:refs/pull/*/head" in fetch["run"]
+    # The fetch goes to github.com, which is on the job's list of allowed endpoints in block mode.
+    harden = steps[0]["with"]
+    assert harden["egress-policy"] == "block"
+    assert harden["allowed-endpoints"].split() == ["github.com:443"]

@@ -2,7 +2,7 @@
 
 ## About Franca
 
-Franca is a language-learning app. One person looks after the project, and that person is called the owner in this file. Franca runs on the owner's PC. The owner and a few people the owner invites, such as family and friends, reach it from their devices over a private network. The code is public in this repository so that it can be read and checked. The course material is in a private repository, and the learners' data is on the owner's PC. Neither is in this repository.
+Franca is a language-learning app. One person looks after the project, and that person is called the owner in this file. Franca runs on the owner's PC. The owner and a few people the owner invites, such as family and friends, reach it from their devices over a private network. The code is public in this repository so that it can be read and checked. The material taken from the owner's sources is in a private repository, and the learners' data is on the owner's PC. Neither is in this repository.
 
 ## Supported versions
 
@@ -24,12 +24,12 @@ Please test on a copy of Franca that you run yourself. The owner's installation 
 These are in scope:
 
 - The code and workflows in this repository, and the signed releases that are built from them
-- Private material that was pushed to this repository by mistake, such as course material or a secret
+- Private material that was pushed to this repository by mistake, such as material from the owner's sources or a secret
 
 These are out of scope:
 
 - The owner's installation and private network
-- The private repository with the course material, which outsiders cannot see
+- The private repository with the content, which outsiders cannot see
 - A vulnerability in a package that Franca uses, or in a service such as GitHub or Tailscale. Please report it to that project. If Franca is affected in a way that the project's own fix does not cover, please report that here as well.
 
 ## What to put in a report

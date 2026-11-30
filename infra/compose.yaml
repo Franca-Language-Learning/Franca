@@ -16,10 +16,35 @@ x-hardening: &hardening
   restart: unless-stopped
   tmpfs:
     - /tmp
+  # At most 30 MB of log is kept for each container, in three files of 10 MB that are not compressed (docs/logs.md
+  # says how long that lasts). The same default is in Docker's own settings, written by the installer, for containers
+  # that are started without these settings.
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+      compress: "false"
+  # A fork bomb or a leak of threads is stopped at this number of processes. Each service also has memory and CPU
+  # limits. The swap limit is the same as the memory limit, so a container cannot go on in swap past it. When a
+  # container reaches its memory limit, the largest process in it is stopped by the kernel, and when that is the main
+  # process, the container is started again by Docker. Nothing committed is lost then: with SQLite's write-ahead log
+  # the database stays whole, and a restic run that is cut off leaves no snapshot.
+  # The peaks that the rehearsals print in the Container bundle job ("resources:" lines) on 29 November 2026, in MiB of
+  # memory and processes, were app 100 and 10, caddy 16 and 13, tailscale 17 and 25, socket-proxy 26 and 11, updater
+  # 39 and 17, backup 40 and 8, status 13 and 16. They are from a database that is nearly empty, and they count the
+  # files that the kernel keeps in memory. The limits are at least four times these peaks. The app, the backup and the
+  # restore check have more room, because they work on the whole database, which can grow to a few hundred MB. The
+  # updater has more because the rehearsals do not run cosign. In all, the limits are 3.6 GB, which leaves room for
+  # Docker itself in a Franca system of 4 GB (infra/tests/test_runtime_limits.py).
+  pids_limit: 256
 
 services:
   app:
     <<: *hardening
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 2
     build:
       context: ..
       dockerfile: infra/images/app.Dockerfile
@@ -41,6 +66,9 @@ services:
 
   caddy:
     <<: *hardening
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 1
     build:
       context: ..
       dockerfile: infra/images/caddy.Dockerfile
@@ -72,6 +100,9 @@ services:
   # itself (infra/caddy/Caddyfile). No port is opened on the PC.
   tailscale:
     <<: *hardening
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1
     build:
       context: ..
       dockerfile: infra/images/tailscale.Dockerfile
@@ -91,6 +122,9 @@ services:
       # other devices in the tailnet. The tailnet policy in docs/private-network.md has no rule for connections from
       # franca.
       TS_PERMIT_CERT_UID: "10002"
+      # tailscaled does not upload its log to log.tailscale.com. That log has the connections between devices. The
+      # owner decided this on 29 November 2026 (whole-app audit, PRIV-06). Tailscale gives no support for this node.
+      TS_NO_LOGS_NO_SUPPORT: "true"
     secrets: [tailscale_authkey]
     volumes:
       - tailscale-state:/var/lib/tailscale
@@ -104,6 +138,9 @@ services:
   # every minute and reports the result to the status container instead.
   socket-proxy:
     <<: *hardening
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
     image: lscr.io/linuxserver/socket-proxy:3.4.8-r0-ls107@sha256:6beb1743581ec3b2ed1a2bafd617e8c7a1d7ae2fe835293e333327618fc2b925
     profiles: [updates]
     # HAProxy in this image runs as any user that can open Docker's socket, so it runs as a user of its own, in the
@@ -153,6 +190,9 @@ services:
 
   updater:
     <<: *hardening
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
     build:
       context: ..
       dockerfile: infra/images/updater.Dockerfile
@@ -189,6 +229,9 @@ services:
   # on a second disk in the PC (disk J:) until an off-site store is chosen.
   backup:
     <<: *hardening
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1
     build:
       context: ..
       dockerfile: infra/images/backup.Dockerfile
@@ -201,6 +244,8 @@ services:
     stop_grace_period: 2m
     environment:
       FRANCA_BACKUP_AT_UTC: ${FRANCA_BACKUP_AT_UTC:-03:30}
+      # restic, a Go program, frees memory more often as it nears this amount, below the container's limit.
+      GOMEMLIMIT: 600MiB
       # The app check in the restore test is made only when the updates profile is on, because the updater starts it.
       FRANCA_PROFILES: ${COMPOSE_PROFILES:-}
       FRANCA_HEALTH_URL: http://app:8000/api/v1/health
@@ -224,6 +269,9 @@ services:
   # the Docker API, because that is the same as root on the PC.
   restore-check:
     <<: *hardening
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1
     image: ${FRANCA_APP_IMAGE:-franca/app:${FRANCA_VERSION:-0.1.0-dev}}
     profiles: [restore-check]
     restart: "no"
@@ -237,6 +285,9 @@ services:
   # phone through ntfy. The dashboard is on the PC's loopback only.
   status:
     <<: *hardening
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
     build:
       context: ..
       dockerfile: infra/images/status.Dockerfile

@@ -120,3 +120,10 @@ def test_caddy_has_a_tailscale_name_even_before_the_installer_sets_one(compose: 
     assert match, name
     # Tailscale gives certificates for .ts.net names, the kind of name that the installer writes.
     assert match.group(1).endswith(".ts.net")
+
+
+def test_tailscale_sends_no_logs_to_tailscale(tailscale: dict[str, Any]) -> None:
+    # The owner decided on 29 November 2026 that the tailscale container does not upload its log, which has the
+    # connections between devices, to log.tailscale.com (whole-app audit, PRIV-06). Tailscale gives no support for a
+    # node with this setting. docs/private-network.md tells learners.
+    assert tailscale["environment"]["TS_NO_LOGS_NO_SUPPORT"] == "true"
