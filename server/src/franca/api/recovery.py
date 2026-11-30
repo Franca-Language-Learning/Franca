@@ -10,7 +10,16 @@ from starlette.concurrency import run_in_threadpool
 
 from franca import identity
 from franca.api.auth import Me
-from franca.api.dependencies import NOT_SIGNED_IN, Db, RecentlySignedIn, SignedIn, engine_of, session_token, set_session_cookie
+from franca.api.dependencies import (
+    NOT_SIGNED_IN,
+    SIGN_IN_AGAIN,
+    Db,
+    RecentlySignedIn,
+    SignedIn,
+    engine_of,
+    session_token,
+    set_session_cookie,
+)
 from franca.platform import Settings, utc_now
 
 NOT_ACCEPTED = "recovery-code-not-accepted"
@@ -125,7 +134,7 @@ def recovery_router(settings: Settings) -> APIRouter:
         summary="Makes ten new recovery codes; the old ones stop working",
         status_code=status.HTTP_201_CREATED,
         response_model=RecoveryCodes,
-        responses={**NOT_SIGNED_IN, 403: {"description": "The learner signed in more than 15 minutes ago (sign-in-again)"}},
+        responses={**NOT_SIGNED_IN, **SIGN_IN_AGAIN},
     )
     def make_codes(response: Response, db: Db, learner: RecentlySignedIn) -> RecoveryCodes:
         response.headers["Cache-Control"] = "no-store"

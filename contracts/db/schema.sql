@@ -121,8 +121,8 @@ CREATE TABLE identity_recovery_code (
 ) STRICT;
 CREATE INDEX identity_recovery_code_learner ON identity_recovery_code (learner_id);
 
--- A sign-in session expires 30 days after it was last used (decision of 11 November 2026):
--- expires_at is moved forward when the session is used.
+-- A sign-in session expires 30 days after it was last used, and 90 days after created_at at the
+-- latest (decision record 0006): expires_at is moved forward when the session is used, up to that limit.
 -- There is a 256-bit random token in the session cookie. The token is not stored; its SHA-256 hash is.
 CREATE TABLE identity_auth_session (
     auth_session_id   INTEGER PRIMARY KEY,
@@ -2963,12 +2963,15 @@ UNION SELECT vtt_sha256 FROM library_caption_track;
 
 -- Every row with an expiry date, and that date. A purge job is planned that deletes the rows whose
 -- date has passed, files first and then rows. It is not built yet (whole-app audit, PRIV-02), so the
--- rows stay in the database until then. A revoked sign-in session is listed from its revocation.
+-- rows stay in the database until then. A sign-in session is listed 30 days after it was signed out
+-- or expired (decision record 0006). The server deletes it at the first sign-in after that, but keeps
+-- the newest session, so that SQLite does not give its id to a new session, and a session that a
+-- claimed handover names. The purge job is to keep those two as well.
 CREATE VIEW retention_expired AS
 SELECT 'speech_recording' AS table_name, recording_id AS row_id, delete_after AS expired_at FROM speech_recording
 UNION ALL SELECT 'ai_conversation', conversation_id, delete_after FROM ai_conversation
 UNION ALL SELECT 'study_handover', handover_id, expires_at FROM study_handover
-UNION ALL SELECT 'identity_auth_session', auth_session_id, coalesce(revoked_at, expires_at) FROM identity_auth_session
+UNION ALL SELECT 'identity_auth_session', auth_session_id, strftime('%Y-%m-%dT%H:%M:%fZ', min(coalesce(revoked_at, expires_at), expires_at), '+30 days') FROM identity_auth_session
 UNION ALL SELECT 'identity_audit_event', audit_event_id, strftime('%Y-%m-%dT%H:%M:%fZ', at, '+365 days') FROM identity_audit_event
 UNION ALL SELECT 'ai_request', ai_request_id, strftime('%Y-%m-%dT%H:%M:%fZ', at, '+365 days') FROM ai_request
 UNION ALL SELECT 'identity_invitation', invitation_id, expires_at FROM identity_invitation WHERE accepted_at IS NULL

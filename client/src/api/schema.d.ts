@@ -4886,7 +4886,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Only the owner can invite learners */
+            /** @description The learner signed in more than 15 minutes ago (sign-in-again), or is not the owner */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5662,6 +5662,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The learner signed in more than 15 minutes ago (sign-in-again) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The learner has no passkey with this id */
             404: {
                 headers: {
@@ -5955,6 +5962,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The learner signed in more than 15 minutes ago (sign-in-again) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     signOutDevice: {
@@ -5977,6 +5991,13 @@ export interface operations {
             };
             /** @description Not signed in */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner signed in more than 15 minutes ago (sign-in-again) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

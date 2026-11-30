@@ -25,7 +25,7 @@ from sqlalchemy.exc import IntegrityError
 
 from franca import identity
 from franca.api.auth import Me
-from franca.api.dependencies import NOT_SIGNED_IN, Db, RecentlySignedIn, SignedIn, session_token, set_session_cookie
+from franca.api.dependencies import NOT_SIGNED_IN, SIGN_IN_AGAIN, Db, RecentlySignedIn, SignedIn, session_token, set_session_cookie
 from franca.platform import Settings, utc_now
 
 CHALLENGE_KEY = "passkey_challenge"
@@ -192,7 +192,7 @@ def passkey_router(settings: Settings) -> APIRouter:
         responses={
             **NOT_SIGNED_IN,
             400: {"description": "No options were asked for, or the answer failed a check"},
-            403: {"description": "The learner signed in more than 15 minutes ago (sign-in-again)"},
+            **SIGN_IN_AGAIN,
         },
     )
     def add(body: PasskeyRequest, request: Request, db: Db, learner: RecentlySignedIn) -> PasskeyOut:
@@ -221,7 +221,7 @@ def passkey_router(settings: Settings) -> APIRouter:
         summary="Removes one of the signed-in learner's passkeys",
         status_code=status.HTTP_204_NO_CONTENT,
         response_class=Response,
-        responses={**NOT_SIGNED_IN, 404: {"description": "The learner has no passkey with this id"}},
+        responses={**NOT_SIGNED_IN, **SIGN_IN_AGAIN, 404: {"description": "The learner has no passkey with this id"}},
     )
     def remove(passkeyId: str, db: Db, learner: RecentlySignedIn) -> Response:  # noqa: N803 - the name in the URL
         try:
