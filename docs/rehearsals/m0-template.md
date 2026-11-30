@@ -9,7 +9,7 @@
 
 ## Results
 
-The result is passed or failed. A step that was skipped has "not done" as its result. A failed or skipped step has a note with the reason.
+The result of a step is passed or failed, or "not done" when it was skipped. A failed or skipped step has a note with the reason.
 
 | Step | What was checked | Result | Note |
 |---|---|---|---|
@@ -17,7 +17,7 @@ The result is passed or failed. A step that was skipped has "not done" as its re
 | 7 | The test message from healthchecks.io arrived through ntfy | | |
 | 8 | The checks on the dashboard are green | | |
 | 10 to 13 | Update on request: the result, and Franca opens on the phone afterwards | | |
-| Rollback | The snapshot from before the update is listed in the report | | |
+| Rollback | The copy of the database from before the update is listed in the report | | |
 | Rollback | The update rehearsal in the pipeline passed for this release (Container bundle job, run `<run id>`) | | |
 | 14 | Backup on request | | |
 | 15 | Restore test on request, with the app started on the restored copy | | |
@@ -35,4 +35,4 @@ The result is passed or failed. A step that was skipped has "not done" as its re
 
 ## Problems found
 
-<none, or one line for each problem, with the issue or pull request that deals with it>
+<none, or one line for each problem, with the issue or pull request for it>
