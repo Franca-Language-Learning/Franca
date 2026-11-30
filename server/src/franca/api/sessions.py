@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from franca import identity
-from franca.api.dependencies import NOT_SIGNED_IN, Db, RecentlySignedIn, SignedIn, session_token
+from franca.api.dependencies import NOT_SIGNED_IN, SIGN_IN_AGAIN, Db, RecentlySignedIn, SignedIn, session_token
 from franca.platform import utc_now
 
 
@@ -87,7 +87,7 @@ def session_router() -> APIRouter:
         summary="Signs out one of the learner's devices",
         status_code=status.HTTP_204_NO_CONTENT,
         response_class=Response,
-        responses={**NOT_SIGNED_IN, 404: {"description": "The learner has no open session with this id"}},
+        responses={**NOT_SIGNED_IN, **SIGN_IN_AGAIN, 404: {"description": "The learner has no open session with this id"}},
     )
     def sign_out_device(sessionId: int, db: Db, learner: RecentlySignedIn) -> Response:  # noqa: N803 - the name in the URL
         try:
@@ -101,7 +101,7 @@ def session_router() -> APIRouter:
         operation_id="signOutOtherDevices",
         summary="Signs out every device of the learner except this one",
         response_model=SignedOut,
-        responses=NOT_SIGNED_IN,
+        responses={**NOT_SIGNED_IN, **SIGN_IN_AGAIN},
     )
     def sign_out_others(request: Request, db: Db, learner: RecentlySignedIn) -> SignedOut:
         # RecentlySignedIn has checked that the request has a valid session token.

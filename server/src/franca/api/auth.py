@@ -211,7 +211,10 @@ def auth_router(settings: Settings, oauth: OAuth | None) -> APIRouter:
         summary="Invites a learner by e-mail address (owner only)",
         status_code=status.HTTP_201_CREATED,
         response_model=InvitationOut,
-        responses={**NOT_SIGNED_IN, 403: {"description": "Only the owner can invite learners"}},
+        responses={
+            **NOT_SIGNED_IN,
+            403: {"description": "The learner signed in more than 15 minutes ago (sign-in-again), or is not the owner"},
+        },
     )
     def create_invitation(body: InvitationRequest, db: Db, learner: RecentlySignedIn) -> InvitationOut:
         try:

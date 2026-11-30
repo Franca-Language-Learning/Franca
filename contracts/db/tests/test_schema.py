@@ -891,6 +891,18 @@ def test_sign_in_sessions_last_30_days_after_last_use(world, db):
         db.execute(sql, (world["learner"], b"\x02" * 32, ts(1), ts(11), "2026-12-20T08:00:00.000Z"))
 
 
+def test_ended_sign_in_sessions_are_kept_30_days(world, db):
+    # The server deletes a session 30 days after it was signed out or expired (decision record 0006).
+    sql = (
+        "INSERT INTO identity_auth_session (learner_id, token_hash, device_kind, created_at, last_seen_at, expires_at, revoked_at) "
+        "VALUES (?, ?, 'desktop', ?, ?, ?, ?) RETURNING auth_session_id"
+    )
+    signed_out = db.execute(sql, (world["learner"], b"\x01" * 32, ts(1), ts(11), "2026-12-11T08:00:00.000Z", ts(12))).fetchone()[0]
+    expired = db.execute(sql, (world["learner"], b"\x02" * 32, ts(1), ts(2), ts(20), None)).fetchone()[0]
+    due = dict(db.execute("SELECT row_id, expired_at FROM retention_expired WHERE table_name = 'identity_auth_session'").fetchall())
+    assert due == {signed_out: "2026-12-12T08:00:00.000Z", expired: "2026-12-20T08:00:00.000Z"}
+
+
 # ---------------------------------------------------------------------------
 # Behaviour: accounts and AI use (decisions of 21 November)
 # ---------------------------------------------------------------------------

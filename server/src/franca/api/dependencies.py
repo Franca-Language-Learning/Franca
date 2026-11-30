@@ -22,6 +22,8 @@ SECURE_PREFIX = "__Host-"
 RECENT_SIGN_IN = timedelta(minutes=15)
 # The 401 answer in the API description of a route that needs a signed-in learner.
 NOT_SIGNED_IN: dict[int | str, dict[str, Any]] = {401: {"description": "Not signed in"}}
+# The answer of a route that needs RecentlySignedIn, for its responses. The client reads the detail sign-in-again.
+SIGN_IN_AGAIN: dict[int | str, dict[str, Any]] = {403: {"description": "The learner signed in more than 15 minutes ago (sign-in-again)"}}
 
 
 def cookie_name(name: str, secure: bool) -> str:
