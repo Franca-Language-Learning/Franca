@@ -1,6 +1,7 @@
 // Adding a passkey and signing in with it, in a real browser against the real server (story E02-001).
 // Chromium's virtual authenticator stands in for the phone or laptop that keeps the passkey.
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { expectNoAccessibilityViolations, signInAsOwner } from "./helpers";
 
 async function addVirtualAuthenticator(page: Page) {

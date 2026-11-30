@@ -1,0 +1,14 @@
+rules:
+  - id: franca.python.subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This command is run through a shell (shell=True, os.system or os.popen). A value in the command can add another
+      command. Pass the program and its arguments as a list to subprocess.run, with shell=False.
+    metadata:
+      category: security
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+    pattern-either:
+      - pattern: subprocess.$FUNCTION(..., shell=True, ...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)

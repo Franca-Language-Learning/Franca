@@ -38,7 +38,12 @@ function PasskeyItem({ passkey }: { passkey: Passkey }) {
         Added on {formatDay(passkey.createdAt)}. {passkey.lastUsedAt ? `Last used on ${formatDay(passkey.lastUsedAt)}.` : "Not used yet."}
         {passkey.synced && " It is also available on your other devices that use the same password manager or account."}
       </p>
-      {remove.isError && <p role="alert">The passkey could not be removed. Please try again.</p>}
+      {remove.isError &&
+        (needsRecentSignIn(remove.error) ? (
+          <SignInAgain action="remove a passkey" pageName="Your passkeys" />
+        ) : (
+          <p role="alert">The passkey could not be removed. Please try again.</p>
+        ))}
       {confirming ? (
         <p>
           If you remove this passkey, you can no longer sign in with it. You can still sign in with Google.{" "}

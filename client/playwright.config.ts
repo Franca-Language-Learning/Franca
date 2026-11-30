@@ -34,5 +34,13 @@ export default defineConfig({
       url: "http://127.0.0.1:4173",
       reuseExistingServer: !process.env.CI,
     },
+    {
+      // React Aria components that the client's screens do not use yet, under the same security headers
+      // (e2e/pages/vite.config.ts).
+      command:
+        "pnpm exec vite build --config e2e/pages/vite.config.ts && pnpm exec vite preview --config e2e/pages/vite.config.ts --host 127.0.0.1 --port 4174 --strictPort",
+      url: "http://127.0.0.1:4174",
+      reuseExistingServer: !process.env.CI,
+    },
   ],
 });

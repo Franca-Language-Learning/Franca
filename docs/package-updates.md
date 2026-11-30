@@ -51,6 +51,22 @@ An entry that ignores a vulnerability or a package needs an `effectiveUntil` dat
 
 A known malicious package cannot be ignored. An entry with an ID that starts with `MAL-` is refused by `tools/check_osv_ignores.py`. A malicious package can also be in the same group as an advisory with another ID, for example a GitHub advisory, and with an entry for that ID the malicious package would be left out too, because OSV-Scanner leaves out a group with all its IDs when one of them is ignored. For this reason both OSV jobs scan the lockfiles a second time with the `osv-scanner.toml` files left out, and fail when a package is a known malicious package, whatever the entries say. This scan is the step "Scan again with the ignore entries left out and check for malicious packages" in the job's log. Its other findings are not listed there, because they are judged in the first scan with the entries. Its results are not uploaded to code scanning, so on main a malicious package that is found only by this scan is reported in the job's log and not in the **Security and quality** tab, and the job fails.
 
+## Updates of React Aria
+
+React Aria is checked against the Content-Security-Policy in `infra/caddy/Caddyfile` (story E02-004), so an update of `react-aria-components` can stop in the pipeline for two reasons.
+
+The `<style>` elements of React Aria are allowed by the hashes of their text in `style-src`. When an update changes that text, the Client job fails in `client/build/security-headers.test.ts`, and the new hashes are in the failure. To update them:
+
+1. Open the failed Client job from the pull request's **Checks** tab, and find the lines with `'sha256-` under "the style hashes in the Content-Security-Policy".
+2. Replace the two hashes in the Content-Security-Policy line of `infra/caddy/Caddyfile` with the new ones, in the same order.
+3. Run `scripts/check client browser`, or push the change and wait for the Client and Browser tests jobs.
+
+React Aria is also changed by a patch, `patches/react-aria@<version>.patch`, because one of its functions empties an element with `innerHTML`, which Trusted Types refuse. The patch names an exact version, so after an update the install stops with `ERR_PNPM_UNUSED_PATCH`. To make the patch again:
+
+1. Run `pnpm patch react-aria@<new version>` and open the folder that is printed.
+2. In `dist/private/live-announcer/LiveAnnouncer.mjs`, `.cjs` and `.js`, replace `innerHTML = ''` in `clear()` with `replaceChildren()`, as in the old patch. If the release has no `innerHTML = ''` there, the change is in React Aria itself: remove the entry under `patchedDependencies` in `pnpm-workspace.yaml` and delete the patch file instead.
+3. Run `pnpm patch-commit` with the folder, delete the old patch file, and run `scripts/check client browser`. The browser test in `client/e2e/announcer.spec.ts` fails if the announcer still uses `innerHTML`.
+
 ## Container images
 
 The container images are built and scanned with Grype in the pipeline. A finding with a severity of high or critical stops the pipeline when a fixed version exists. The final stage of each image installs the operating system's security updates, so most findings in Debian or Alpine packages are fixed by building the images again. Renovate updates the base images.
@@ -65,7 +81,7 @@ A tag such as `python:3.14.10-slim-trixie` or `v0.19.1` can be moved to other co
 |---|---|---|
 | Base images in the Dockerfiles, including `COPY --from` images such as uv | `image:tag@sha256:...` | The Dockerfile manager |
 | Helper images in `infra/compose.yaml` | `image:tag@sha256:...` | The Compose manager |
-| Images in the scripts and workflows, including the BuildKit builder of the release | `image:tag@sha256:...` with a `# renovate: image` comment | The custom managers in `.github/renovate.json` |
+| Images in the scripts and workflows, including the BuildKit builder of the release | `image:tag@sha256:...` with a `# renovate: image` comment | The custom managers in `.github/renovate.json`. Updates to the BuildKit image are reviewed before they are merged, because the signed images are built in it |
 | Source code cloned in the Dockerfiles | The release tag, and a check of the commit it points to | The custom manager for cloned sources. These updates are reviewed before they are merged |
 | Chromium for the browser tests | Playwright's image, by digest | Grouped with `@playwright/test`, because the versions have to match |
 | pnpm | The version and its SHA-512 in `packageManager` in `package.json`. The hash is checked by Corepack in the pipeline and in `caddy.Dockerfile` | The npm manager |
@@ -73,7 +89,9 @@ A tag such as `python:3.14.10-slim-trixie` or `v0.19.1` can be moved to other co
 | gitleaks (in the pipeline and by `scripts/check`), and Grype, Syft, OSV-Scanner and PSScriptAnalyzer (in the pipeline) | The version and the SHA-256 of the release file in `tools/programs.txt`. The download is checked by `tools/install_program.py` | The custom manager for `tools/programs.txt`, which updates the version and the hash together. These updates are reviewed before they are merged (see below) |
 | Pester, downloaded in the pipeline | The version and the SHA-256 of the `.nupkg` file in `tools/programs.txt` | The custom manager for PowerShell Gallery modules. Renovate updates the version, and the hash is updated with `tools/update_pester_hash.py` (see below). These updates are reviewed before they are merged |
 | cosign in the installer | The version in the address and the SHA-256 of the file | The custom manager for the installer's programs, which updates the version and the hash together. The download is checked against the hash in the Container bundle job. These updates are reviewed before they are merged |
-| GitHub Actions | The full commit SHA, with the tag in a comment | The GitHub Actions manager |
+| GitHub Actions | The full commit SHA, with the tag in a comment | The GitHub Actions manager. The actions are updated together in one pull request. When the pull request updates an action that is used in `release.yml`, it is reviewed before it is merged, because the release jobs build, sign and attest the images |
+| Semgrep, in the pipeline and by `tools/run-semgrep.sh` | The version and the SHA-256 of each file in `tools/semgrep/uv.lock` | The PyPI and uv managers. These updates are reviewed before they are merged (`docs/code-scanning.md`) |
+| The Semgrep registry's rules | The commit in `rules_commit` in `tools/run-semgrep.sh` | The custom manager for that line, once a month. These updates are reviewed before they are merged, and the person who reviews checks that the commit is at least seven days old |
 
 Franca's own images are named by digest in the release file, which is read by the installer and the updater.
 

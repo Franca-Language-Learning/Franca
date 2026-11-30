@@ -1,0 +1,32 @@
+# The Semgrep command-line program, for tools/run-semgrep.sh and the job "Semgrep" in .github/workflows/ci.yml (an M0
+# gate, audit finding SUPPLY-01). It has its own environment and lockfile, so that its packages are kept apart from the
+# app's. Semgrep is LGPL-2.1-or-later. It is run in the pipeline and on developers' computers, and nothing from it goes
+# into the images.
+[project]
+name = "franca-semgrep"
+version = "0"
+requires-python = ">=3.12"
+dependencies = ["semgrep==1.186.0"]
+
+[tool.uv]
+package = false
+# The same supply-chain rules as in the root pyproject.toml: no release younger than seven days is installed, and
+# packages are installed from built wheels only. The uv version is the one pinned in the root pyproject.toml.
+exclude-newer = "7 days"
+no-build = true
+# Semgrep 1.186.0 pins versions of these packages that have known vulnerabilities with fixes (found by OSV-Scanner and
+# the dependency review). The scan works with the fixed versions, which is checked by tools/run-semgrep.sh in the
+# pipeline. Remove an override when a Semgrep release asks for a fixed version itself.
+override-dependencies = [
+    "mcp>=1.30.0,<2",
+    "opentelemetry-api>=1.45.2",
+    "opentelemetry-sdk>=1.45.2",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+    "opentelemetry-instrumentation-requests>=0.66b0",
+    "opentelemetry-instrumentation-threading>=0.66b0",
+    "wcmatch>=11.2",
+]
+
+# A workspace of its own, so that uv does not take this folder for a member of the workspace in the root pyproject.toml.
+[tool.uv.workspace]
+members = []

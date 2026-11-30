@@ -39,7 +39,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from franca.identity.accounts import Learner, NotAllowed, SignInRefused, end_passkey_sessions, record_event
+from franca.identity.accounts import Learner, NotAllowed, SignInRefused, end_passkey_sessions, record_event, record_sign_in_failure
 from franca.platform import iso
 
 RP_NAME = "Franca"
@@ -211,10 +211,17 @@ def passkey_sign_in_options(rp: RelyingParty) -> PasskeyChallenge:
 
 
 def sign_in_with_passkey(connection: Connection, answer: dict[str, Any], *, challenge: bytes, rp: RelyingParty, now: datetime) -> Learner:
+    """The learner the passkey belongs to. A refusal is written to the audit log before the exception is raised, so the
+    caller commits the transaction also then."""
+
+    def refused(reason: str, learner_id: int | None = None) -> None:
+        record_sign_in_failure(connection, learner_id, "passkey", reason, now)
+
     try:
         credential_id = base64url_to_bytes(str(answer["rawId"]))
         user_handle = base64url_to_bytes(str(answer["response"]["userHandle"] or ""))
     except ANSWER_ERRORS as error:
+        refused("unreadable")
         raise PasskeyNotAccepted("The answer from the browser could not be read") from error
 
     row = connection.execute(
@@ -225,8 +232,10 @@ def sign_in_with_passkey(connection: Connection, answer: dict[str, Any], *, chal
         {"id": credential_id},
     ).one_or_none()
     if row is None:
+        refused("unknown_passkey")
         raise PasskeyUnknown("Franca does not have this passkey")
     if user_handle != _user_handle(row.uuid):
+        refused("other_account", row.learner_id)
         raise PasskeyNotAccepted("The passkey was made for another account")
     try:
         verified = verify_authentication_response(
@@ -240,8 +249,10 @@ def sign_in_with_passkey(connection: Connection, answer: dict[str, Any], *, chal
             require_user_verification=True,
         )
     except ANSWER_ERRORS as error:
+        refused("not_accepted", row.learner_id)
         raise PasskeyNotAccepted(str(error)) from error
     if row.status != "active":
+        refused("disabled", row.learner_id)
         raise SignInRefused("disabled")
 
     updated = connection.execute(
@@ -259,6 +270,7 @@ def sign_in_with_passkey(connection: Connection, answer: dict[str, Any], *, chal
     ).rowcount
     if not updated:
         # Another sign-in with this passkey changed the counter in the meantime.
+        refused("used_at_the_same_moment", row.learner_id)
         raise PasskeyNotAccepted("The passkey was used at the same moment by another sign-in")
     record_event(connection, row.learner_id, "sign_in", now, {"method": "passkey"})
     return Learner(row.learner_id, row.uuid, row.display_name, row.role)

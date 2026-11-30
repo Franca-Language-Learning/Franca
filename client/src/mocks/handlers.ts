@@ -23,7 +23,15 @@ interface Contract {
 
 export const contract = parse(contractText) as Contract;
 
-const METHODS = { get: http.get, head: http.head, post: http.post, put: http.put, patch: http.patch, delete: http.delete } as const;
+// A Map, so that a method name from the contract can only find these entries and none of an object's inherited properties.
+const METHODS = new Map<string, (typeof http)[keyof typeof http]>([
+  ["get", http.get],
+  ["head", http.head],
+  ["post", http.post],
+  ["put", http.put],
+  ["patch", http.patch],
+  ["delete", http.delete],
+]);
 
 function resolve(schema: Schema | undefined): Schema | undefined {
   const name = schema?.$ref?.split("/").pop();
@@ -39,7 +47,7 @@ export function responseExample(operation: Operation): unknown {
 export function handlersFromContract(): HttpHandler[] {
   return Object.entries(contract.paths).flatMap(([path, operations]) =>
     Object.entries(operations).flatMap(([method, operation]) => {
-      const route = METHODS[method as keyof typeof METHODS];
+      const route = METHODS.get(method);
       if (!route) return [];
       const example = responseExample(operation);
       const noContent = Object.keys(operation.responses ?? {}).includes("204");

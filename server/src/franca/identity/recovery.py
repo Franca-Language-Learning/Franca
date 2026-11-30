@@ -22,7 +22,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from sqlalchemy import Connection, text
 
-from franca.identity.accounts import Learner, SignInRefused, normalise_email, record_event
+from franca.identity.accounts import Learner, SignInRefused, normalise_email, record_event, record_sign_in_failure
 from franca.platform import iso
 
 CODE_COUNT = 10
@@ -65,12 +65,14 @@ def _new_code() -> str:
 def replace_recovery_codes(connection: Connection, learner: Learner, now: datetime) -> list[str]:
     """Makes ten new codes, removes the old ones and returns the new ones. They cannot be shown again."""
     codes = [_new_code() for _ in range(CODE_COUNT)]
+    unused = recovery_code_status(connection, learner).unused
     connection.execute(text("DELETE FROM identity_recovery_code WHERE learner_id = :learner"), {"learner": learner.learner_id})
     connection.execute(
         text("INSERT INTO identity_recovery_code (learner_id, code_hash, created_at) VALUES (:learner, :hash, :now)"),
         [{"learner": learner.learner_id, "hash": HASHER.hash(_clean(code)), "now": iso(now)} for code in codes],
     )
-    record_event(connection, learner.learner_id, "recovery_codes_replaced", now)
+    # The number of unused codes that stopped working is kept, so that the learner can see that codes were replaced.
+    record_event(connection, learner.learner_id, "recovery_codes_replaced", now, {"unused_codes_replaced": str(unused)})
     return codes
 
 
@@ -152,10 +154,13 @@ def match_recovery_code(candidate: RecoveryCandidate, code: str) -> int | None:
 
 
 def finish_recovery_sign_in(connection: Connection, candidate: RecoveryCandidate, match: int | None, now: datetime) -> Learner:
-    """Step 3. Raises RecoveryCodeNotAccepted, TooManyAttempts or SignInRefused("disabled"). A wrong code is written
-    to the audit log, so the caller commits the transaction also when this raises RecoveryCodeNotAccepted."""
+    """Step 3. Raises RecoveryCodeNotAccepted, TooManyAttempts or SignInRefused("disabled"). A wrong code, an unknown
+    address and a disabled account are written to the audit log, so the caller commits the transaction also when this
+    raises RecoveryCodeNotAccepted or SignInRefused. Too many attempts are not written, because those rows would count
+    as wrong codes and make the block last longer."""
     learner = candidate.learner
     if learner is None:
+        record_sign_in_failure(connection, None, "recovery_code", "unknown_address", now)
         raise RecoveryCodeNotAccepted()
     # Checked again: other tries may have been counted while the codes were being checked.
     if _recent_failures(connection, learner.learner_id, now) >= MAX_FAILURES:
@@ -164,6 +169,7 @@ def finish_recovery_sign_in(connection: Connection, candidate: RecoveryCandidate
         record_event(connection, learner.learner_id, "sign_in_failed", now, {"method": "recovery_code"})
         raise RecoveryCodeNotAccepted()
     if candidate.status != "active":
+        record_sign_in_failure(connection, learner.learner_id, "recovery_code", "disabled", now)
         raise SignInRefused("disabled")
     used = connection.execute(
         text("UPDATE identity_recovery_code SET used_at = :now WHERE recovery_code_id = :id AND used_at IS NULL"),
@@ -171,7 +177,13 @@ def finish_recovery_sign_in(connection: Connection, candidate: RecoveryCandidate
     ).rowcount
     if not used:
         raise RecoveryCodeNotAccepted()  # used by another sign-in in the meantime, or replaced by new codes
-    record_event(connection, learner.learner_id, "recovery_code_used", now)
+    record_event(
+        connection,
+        learner.learner_id,
+        "recovery_code_used",
+        now,
+        {"unused_codes_left": str(recovery_code_status(connection, learner).unused)},
+    )
     record_event(connection, learner.learner_id, "sign_in", now, {"method": "recovery_code"})
     return learner
 

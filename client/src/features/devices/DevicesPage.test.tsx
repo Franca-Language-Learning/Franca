@@ -53,6 +53,33 @@ describe("devices page", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("You are now signed out on all other devices.");
   });
 
+  it("asks for a new sign-in before signing out another device when the last one was more than 15 minutes ago", async () => {
+    server.use(
+      http.get("*/api/v1/sessions", () => HttpResponse.json({ sessions: [LAPTOP, PHONE] })),
+      http.delete("*/api/v1/sessions/:id", () => HttpResponse.json({ detail: "sign-in-again" }, { status: 403 })),
+    );
+    render(<AppRoot initialPath="/devices" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out on Phone: Safari on iPhone" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("so you need to sign in again before you can sign out on another device.");
+    expect(within(alert).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/sign-in");
+  });
+
+  it("asks for a new sign-in before signing out all other devices when the last one was more than 15 minutes ago", async () => {
+    server.use(
+      http.get("*/api/v1/sessions", () => HttpResponse.json({ sessions: [LAPTOP, PHONE, TABLET] })),
+      http.post("*/api/v1/sessions/sign-out-others", () => HttpResponse.json({ detail: "sign-in-again" }, { status: 403 })),
+    );
+    render(<AppRoot initialPath="/devices" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out on all other devices…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign out on all other devices" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("so you need to sign in again before you can sign out on your other devices.");
+    expect(within(alert).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/sign-in");
+  });
+
   it("offers nothing to sign out when this is the only device", async () => {
     server.use(http.get("*/api/v1/sessions", () => HttpResponse.json({ sessions: [LAPTOP] })));
     render(<AppRoot initialPath="/devices" />);

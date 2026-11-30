@@ -6,14 +6,17 @@ The steps:
 2. cosign is downloaded and checked against its published checksum.
 3. The latest release is read from GitHub, and the signature of each image is checked with cosign, as the updater
    does each night (franca_updater.py, which is installed beside this file).
-4. The secrets are written: the answers from the owner (with the optional healthchecks.io ping address), and a
-   backup password, an ntfy topic, a push token and a
-   session secret, which are made here. The backup password and the topic are shown once.
-5. compose.yaml and .env are written to the bundle folder, and the disk marker to the backup folder.
-6. The tailscale container is started first. Without an auth key, it signs in with the state saved by an earlier
+4. When the backup folder has Franca backups already (a new PC, or Franca installed again), the backup password is
+   checked against them with `restic cat config`, before anything is changed (check_backups).
+5. The secrets are written: the answers from the owner (with the optional healthchecks.io ping address and the
+   existing backup password), and a backup password, an ntfy topic, a push token and a
+   session secret, which are made here. A backup password made here and the topic are shown once.
+6. compose.yaml and .env are written to the bundle folder, and the disk marker to the backup folder.
+7. The tailscale container is started first. Without an auth key, it signs in with the state saved by an earlier
    installation. When it has joined the tailnet, the PC's Tailscale name is read and
-   written to .env, the auth key file is emptied, and the rest of the bundle is started.
-7. A test alert is sent to the ntfy topic.
+   written to .env, the auth key file is emptied, and the rest of the bundle is started. When the owner chose to put
+   back the latest backup, that is done before the backup service is started (put_back_latest_backup).
+8. A test alert is sent to the ntfy topic.
 
 The answers come as JSON on standard input, so that no secret appears in a command line.
 """
@@ -63,6 +66,8 @@ PING_OFF = "off"
 PING_URL_PATTERN = re.compile(r"https://hc-ping\.com/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 Run = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
+# A command that is given a text on its standard input, such as a password that must not be in a command line or a file.
+Feed = Callable[[Sequence[str], str], subprocess.CompletedProcess[str]]
 Fetch = Callable[[str], bytes]
 
 
@@ -71,7 +76,12 @@ class InstallError(Exception):
 
 
 def run_command(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    # nosemgrep: dangerous-subprocess-use-audit - a list of arguments from this module, run without a shell
     return subprocess.run(list(command), capture_output=True, text=True, timeout=1800, check=False)  # noqa: S603
+
+
+def run_with_input(command: Sequence[str], text: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(list(command), input=text, capture_output=True, text=True, timeout=1800, check=False)  # noqa: S603
 
 
 def _check(result: subprocess.CompletedProcess[str], what: str) -> str:
@@ -97,6 +107,11 @@ class Answers:
     # Optional (story E01-012). When the answer is empty, the address saved by an earlier run is kept, or there is no
     # heartbeat on a first installation. With "off", the heartbeat is switched off.
     healthchecks_ping_url: str = field(default="", repr=False)
+    # The backup password from the owner's password manager, asked for only when the backup folder has Franca backups
+    # already. When it is empty, the password saved by an earlier run is used.
+    backup_password: str = field(default="", repr=False)
+    # Whether to put back the latest backup before the backup service is started (a new PC, or Franca installed again).
+    restore_from_backup: bool = False
 
     @classmethod
     def from_json(cls, text: str) -> Answers:
@@ -110,6 +125,8 @@ class Answers:
                 backup_dir=Path(str(given["backup_dir"]).strip()),
                 tailscale_hostname=str(given.get("tailscale_hostname", "franca")).strip(),
                 healthchecks_ping_url=str(given.get("healthchecks_ping_url") or "").strip(),
+                backup_password=str(given.get("backup_password") or "").strip(),
+                restore_from_backup=given.get("restore_from_backup") is True,
             )
         except (ValueError, KeyError, TypeError) as error:
             raise InstallError(f"The answers could not be read: {error}") from error
@@ -138,6 +155,8 @@ class Answers:
                 "https://hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b. Run the installer again and paste the address from "
                 "the check's page. To install without the heartbeat, type off at the question about the ping address."
             )
+        if len(self.backup_password) > 500 or any(character in self.backup_password for character in "\r\n\0"):
+            raise InstallError("The backup password has a line break in it. Copy it again from your password manager.")
 
 
 # --- secrets
@@ -185,6 +204,10 @@ def write_secrets(folder: Path, answers: Answers) -> dict[str, str]:
         "ntfy_topic": lambda: "franca-" + _random_text(20),
         "status_push_token": lambda: secrets.token_urlsafe(48),
     }
+    if answers.backup_password:
+        # Checked against the backups on the disk before this (check_backups). The owner has it already, so it is not
+        # shown.
+        _write_private(folder / "backup_password", answers.backup_password)
     marker = folder / NOT_YET_SHOWN
     for name, make in generated.items():
         path = folder / name
@@ -195,7 +218,10 @@ def write_secrets(folder: Path, answers: Answers) -> dict[str, str]:
             marker.touch()
     if not marker.exists():
         return {}
-    return {name: (folder / name).read_text(encoding="utf-8") for name in SHOWN_ONCE}
+    shown = {name: (folder / name).read_text(encoding="utf-8") for name in SHOWN_ONCE}
+    if answers.backup_password:
+        del shown["backup_password"]
+    return shown
 
 
 def mark_shown(folder: Path) -> None:
@@ -225,12 +251,17 @@ SAVED_STATE_REFUSED = (
 )
 
 
+def _project_name(bundle: Path, project: str | None) -> str:
+    """The Compose project's name, which is the first part of each volume's name."""
+    return project or fu.EnvFile(bundle / ".env").read().get("COMPOSE_PROJECT_NAME") or "franca"
+
+
 def check_tailscale_key(answers: Answers, bundle: Path, run: Run = run_command, project: str | None = None) -> None:
     """Without an auth key, the tailscale container signs in with the state saved at an earlier installation (the
     tailscale-state volume). When there is no saved state, the installer stops here, before anything is changed."""
     if answers.tailscale_authkey:
         return
-    name = project or fu.EnvFile(bundle / ".env").read().get("COMPOSE_PROJECT_NAME") or "franca"
+    name = _project_name(bundle, project)
     if run(["docker", "volume", "inspect", f"{name}_tailscale-state"]).returncode != 0:
         raise InstallError(
             "The Tailscale auth key is needed, because this PC has not joined your tailnet yet. Make a key with steps 8 to 12 "
@@ -294,6 +325,83 @@ def prepare_backup_folder(
     if owner_of(folder) != BACKUP_UID:
         raise InstallError(
             f"The backup disk does not keep Linux file owners, so backups cannot be written to {folder}. Use a disk formatted as NTFS."
+        )
+
+
+# --- backups that are on the disk already (a new PC, or Franca installed again)
+
+# restic's home folder in the backup image (HOME=/tmp), a tmpfs in the container that checks the backup password.
+CONTAINER_HOME = "/tmp"  # noqa: S108 - a folder inside the container, not on the PC
+# restic's exit code for a password that does not open the repository.
+RESTIC_WRONG_PASSWORD = 12
+# A marker in the secrets folder while the latest backup is being put back. The app's data volume is made before the
+# restore, so while the marker is there, that volume does not count as Franca data on this PC.
+RESTORE_PENDING = ".restore-pending"
+
+
+def has_backups(folder: Path) -> bool:
+    """True when the backup folder has a restic repository, which means Franca has backed up to it before."""
+    return (folder / "restic" / "config").is_file()
+
+
+def check_backups(
+    answers: Answers,
+    bundle: Path,
+    image: str,
+    restore: bool,
+    run: Run = run_command,
+    project: str | None = None,
+    feed: Feed = run_with_input,
+) -> None:
+    """When the backup folder has Franca backups, the backup password (typed by the owner, or saved by an earlier run)
+    has to open them. Otherwise the nightly backups would fail, and the backups could not be put back. The check runs
+    restic in the backup image, with the password on its standard input and the repository read-only, so the password
+    is in no command line and no other file. The installer stops here, before anything is changed.
+
+    Backups on the disk with no Franca data on the PC need restore: without it, the backup service would back up the
+    new empty database, and that would become the latest backup. The same holds after a run that stopped before the
+    restore was finished."""
+    folder = answers.backup_dir
+    if not has_backups(folder):
+        if restore:
+            raise InstallError(
+                f"There are no Franca backups in {folder}, so there is nothing to put back. Check the letter of the backup disk."
+            )
+        return
+    secrets_folder = bundle / "secrets"
+    saved = secrets_folder / "backup_password"
+    password = answers.backup_password or (saved.read_text(encoding="utf-8").strip() if saved.is_file() else "")
+    if not password:
+        raise InstallError(
+            f"The backup disk has Franca backups in {folder}, and this PC has no password for them. Run the installer again "
+            "and type the backup password from your password manager when it asks for it."
+        )
+    opened = feed(
+        [
+            "docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--tmpfs", CONTAINER_HOME, "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges", "-e", "RESTIC_PASSWORD_FILE=/dev/stdin", "-v", f"{folder}:/backups:ro",
+            image, "restic", "--no-lock", "--no-cache", "cat", "config",
+        ],
+        password,
+    )  # fmt: skip
+    if opened.returncode == RESTIC_WRONG_PASSWORD:
+        raise InstallError(
+            f"The backup password does not open the backups in {folder}. Check it in your password manager and run the "
+            "installer again. Franca was not started, and the backups were not changed."
+        )
+    _check(opened, f"Opening the backups in {folder}")
+    if restore:
+        return
+    if (secrets_folder / RESTORE_PENDING).exists():
+        raise InstallError(
+            "An earlier run of the installer did not finish putting back the latest backup. Run the installer again and "
+            "type yes when it asks whether to put back the latest backup."
+        )
+    if run(["docker", "volume", "inspect", f"{_project_name(bundle, project)}_app-data"]).returncode != 0:
+        raise InstallError(
+            f"The backup disk has Franca backups in {folder}, and there is no Franca data on this PC yet. To put back the "
+            "latest backup, run the installer again and type yes when it asks whether to put it back. To start with no "
+            "data, move the franca-backups folder on the backup disk somewhere else first."
         )
 
 
@@ -371,13 +479,44 @@ def tailscale_name(bundle: Path, run: Run) -> str:
     return name
 
 
-def start_bundle(bundle: Path, release: fu.Release, answers: Answers, run: Run = run_command) -> str:
-    """Starts tailscale, writes the PC's Tailscale name, empties the used auth key and starts the rest. Returns the
-    Tailscale name."""
-    # A release names its images by digest, and they are downloaded. In the rehearsal the images are on the PC already.
+def pull_images(release: fu.Release, run: Run = run_command) -> None:
+    """A release names its images by digest, and they are downloaded. In the rehearsal the images are on the PC already."""
     for image in release.images.values():
         if "@sha256:" in image:
             _check(run(["docker", "pull", "--quiet", image]), f"Downloading {image.split('/')[-1][:40]}")
+
+
+def put_back_latest_backup(bundle: Path, run: Run = run_command) -> None:
+    """Puts the latest backup in place before the backup service is started, in the order of docs/moving-to-unraid.md:
+    the app is started once, so that its data volume is made with the right owner, and stopped again. Then the backup
+    container's restore-latest is run. If the backup service were started first, it would back up the new empty
+    database, and that would become the latest backup. The marker RESTORE_PENDING is in the secrets folder until the
+    backup is back, so a later run does not take the app's new data volume for Franca data (check_backups)."""
+    pending = bundle / "secrets" / RESTORE_PENDING
+    pending.touch()
+    _check(run(_compose(bundle, "up", "--detach", "--no-build", "--wait", "--wait-timeout", "300", "app")), "Starting the app")
+    _check(run(_compose(bundle, "stop", "app")), "Stopping the app")
+    result = run(_compose(bundle, "run", "--rm", "--no-deps", "-T", "backup", "python", "/app/franca_backup.py", "restore-latest"))
+    lines = result.stdout.strip().splitlines()
+    try:
+        report = json.loads(lines[-1]) if lines else {}
+    except ValueError:
+        report = {}
+    if result.returncode == 0 and isinstance(report, dict) and report.get("result") == "restored":
+        pending.unlink()
+        return
+    reason = (
+        report.get("message") if isinstance(report, dict) and report.get("message") else (result.stderr or result.stdout).strip()[-300:]
+    )
+    raise InstallError(
+        f"The latest backup could not be put back: {reason}. The backup service was not started, so no new backup was "
+        "made. Copy this message and ask for help."
+    )
+
+
+def start_bundle(bundle: Path, release: fu.Release, answers: Answers, run: Run = run_command, restore: bool = False) -> str:
+    """Starts tailscale, writes the PC's Tailscale name, empties the used auth key and starts the rest. With restore,
+    the latest backup is put back before the rest is started. Returns the Tailscale name."""
     try:
         _check(run(_compose(bundle, "up", "--detach", "--no-build", "--wait", "--wait-timeout", "180", "tailscale")), "Joining the tailnet")
         name = tailscale_name(bundle, run)
@@ -389,12 +528,15 @@ def start_bundle(bundle: Path, release: fu.Release, answers: Answers, run: Run =
         # An auth key can be used once, so it is emptied here whether the PC joined the tailnet or not.
         _write_private(bundle / "secrets" / "tailscale_authkey", "")
     write_env(bundle, release, answers, tailscale_name=name)
+    if restore:
+        put_back_latest_backup(bundle, run)
     _check(run(_compose(bundle, "up", "--detach", "--no-build", "--wait", "--wait-timeout", "300")), "Starting Franca")
     return name
 
 
 def _post(url: str, body: bytes) -> None:
     request = urllib.request.Request(url, data=body, method="POST")  # noqa: S310 - a fixed https address
+    # nosemgrep: dynamic-urllib-use-detected - a fixed https address
     with urllib.request.urlopen(request, timeout=30):  # noqa: S310 - a fixed https address
         pass
 
@@ -416,11 +558,15 @@ def install(
     ntfy_url: str = NTFY_URL,
     project: str | None = None,
 ) -> dict[str, str]:
-    """Writes the bundle and starts it. Returns what the owner is shown at the end."""
+    """Writes the bundle and starts it. When the owner chose to put back the latest backup, that is done before the
+    backup service is started. Returns what the owner is shown at the end."""
+    restore = answers.restore_from_backup
     check_docker_socket()
     bundle.mkdir(parents=True, exist_ok=True)
     check_no_links(bundle)
     check_tailscale_key(answers, bundle, run, project)
+    pull_images(release, run)
+    check_backups(answers, bundle, release.images["backup"], restore, run, project)
     for leftover in (bundle / "compose.yaml.new", bundle / ".env.new"):
         leftover.unlink(missing_ok=True)
     shutil.copyfile(compose_file, bundle / "compose.yaml.new")
@@ -430,12 +576,12 @@ def install(
     write_env(bundle, release, answers, tailscale_name=None, project=project)
     os.lchown(bundle, UPDATER_UID, UPDATER_UID)
     os.lchown(bundle / ".env", UPDATER_UID, UPDATER_UID)
-    name = start_bundle(bundle, release, answers, run)
+    name = start_bundle(bundle, release, answers, run, restore=restore)
     topic = (bundle / "secrets" / "ntfy_topic").read_text(encoding="utf-8")
     send_test_alert(topic, post, ntfy_url)
     # The values are printed for the Windows part straight after this, so later runs do not show them again.
     mark_shown(bundle / "secrets")
-    return {"address": f"https://{name}", **shown}
+    return {"address": f"https://{name}", **shown, **({"restored": "yes"} if restore else {})}
 
 
 def release_from_file(path: Path) -> fu.Release:
@@ -465,7 +611,14 @@ def main(argv: Sequence[str] = sys.argv[1:]) -> int:
         else:
             install_cosign(COSIGN)
             release = verified_release(fu.GitHubReleases(), fu.CosignVerifier())
-        shown = install(answers, options.bundle_dir, release, options.compose_file, ntfy_url=options.ntfy_url, project=options.project_name)
+        shown = install(
+            answers,
+            options.bundle_dir,
+            release,
+            options.compose_file,
+            ntfy_url=options.ntfy_url,
+            project=options.project_name,
+        )
     except (InstallError, fu.UpdateError, OSError) as error:
         print(f"The installation stopped: {error}", file=sys.stderr)
         return 1

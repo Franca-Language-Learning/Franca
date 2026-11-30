@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks a Python environment for files that Python runs at start-up (story E01-004).
 #
-# Python runs every .pth file in site-packages, and sitecustomize.py and usercustomize.py, each time it starts.
-# A package that installs one can run code without being imported.
+# Python runs every .pth file in site-packages, and imports the modules sitecustomize and usercustomize, each time it
+# starts. A package that installs one of these can run code without being imported.
 # This check is a shell script so that running it does not start Python.
 #
 # Usage:  tools/check-startup-files.sh <environment folder>      (for example .venv)
@@ -45,17 +45,25 @@ for site in "${sites[@]}"; do
             found=1
         fi
     done
-    # sitecustomize.py and usercustomize.py are never allowed. _virtualenv.py is the module that uv's
-    # _virtualenv.pth imports, so it is checked against its hash too.
-    for name in sitecustomize.py usercustomize.py _virtualenv.py; do
-        file="$site/$name"
-        [ -e "$file" ] || continue
+    # Python imports the modules sitecustomize and usercustomize at start-up, in whatever form they are in: a .py file,
+    # a package folder (with or without __init__.py), a compiled .pyc file without its source, or an extension module
+    # such as sitecustomize.cpython-314-x86_64-linux-gnu.so. None of these is allowed, so any file or folder with one
+    # of these names, and any suffix, is reported. Compiled files in __pycache__ are reported too.
+    for entry in "$site"/{sitecustomize,usercustomize}{,.*} "$site"/__pycache__/{sitecustomize,usercustomize}.*; do
+        # The bare names are not patterns, so they are listed whether or not they are there.
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        echo "Unexpected start-up file: $entry"
+        found=1
+    done
+    # _virtualenv.py is the module that uv's _virtualenv.pth imports, so it is checked against its hash too.
+    file="$site/_virtualenv.py"
+    if [ -e "$file" ]; then
         hash="$(sha256sum "$file" | cut -d' ' -f1)"
-        if [ "${allowed[$name]:-}" != "$hash" ]; then
+        if [ "${allowed[_virtualenv.py]:-}" != "$hash" ]; then
             echo "Unexpected start-up file: $file"
             found=1
         fi
-    done
+    fi
 done
 
 if [ "$found" -ne 0 ]; then

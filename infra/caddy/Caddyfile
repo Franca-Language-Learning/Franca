@@ -35,15 +35,50 @@
 	}
 }
 
+# The security headers of Caddy's responses (story E02-004). They are written here and nowhere else. In the browser
+# tests, the built client is served with these headers (client/build/security-headers.ts reads them from this snippet),
+# and infra/tests/security_headers.py checks them against the list that securityheaders.com grades.
+#
+# Content-Security-Policy: scripts, styles, fonts, pictures, media and API calls come from Franca's own origin. There is
+# no 'unsafe-inline' and no 'unsafe-eval'. Inline styles that React writes through the DOM (element.style) are allowed.
+# Style attributes in HTML are refused, and so are <style> elements, apart from the two that React Aria adds: one for
+# pressable elements, and one while a modal is open on iOS. The two hashes in style-src are of their exact text, and
+# client/build/security-headers.test.ts checks them against the installed react-aria.
+# With require-trusted-types-for 'script', strings are refused in places that can run code, such as innerHTML and eval.
+# The client needs no Trusted Types policy, so with trusted-types 'none' no policy can be made. React Aria's live
+# announcer, used by NumberField, DateField, TimeField and DatePicker, emptied itself with innerHTML, which is refused
+# here. It is changed by a patch (patches/react-aria@3.53.1.patch, docs/package-updates.md), and
+# client/e2e/announcer.spec.ts checks it in the browser. If a library needs a policy later, its name goes in
+# trusted-types. The browser tests fail until then.
+# With frame-ancestors 'none', Franca cannot be shown in a frame on another site. X-Frame-Options DENY is the same rule
+# for older browsers.
+# Strict-Transport-Security is ignored by browsers on the plain-HTTP port 8080 (RFC 6797, section 8.1).
+# Permissions-Policy: the microphone is allowed for Franca's own pages, for the speaking tasks of M2.
+# The Server header is removed from every response, those of the app included.
+(security_headers) {
+	header {
+		# With defer, the headers are written when the response is, so they replace headers of the same name from the app.
+		defer
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o=' 'sha256-gYiS/BvZvRcK27JIXTuwhZ3hs2+VJ1X+2gUlE+farlg='; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
+		-Server
+	}
+}
+
 (franca) {
 	encode zstd gzip
 
-	header {
-		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
-		X-Frame-Options DENY
-		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
-		-Server
+	import security_headers
+	# An error, such as a 502 while the app restarts, is answered here, and the answer has the security headers too.
+	handle_errors {
+		import security_headers
+		respond "{err.status_code} {err.status_text}"
 	}
 
 	# Caddy answers /healthz itself, for the image's health check and Gatus. In Caddy's order of directives, handle comes
@@ -68,7 +103,6 @@ https://{$FRANCA_TAILSCALE_NAME}:8443 {
 	tls {
 		get_certificate tailscale
 	}
-	header Strict-Transport-Security "max-age=31536000"
 	import franca
 }
 

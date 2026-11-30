@@ -8,10 +8,12 @@
     1. WSL 2 is switched on, if it is not on yet. Windows may need a restart after this, and then the installer has to be run again.
     2. A Debian system called Franca is added to WSL, with systemd, so that Docker runs as a service in it.
     3. The Linux part of the installer (franca_install.py) is copied into it and given the owner's answers. It installs
-       Docker Engine, writes the secrets and starts Franca.
-    4. A scheduled task is added that starts the Franca system when the PC starts, before anyone signs in, and keeps it
+       Docker Engine, writes the secrets and starts Franca. When the backup disk has Franca backups already, the owner
+       is asked for the backup password and whether to put back the latest backup (docs/restoring-a-backup.md).
+    4. The address, the backup password and the alert topic are shown once. This is done before the next step, so that
+       they are not lost when the next step fails.
+    5. A scheduled task is added that starts the Franca system when the PC starts, before anyone signs in, and keeps it
        running. Sleep on mains power is switched off, so Franca stays reachable.
-    5. The address, the backup password and the alert topic are shown once.
 
     Run it with Install-Franca.cmd, which asks for administrator rights. The answers are passed to the Linux part on
     its standard input, so that no secret appears in a command line.
@@ -92,6 +94,22 @@ function ConvertTo-LinuxBackupPath {
     return "/mnt/$($DriveLetter.ToLowerInvariant())/franca-backups"
 }
 
+function ConvertTo-WindowsBackupPath {
+    <# The backup folder on a Windows drive, as Windows sees it: J becomes J:\franca-backups. #>
+    param([Parameter(Mandatory)] [ValidatePattern('^[A-Za-z]$')] [string] $DriveLetter)
+    return "$($DriveLetter.ToUpperInvariant()):\franca-backups"
+}
+
+function Test-FrancaBackup {
+    <#
+    Whether the backup folder has Franca backups in it already: a restic repository, which has a file called config.
+    This is the case on a new PC, or when Franca is installed again, with the old backup disk.
+    #>
+    param([Parameter(Mandatory)] [string] $BackupFolder)
+    # Path.Combine does not look up the drive, as Join-Path does, so a disk that is not connected gives false.
+    return [IO.File]::Exists([IO.Path]::Combine($BackupFolder, 'restic', 'config'))
+}
+
 function ConvertFrom-SecureText {
     param([Parameter(Mandatory)] [Security.SecureString] $Secure)
     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secure)
@@ -110,7 +128,11 @@ function New-AnswersJson {
         [Parameter(Mandatory)] [string] $BackupDir,
         # Optional: the ping address of the owner's check on healthchecks.io. Empty keeps the saved address, or means no
         # heartbeat on a first installation. off switches the heartbeat off.
-        [string] $HealthchecksPingUrl = ''
+        [string] $HealthchecksPingUrl = '',
+        # Asked for when the backup disk has Franca backups already. Empty means the password saved on this PC is used.
+        [string] $BackupSecret = '',
+        # Puts back the latest backup before the backup service is started.
+        [switch] $RestoreFromBackup
     )
     $answers = [ordered] @{
         owner_email           = $OwnerEmail.Trim()
@@ -119,6 +141,8 @@ function New-AnswersJson {
         tailscale_authkey     = $TailscaleAuthKey.Trim()
         backup_dir            = $BackupDir
         healthchecks_ping_url = $HealthchecksPingUrl.Trim()
+        backup_password       = $BackupSecret.Trim()
+        restore_from_backup   = [bool] $RestoreFromBackup
     }
     return ($answers | ConvertTo-Json -Compress)
 }
@@ -155,8 +179,18 @@ function Read-InstallSetting {
         $ok = Test-PingUrl -Answer $pingUrl
         if (-not $ok) { Write-Host 'That is not a healthchecks.io ping address. Copy it again from the check''s page, or press Enter to skip.' }
     } until ($ok)
+    $backupSecret = ''
+    $restore = $false
+    if (Test-FrancaBackup -BackupFolder (ConvertTo-WindowsBackupPath -DriveLetter $drive)) {
+        Write-Host ''
+        Write-Host "Disk $($drive): has Franca backups on it already."
+        $backupSecret = ConvertFrom-SecureText (Read-Host 'Type the backup password from your password manager (it is not shown as you type; if Franca on this PC made these backups and is still installed, press Enter)' -AsSecureString)
+        $answer = Read-Host 'Put back the latest backup now? Type yes on a new PC or after Franca was installed again. Press Enter to keep the data on this PC'
+        $restore = ($answer.Trim() -eq 'yes')
+    }
     return New-AnswersJson -OwnerEmail $email -GoogleClientId $clientId -GoogleClientSecret $clientSecret `
-        -TailscaleAuthKey $authKey -BackupDir (ConvertTo-LinuxBackupPath -DriveLetter $drive) -HealthchecksPingUrl $pingUrl
+        -TailscaleAuthKey $authKey -BackupDir (ConvertTo-LinuxBackupPath -DriveLetter $drive) -HealthchecksPingUrl $pingUrl `
+        -BackupSecret $backupSecret -RestoreFromBackup:$restore
 }
 
 function Install-FrancaDistro {
@@ -216,6 +250,11 @@ function Show-Result {
     Write-Host ''
     Write-Host "Address: $($result.address)"
     Write-Host 'Open it on your phone or laptop with Tailscale connected.'
+    if ($result.PSObject.Properties.Name -contains 'restored') {
+        Write-Host ''
+        Write-Host 'The latest backup was put back. Everyone has to sign in again.' -ForegroundColor Yellow
+        Write-Host 'Finish the steps in "Restoring onto a new PC" in docs/restoring-a-backup.md.'
+    }
     if ($result.PSObject.Properties.Name -contains 'backup_password') {
         Write-Host ''
         Write-Host "Backup password: $($result.backup_password)" -ForegroundColor Yellow
@@ -252,9 +291,10 @@ function Install-Franca {
         $OutputEncoding = $previousEncoding
         $answers = $null
     }
+    # The backup password is shown first: if adding the scheduled task fails, the owner has still seen it.
+    Show-Result -ResultJson (@($output) | Select-Object -Last 1)
     Register-FrancaStartup
     Disable-SleepOnMainsPower
-    Show-Result -ResultJson (@($output) | Select-Object -Last 1)
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
