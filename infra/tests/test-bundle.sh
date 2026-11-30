@@ -145,7 +145,31 @@ for service in app caddy; do
     if [[ "$readonly_fs" == "true" ]]; then pass "$service has a read-only file system"; else fail "$service has a writable file system"; fi
     if [[ "$health" == "healthy" ]]; then pass "$service is healthy"; else fail "$service health is $health"; fi
     if [[ "$caps" == *ALL* ]]; then pass "$service drops all capabilities"; else fail "$service keeps capabilities: $caps"; fi
+    # The log rotation and the resource limits in compose.yaml (infra/tests/test_runtime_limits.py checks the file).
+    limits="$(docker inspect --format '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}' "$id")"
+    read -r log_driver log_size memory swap nano_cpus pids <<< "$limits"
+    if [[ "$log_driver" == "local" && "$log_size" == "10m" ]]; then pass "$service has a log of limited size"; else fail "$service log settings: $log_driver $log_size"; fi
+    if [[ "$memory" -gt 0 && "$swap" == "$memory" && "$nano_cpus" -gt 0 && "$pids" -gt 0 ]]; then
+        pass "$service has memory, CPU and process limits"
+    else
+        fail "$service limits (memory, memory and swap, CPU, processes): $memory $swap $nano_cpus $pids"
+    fi
 done
+# The health check reads the database, so the app is unhealthy when the database cannot be read.
+if "${compose[@]}" exec -T app python -c "import json, urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health'))['status'] == 'ok'"; then
+    pass "the app's health check answers ok with the database in its volume"
+else
+    fail "the app's health check does not answer ok"
+fi
+# Sign-in with Google comes back with a code and a state in the query string. The app's access log leaves them out.
+curl -s -o /dev/null "$base/api/v1/health?code=made-up-code&state=made-up-state" || true
+app_log="$("${compose[@]}" logs --no-color app 2>&1)"
+if grep -q 'GET /api/v1/health HTTP' <<< "$app_log" && ! grep -q 'made-up' <<< "$app_log"; then
+    pass "the app's access log leaves out query strings"
+else
+    fail "the app's access log has a query string, or no access line"
+fi
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import rehearsal; rehearsal.print_resource_use(sys.argv[2:])' infra/tests "${compose[@]}"
 
 # The updater image (story E01-007) is in the "updates" profile, so it is built and checked on its own here.
 if build_log="$("${compose[@]}" --profile updates build updater 2>&1)"; then pass "the updater image builds"; else echo "$build_log" | tail -40; fail "the updater image does not build"; fi

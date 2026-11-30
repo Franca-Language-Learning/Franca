@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from franca.api import create_app
-from franca.api.access_log import QueryStringFilter
 from franca.platform import load_settings
+from franca.platform.access_log import LeaveOutQueryStrings
 
 PUBLIC_URL = "https://franca.example.ts.net"
 
@@ -69,7 +69,7 @@ def test_the_access_log_has_no_query_strings() -> None:
         None,
     )
 
-    assert QueryStringFilter().filter(record)
+    assert LeaveOutQueryStrings().filter(record)
 
     assert "secret-code" not in record.getMessage()
     assert '"GET /api/v1/auth/google/callback HTTP/1.1" 303' in record.getMessage()
@@ -78,5 +78,5 @@ def test_the_access_log_has_no_query_strings() -> None:
 def test_the_app_adds_the_filter_to_uvicorns_access_log(database_path: Path) -> None:
     create_app(load_settings(settings_for(database_path)))
     create_app(load_settings(settings_for(database_path)))
-    filters = [f for f in logging.getLogger("uvicorn.access").filters if isinstance(f, QueryStringFilter)]
+    filters = [f for f in logging.getLogger("uvicorn.access").filters if isinstance(f, LeaveOutQueryStrings)]
     assert len(filters) == 1
