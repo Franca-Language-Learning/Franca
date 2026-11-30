@@ -352,3 +352,5 @@ jobs:
           # Licences whose terms would apply to the app's code if a package under them were used. The app's code is Apache-2.0 (LICENSE).
           # The speech container is GPL-3.0-or-later and has its own dependencies (speech/LICENSE).
           deny-licenses: AGPL-1.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, SSPL-1.0
+          # piper-tts (GPL-3.0-or-later, with espeak-ng) is a package of the speech container only (speech/uv.lock, decision record 0005).
+          allow-dependencies-licenses: pkg:pypi/piper-tts
