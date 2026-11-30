@@ -1,6 +1,6 @@
 # What goes in which repository
 
-The product owner decided on 26 November 2026 that Franca's code is kept in a public repository and its content in a private one (decision record [0001](decisions/0001-public-code-private-content.md)). On 30 November 2026 the owner amended that decision (decision record [0007](decisions/0007-own-text-may-be-public.md)). Text written for Franca may be public, such as course text, Dutch examples and IPA transcriptions. Material taken from the owner's sources, which are his books and the other material in `franca-content`, has to stay private. A file that is pushed to a public repository can be copied before anyone notices, so that material must not reach this repository even for a moment.
+The product owner decided on 26 November 2026 that Franca's code is kept in a public repository and its content in a private one (decision record [0001](decisions/0001-public-code-private-content.md)). On 30 November 2026 the owner amended that decision (decision record [0007](decisions/0007-own-text-may-be-public.md)). Text written for Franca may be public, such as Dutch course text and IPA transcriptions. Material taken from the owner's sources, which are his books and the other material in `franca-content`, has to stay private. A file that is pushed to a public repository can be copied before anyone notices, so that material must not reach this repository even for a moment.
 
 ## The three places
 
@@ -43,7 +43,7 @@ To check some commits that are not on `main`, such as the commits of a draft bra
    python3 -I tools/content_guard.py --commits commits.txt
    ```
 
-Each listed commit is checked with the commits before it that are not in `origin/main`, in the same way as a push. A listed commit that is already in `origin/main` adds nothing, and its ID is printed with a notice. The guard stops with a message when a line does not start with a commit ID, or when a commit or `origin/main` cannot be read. For the copy check, the guard needs the fingerprint key, as for the other checks.
+Each listed commit is checked with the commits before it that are not in `origin/main`, in the same way as a push. A listed commit that is already in `origin/main` adds nothing, and its ID is printed with a notice. If all the listed commits are in `origin/main`, the guard stops with a message, because there is nothing to check. The guard stops with a message when a line does not start with a commit ID, or when a commit or `origin/main` cannot be read. For the copy check, the guard needs the fingerprint key, as for the other checks.
 
 To check the heads of pull requests on your own computer with `--history`, fetch them first with `git fetch origin '+refs/pull/*/head:refs/pull/*/head'`.
 
@@ -51,7 +51,9 @@ To check the heads of pull requests on your own computer with `--history`, fetch
 
 ### What the fingerprints cover
 
-The fingerprints are made from `franca-content`, so the copy check finds text that is in that repository. Text that was written somewhere else has no fingerprint and is not refused. For example, Dutch examples written for a test from the design notes pass the guard. Under decision record 0007 such text may be public. A paraphrase that is close to a source is not found either, because its lines are not the same as the lines in `franca-content`. Keeping it in `franca-content` is up to the people who write the content.
+The fingerprints are made from `franca-content`, so the copy check finds text that is in that repository, whoever wrote it. Text that was written somewhere else has no fingerprint and is not refused. For example, Dutch examples written for a test from the design notes pass the guard, and under decision record 0007 they may be public.
+
+The guard cannot find a paraphrase that is close to a source, because its lines are not the same as the lines in `franca-content`. It cannot find text from one of the owner's sources that is not in `franca-content` either, such as a book that has not been added to it yet. Keeping that text out of this repository is up to the people who write the content. Whether a text is close to a source is decided in the content session that writes it. If that is not clear, the text is kept in `franca-content`.
 
 ### The fingerprint file
 
@@ -176,5 +178,5 @@ gh api --method PUT orgs/Franca-Language-Learning/interaction-limits -f limit=co
 
 1. Tell the product owner straight away.
 2. Make the repository private in its GitHub settings, so that no more copies can be made.
-3. Remove the file from the history and force-push, then ask GitHub Support to remove cached views of the commit.
+3. Remove the file from the history and force-push, then ask GitHub Support to remove cached views of the commit. A force-push does not change the commits of a closed pull request or of a pull request from a fork, which can still be read as `refs/pull/<number>/head`. Ask GitHub Support to remove those refs as well. The weekly run of the content guard reads them, so it fails until they are removed.
 4. Treat anything in the file as possibly copied, and check whether a source's licence requires telling its owner.

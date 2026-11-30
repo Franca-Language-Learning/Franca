@@ -24,9 +24,9 @@ repository (see docs/repository-split.md). They are made from the files in the G
 from the files listed in NOT_FINGERPRINTED and NOT_FINGERPRINTED_NAMES, which are not fingerprinted. So the copy
 check finds text that is in franca-content. Text that was written somewhere else, such as Dutch examples written for
 Franca, has no fingerprint and is not refused; under decision record 0007 it may be public. A paraphrase close to a
-source counts as source material and is kept in franca-content, but the guard cannot find it. Values of a
-file in TOOLING_PATHS that are also values of a file outside packs/ in origin/main of a checkout of this repository
-are left out, and the paths are printed. One comment line of any other file is left out in the same way when it is
+source counts as source material and is kept in franca-content, but the guard cannot find it, and it cannot find text
+from one of the owner's sources that is not in franca-content. Values of a file in TOOLING_PATHS that are also
+values of a file outside packs/ in origin/main of a checkout of this repository are left out, and the paths are printed. One comment line of any other file is left out in the same way when it is
 also in packs/fixture/. The refresh stops when any other file of franca-content has text in origin/main. To refresh
 the fingerprints, run git fetch in the checkout of this repository, then run this in the top folder of a checkout of
 franca-content:
@@ -1154,8 +1154,8 @@ def listed_commits(path: Path, base: str = DEFAULT_PUBLIC_REF) -> Found:
     """What the commits in a list file add to base: the commits that each listed commit has and base does not have.
 
     A listed commit that is already in base adds nothing, and its ID is printed with a notice. Stops with a GuardError
-    when the file cannot be read, when a line does not start with a commit ID, or when base or a listed commit is not
-    in the checkout.
+    when the file cannot be read, when a line does not start with a commit ID, when base or a listed commit is not in
+    the checkout, or when all the listed commits are in base, because then nothing would be checked.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -1171,9 +1171,14 @@ def listed_commits(path: Path, base: str = DEFAULT_PUBLIC_REF) -> Found:
             f"these commits cannot be read in this checkout: {', '.join(missing)}. Run  git fetch origin  first, or check the IDs."
         )
     shas = [sha for sha in dict.fromkeys(resolved.values()) if sha is not None]
-    for sha in shas:
-        if _is_ancestor(sha, base_commit):
-            print(f"Commit {sha} is already in {base}, so it adds nothing to check.", file=sys.stderr)
+    in_base = [sha for sha in shas if _is_ancestor(sha, base_commit)]
+    if len(in_base) == len(shas):
+        raise GuardError(
+            f"all the listed commits are already in {base}, so there is nothing to check. Check that the list has the IDs of the"
+            " commits that are not on main."
+        )
+    for sha in in_base:
+        print(f"Commit {sha} is already in {base}, so it adds nothing to check.", file=sys.stderr)
     return commits([*shas, f"^{base_commit}"])
 
 

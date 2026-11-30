@@ -1799,10 +1799,28 @@ def test_the_messages_of_the_listed_commits_are_checked(published: Path, tmp_pat
 
 def test_a_listed_commit_that_is_in_origin_main_is_named(published: Path, tmp_path: Path) -> None:
     on_main = git(published, "rev-parse", "HEAD").strip()
-    result = run_guard(published, "--commits", str(list_file(tmp_path, on_main)))
+    draft = commit(published, "app.py", b"print('hello')\n")
+    result = run_guard(published, "--commits", str(list_file(tmp_path, on_main, draft)))
     assert result.returncode == 0
     assert on_main in result.stderr
     assert "already in refs/remotes/origin/main" in result.stderr
+
+
+def test_a_list_with_commits_that_are_all_in_origin_main_stops_the_guard(published: Path, tmp_path: Path) -> None:
+    # Nothing would be checked, so a pass would mean nothing. A wrong ID is the likely cause.
+    on_main = git(published, "rev-parse", "HEAD").strip()
+    result = run_guard(published, "--commits", str(list_file(tmp_path, on_main)))
+    assert result.returncode == 2
+    assert "nothing to check" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_the_files_already_in_origin_main_are_not_checked_again(published: Path, tmp_path: Path) -> None:
+    # Like a push: a file that reached main is reported by the checks of main, not by each later list.
+    commit(published, "packs/nl-be/a.yaml", b"x: 1\n")
+    git(published, "update-ref", "refs/remotes/origin/main", "HEAD")
+    draft = commit(published, "app.py", b"print('hello')\n")
+    assert run_guard(published, "--commits", str(list_file(tmp_path, draft))).returncode == 0
 
 
 @pytest.mark.parametrize(
@@ -1810,6 +1828,7 @@ def test_a_listed_commit_that_is_in_origin_main_is_named(published: Path, tmp_pa
     [
         (["4" * 40], "cannot be read"),
         (["--all"], "line 1 does not start with a commit ID"),
+        (["# draft", "HEAD", "--all"], "line 2 does not start with a commit ID"),
         (["# only a comment", ""], "no commit IDs"),
     ],
 )
