@@ -47,6 +47,7 @@ These checks run on the PC, so there is no alert from them when the PC itself is
 30. On the PC, double-click `Install-Franca.cmd` again, as in step 7 of `docs/installing-franca.md`.
 31. Answer the questions as before. At the question about the Tailscale auth key, press Enter. The PC is in your tailnet already, so no new key is needed. If the installer says "Franca could not sign in to your tailnet with the saved Tailscale state", make a new auth key with steps 8 to 12 of `docs/private-network.md` and run the installer again with that key.
 32. At the question about the healthchecks.io ping address, paste the new address. To switch the heartbeat off, type `off`. If you press Enter, the saved address is kept.
+33. If the installer then says "Disk J: has Franca backups on it already.", press Enter at the question about the backup password and at the question "Put back the latest backup now?".
 
 ## What the alerts mean
 
@@ -59,14 +60,14 @@ These checks run on the PC, so there is no alert from them when the PC itself is
 | Franca/Socket proxy | The updater cannot reach Docker, so the nightly update cannot run. Restart the PC. If the alert comes back, run the installer again. If it still comes back, ask for help. |
 | Franca/HTTPS on the Tailscale name | Franca cannot be opened over HTTPS, or its certificate is about to expire. Check that HTTPS certificates are still switched on in the Tailscale admin console (see `docs/private-network.md`). When they are off, the web server's log has the error "failed to get permission for on-demand certificate". |
 | Franca/Tailscale | The tailscale container has stopped or is not signed in to your tailnet. Restart the PC. If the alert comes back, check the `franca` machine in the Tailscale admin console. |
-| Nightly/Update | The nightly update failed, has not succeeded for a day, or the updater has stopped. The version that was running is kept. |
-| Nightly/Backup | The nightly backup failed, has not succeeded for a day, or the backup has stopped. Check that disk J: is connected. |
+| Nightly/Update | The nightly update failed, has not succeeded for a day, or the updater has stopped. The version that was running is kept. If the message says that going back or starting the old version failed too, Franca may be down. Restart the PC, and ask for help. |
+| Nightly/Backup | The nightly backup failed, has not succeeded for a day, or the backup has stopped. Check that disk J: is connected. If the alert continues after the disk is connected, restart the PC. The disk is found only when the PC starts. |
 | Nightly/Restore test | The monthly restore test failed or is overdue. In the test, the latest backup is restored and checked, and Franca is started on the restored copy. Ask for help soon. Until this is fixed, a restore from backup may not work. |
 | Franca is DOWN (from healthchecks.io) | No heartbeat has arrived for about 15 minutes. The PC is off or asleep. It can also mean that Docker has stopped or that the PC has no internet connection. Check that the PC is on and connected. A message that says **UP** follows when the heartbeats arrive again. |
 
 ## Looking at the dashboard
 
-33. On the PC, open http://127.0.0.1:8081 in a browser. It lists each check with its recent results. The dashboard cannot be opened from other devices.
+34. On the PC, open http://127.0.0.1:8081 in a browser. It lists each check with its recent results. The dashboard cannot be opened from other devices.
 
 ## When the PC is off
 

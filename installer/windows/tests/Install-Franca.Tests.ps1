@@ -124,3 +124,82 @@ Describe 'Read-InstallSetting' {
         Should -Invoke Read-Host -Times 2 -Exactly -ParameterFilter { $Prompt -like '*healthchecks.io*' }
     }
 }
+
+Describe 'A backup disk with Franca backups on it (OPS-01)' {
+    It 'is found by the restic repository in the backup folder' {
+        $folder = Join-Path $TestDrive 'franca-backups'
+        Test-FrancaBackup -BackupFolder $folder | Should -BeFalse
+        New-Item -ItemType Directory -Force -Path (Join-Path $folder 'restic') | Out-Null
+        Set-Content -Path (Join-Path (Join-Path $folder 'restic') 'config') -Value 'encrypted'
+        Test-FrancaBackup -BackupFolder $folder | Should -BeTrue
+    }
+    It 'gives the backup folder as Windows sees it' {
+        ConvertTo-WindowsBackupPath -DriveLetter 'j' | Should -Be 'J:\franca-backups'
+    }
+    It 'passes the existing backup password and the restore choice to the Linux part' {
+        $json = New-AnswersJson -OwnerEmail 'a@b.c' -GoogleClientId 'x' -GoogleClientSecret 's' -TailscaleAuthKey 'k' -BackupDir '/mnt/j/x' `
+            -BackupSecret ' the-old-password ' -RestoreFromBackup
+        $answers = $json | ConvertFrom-Json
+        $answers.backup_password | Should -Be 'the-old-password'
+        $answers.restore_from_backup | Should -BeTrue
+    }
+    It 'gives no password and no restore when there are no backups' {
+        $answers = New-AnswersJson -OwnerEmail 'a@b.c' -GoogleClientId 'x' -GoogleClientSecret 's' -TailscaleAuthKey 'k' -BackupDir '/mnt/j/x' |
+            ConvertFrom-Json
+        $answers.backup_password | Should -Be ''
+        $answers.restore_from_backup | Should -BeFalse
+    }
+}
+
+Describe 'Read-InstallSetting with backups on the disk' {
+    BeforeAll {
+        function script:New-TestSecureString([string] $Text) {
+            $secure = [Security.SecureString]::new()
+            foreach ($character in $Text.ToCharArray()) { $secure.AppendChar($character) }
+            return $secure
+        }
+    }
+    BeforeEach {
+        Mock Write-Host {}
+        Mock Test-Path { $true }
+        Mock Test-FrancaBackup { $true }
+        Mock Read-Host { 'owner@example.org' } -ParameterFilter { $Prompt -like '*e-mail*' }
+        Mock Read-Host { '1-a.apps.googleusercontent.com' } -ParameterFilter { $Prompt -like '*client ID*' }
+        Mock Read-Host { New-TestSecureString 'GOCSPX-x' } -ParameterFilter { $Prompt -like '*client secret*' }
+        Mock Read-Host { New-TestSecureString 'tskey-auth-test' } -ParameterFilter { $Prompt -like '*Tailscale*' }
+        Mock Read-Host { '' } -ParameterFilter { $Prompt -like '*backup disk*' }
+        Mock Read-Host { New-TestSecureString '' } -ParameterFilter { $Prompt -like '*healthchecks.io*' }
+        Mock Read-Host { New-TestSecureString 'the-old-password' } -ParameterFilter { $Prompt -like '*backup password*' }
+    }
+    It 'asks for the backup password and whether to put back the latest backup' {
+        Mock Read-Host { 'yes' } -ParameterFilter { $Prompt -like '*Put back the latest backup*' }
+        $answers = Read-InstallSetting | ConvertFrom-Json
+        $answers.backup_password | Should -Be 'the-old-password'
+        $answers.restore_from_backup | Should -BeTrue
+    }
+    It 'keeps the data on the PC when the restore question is answered with Enter' {
+        Mock Read-Host { '' } -ParameterFilter { $Prompt -like '*Put back the latest backup*' }
+        (Read-InstallSetting | ConvertFrom-Json).restore_from_backup | Should -BeFalse
+    }
+}
+
+Describe 'Install-Franca' {
+    BeforeEach {
+        $script:Steps = [Collections.Generic.List[string]]::new()
+        Mock Write-Host {}
+        Mock Test-Administrator { $true }
+        Mock Test-WslReady { $true }
+        Mock Install-FrancaDistro {}
+        Mock Initialize-FrancaDistro {}
+        Mock Copy-LinuxInstaller {}
+        Mock Read-InstallSetting { '{}' }
+        Mock Invoke-Wsl { '{"address": "https://franca", "backup_password": "p", "ntfy_topic": "t"}' }
+        Mock Show-Result { $script:Steps.Add('Show-Result') }
+        Mock Register-FrancaStartup { $script:Steps.Add('Register-FrancaStartup') }
+        Mock Disable-SleepOnMainsPower { $script:Steps.Add('Disable-SleepOnMainsPower') }
+    }
+    It 'shows the backup password before the scheduled task is added, so a failure there does not lose it (OPS-09)' {
+        Install-Franca
+        $script:Steps | Should -Be @('Show-Result', 'Register-FrancaStartup', 'Disable-SleepOnMainsPower')
+    }
+}
