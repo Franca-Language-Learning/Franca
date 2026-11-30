@@ -6,12 +6,13 @@
 # The jobs, in order:
 #   build    one job for each image: build, vulnerability scan, SBOM, and the GPL source. Read permission only.
 #   pack     the GPL source attachments of all the images (tools/pack_gpl_sources.py). Read permission only.
-#   publish  one job for each image: push, signature and attestations.
+#   publish  one job for each image: push by digest, signature and attestations, and then the version tag.
 #   release  the GitHub release with the attachments.
 #
-# A release is made by pushing a tag such as v0.1.0. The publish and release jobs run in the "release" environment,
-# which accepts tags starting with v only; the id-token permission (for keyless signing) is given in this workflow
-# only.
+# A release is made by pushing a version tag such as v0.1.0. Other tags, such as v0.2.0-rc1, do not start the workflow:
+# the updater skips a release whose tag is not a version in the form vX.Y.Z (audit findings SUPPLY-05 and OPS-16). The
+# publish and release jobs run in the "release" environment, which accepts tags starting with v only. The id-token
+# permission (for keyless signing) is given in this workflow only.
 #
 # Harden-Runner is in block mode in these jobs (story E01-015), as in ci.yml, so a connection to a host that is not in
 # the job's allowed-endpoints is refused. The lists were taken from the post-run lines of Harden-Runner in the logs of
@@ -33,7 +34,7 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions: {}
 
@@ -233,7 +234,7 @@ jobs:
       VERSION: ${{ github.ref_name }}
     steps:
       # The hosts that the steps need:
-      #   login and Push: ghcr.io.
+      #   login, Push and Add the version tag: ghcr.io.
       #   cosign-installer: github.com and release-assets.githubusercontent.com, for the download of cosign.
       #   Sign the image: ghcr.io, tuf-repo-cdn.sigstore.dev (Sigstore's trust root), fulcio.sigstore.dev (the
       #     certificate), rekor.sigstore.dev (the transparency log) and timestamp.sigstore.dev (the signed timestamp).
@@ -268,19 +269,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # Skopeo is installed on the runner. With --preserve-digests the manifest is pushed unchanged, and the step checks
-      # that the registry's digest is the digest in the OCI archive that was scanned in the build job.
+      # that the registry's digest is the digest in the OCI archive that was scanned in the build job. The image is
+      # pushed by its digest, without a tag. It gets the version tag in the step "Add the version tag", after it has
+      # been signed and attested, so an image with the version tag has its signature and attestations (audit finding
+      # SUPPLY-05).
       - name: Push
         id: push
         run: |
           skopeo --version
           expected="$(tar -xOf image-oci.tar index.json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["manifests"][0]["digest"])')"
           skopeo copy --preserve-digests --digestfile pushed-digest.txt \
-            --dest-authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" oci-archive:image-oci.tar "docker://$IMAGE:$VERSION"
+            --dest-authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" oci-archive:image-oci.tar "docker://$IMAGE@$expected"
           pushed="$(cat pushed-digest.txt)"
           if [[ "$pushed" != "$expected" ]]; then
             echo "The registry has $pushed, and the scanned image is $expected." >&2
             exit 1
           fi
+          echo "Pushed $IMAGE@$pushed without a tag."
           echo "digest=$pushed" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       - name: Sign the image
@@ -300,6 +305,19 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           sbom-path: sbom-${{ matrix.image }}.spdx.json
           push-to-registry: true
+      # The signed image is given the version tag. The manifest is copied unchanged, so the tag names the same digest,
+      # and the step checks this.
+      - name: Add the version tag
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          skopeo copy --preserve-digests --digestfile tagged-digest.txt \
+            --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$VERSION"
+          tagged="$(cat tagged-digest.txt)"
+          if [[ "$tagged" != "$DIGEST" ]]; then
+            echo "The tag $VERSION names $tagged, and the signed image is $DIGEST." >&2
+            exit 1
+          fi
       - name: Record the digest
         env:
           DIGEST: ${{ steps.push.outputs.digest }}

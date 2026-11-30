@@ -2,31 +2,50 @@
 
 Each release image is signed in the release workflow (`.github/workflows/release.yml`) with cosign, without a long-lived key. The signature records which workflow and which tag built the image. The images also have a signed SBOM (the list of packages in the image) and signed build provenance.
 
-The updater runs the same checks before it installs a release (story E01-007). To run them by hand, you need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and the [GitHub CLI](https://cli.github.com/). The image names with their digests are listed in the notes of each release on GitHub.
+The updater checks the signature before it installs a release (story E01-007). It does not check the SBOM or the build provenance. "What the updater checks" below has the details. To run the checks by hand, you need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and the [GitHub CLI](https://cli.github.com/). The image names with their digests are listed in the notes of each release on GitHub. In the commands below, put the release's version in place of `<version>`, for example `v0.1.0`, and the image's digest in place of `<digest>`.
 
 ## Signature
 
 ```sh
 cosign verify ghcr.io/franca-language-learning/franca-app@sha256:<digest> \
-  --certificate-identity-regexp '^https://github\.com/Franca-Language-Learning/Franca/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+  --certificate-identity 'https://github.com/Franca-Language-Learning/Franca/.github/workflows/release.yml@refs/tags/<version>' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The check passes only for an image signed by the release workflow of this repository, for a version tag.
+The check passes only for an image signed by the release workflow of this repository, in the run for that version's tag. This is the check that the updater runs.
 
 ## Build provenance and SBOM
 
 ```sh
 gh attestation verify oci://ghcr.io/franca-language-learning/franca-app@sha256:<digest> \
   --repo Franca-Language-Learning/Franca \
-  --signer-workflow Franca-Language-Learning/Franca/.github/workflows/release.yml
+  --cert-identity 'https://github.com/Franca-Language-Learning/Franca/.github/workflows/release.yml@refs/tags/<version>'
 
 gh attestation verify oci://ghcr.io/franca-language-learning/franca-app@sha256:<digest> \
   --repo Franca-Language-Learning/Franca \
+  --cert-identity 'https://github.com/Franca-Language-Learning/Franca/.github/workflows/release.yml@refs/tags/<version>' \
   --predicate-type https://spdx.dev/Document/v2.3
 ```
 
+The first command checks the build provenance and the second the SBOM. With `--cert-identity`, a check passes only for an attestation made by the release workflow in the run for that version's tag. An attestation made by the same workflow file on a branch, or by another workflow of the repository, does not pass.
+
 For the web server image, use `franca-caddy` in place of `franca-app`.
+
+## What the updater checks
+
+Each night, the updater reads the newest ten releases on GitHub, and the installer does the same when it installs Franca. Drafts and pre-releases are skipped, and so are releases whose tag is not a version in the form `v1.2.3`. Of the others, the release with the highest version is taken. When Franca is already installed, a release that is not newer than the installed version, or than the newest version ever installed, is not installed. For the release that is taken, these things are checked before anything is changed:
+
+- The image lists (the `digest-<image>.txt` attachments) are downloaded from this repository's release page.
+- Each image is named by its digest, in this repository's packages on ghcr.io. The app and web server images have to be there. The installer needs all six.
+- Each image has a cosign signature made by the release workflow of this repository in the run for that version's tag, with GitHub's OpenID Connect issuer, as in the command under "Signature" above. An image whose signature does not pass is not pulled, and the release is not installed.
+- After the update, the app has to answer the health check with the new version. If it does not, the old version and its database are put back.
+
+The updater does not check these things:
+
+- The build provenance and the SBOM attestations. The signature shows that the release workflow pushed the image for that tag, so a person who wants the provenance or the SBOM checks them by hand with the commands above.
+- Which commit the tag points to. The signature names the tag, not the branch that the tagged commit is on.
+- The vulnerability scan. It is run in the release workflow before any image is pushed, and is not repeated on the PC.
+- The build provenance of the installer package and of the GPL source attachments.
 
 ## Checking the installer package
 
@@ -35,7 +54,7 @@ The installer package (`franca-installer.zip`) has build provenance, made by the
 ```sh
 gh attestation verify franca-installer.zip \
   --repo Franca-Language-Learning/Franca \
-  --signer-workflow Franca-Language-Learning/Franca/.github/workflows/release.yml
+  --cert-identity 'https://github.com/Franca-Language-Learning/Franca/.github/workflows/release.yml@refs/tags/<version>'
 ```
 
 ## Licence notices
@@ -95,9 +114,9 @@ In each image, the licence folder (see "Licence notices" above) has `SOURCE.txt`
 The archives and manifests have build provenance, made by the release workflow. With the GitHub CLI, in the folder where the files were downloaded:
 
 ```sh
-gh attestation verify franca-v0.1.0-gpl-source-debian-13.tar \
+gh attestation verify franca-<version>-gpl-source-debian-13.tar \
   --repo Franca-Language-Learning/Franca \
-  --signer-workflow Franca-Language-Learning/Franca/.github/workflows/release.yml
+  --cert-identity 'https://github.com/Franca-Language-Learning/Franca/.github/workflows/release.yml@refs/tags/<version>'
 ```
 
 ### How the source is found
@@ -114,7 +133,7 @@ The same scripts are run in the *Container bundle* job on the images built there
 
 ## Making a release
 
-A release is made by pushing a version tag, such as `v0.1.0`, to GitHub. The tag starts the release workflow. When its jobs have passed, the images are on ghcr.io and the release is on the repository's *Releases* page. Because of the tag ruleset "Version tags", a `v` tag can be made or deleted by people with the Admin role on the repository and by the organisation's owners only. The product owner has the Admin role. Below, `<version>` is the version, for example `v0.1.0`.
+A release is made by pushing a version tag, such as `v0.1.0`, to GitHub. The tag starts the release workflow. Only a tag in the form `v1.2.3` starts it. A tag such as `v0.2.0-rc1` does not start a release, because the updater would skip a release with that tag. When its jobs have passed, the images are on ghcr.io and the release is on the repository's *Releases* page. Because of the tag ruleset "Version tags", a `v` tag can be made or deleted by people with the Admin role on the repository and by the organisation's owners only. The product owner has the Admin role. Below, `<version>` is the version, for example `v0.1.0`.
 
 ### Making the tag with GitHub Desktop
 
@@ -171,17 +190,17 @@ To use the same version again, the tag has to be deleted first. GitHub Desktop c
 1. In a terminal, in your checkout of the repository, run `git push origin --delete <version>` and then `git tag -d <version>`.
 2. Make the tag again as in "Making the tag with git commands". When the fix is a new commit on main, `origin/main` is that commit after `git fetch origin`.
 
-After a failure in a *Publish* job or in the *GitHub release* job, there can be images on ghcr.io with the version's tag and no release. The *Publish* jobs are not cancelled when one of them fails, so the other images are pushed and signed. The image of a failed *Publish* job can be pushed and not signed, or signed and without its attestations. These images are not offered by the updater or the installer, which read the latest release, and the updater refuses an unsigned image. Their source is in the run's `gpl-attachments` artifact, which is deleted 7 days after the run. To finish the release within those 7 days:
+After a failure in a *Publish* job or in the *GitHub release* job, there can be images on ghcr.io with no release. The *Publish* jobs are not cancelled when one of them fails, so the other images are pushed, signed and given the version's tag. The image is pushed without a tag, and the version's tag is added after the signature and the attestations. The image of a failed *Publish* job can therefore be on ghcr.io without a tag, and with or without its signature and attestations. Its digest is in the log of the job's *Push* step, on the line that starts with `Pushed`. These images are not offered by the updater or the installer, which read the releases on GitHub, and the updater refuses an unsigned image. Their source is in the run's `gpl-attachments` artifact, which is deleted 7 days after the run. To finish the release within those 7 days:
 
 1. If the *GitHub release* job failed, open the repository's *Releases* page. If there is a draft release for the version, open it and delete it.
 2. Open the run on the *Actions* tab. At the top right, open the *Re-run jobs* menu, choose *Re-run failed jobs*, and confirm with *Re-run jobs*. A push of an image that is already on ghcr.io gives the same digest.
 
-If the run cannot be finished within the 7 days, delete the images with the version's tag from ghcr.io before the artifacts are deleted. Their source is not attached anywhere else. This needs admin access to the packages, which the product owner has. For each of the six packages that has a version with the version's tag:
+If the run cannot be finished within the 7 days, delete the images of the run from ghcr.io before the artifacts are deleted. Their source is not attached anywhere else. This needs admin access to the packages, which the product owner has. For each of the six packages that has a version with the version's tag, or a version without a tag whose digest is in the log of a failed *Publish* job:
 
 1. On GitHub, open the organisation's main page and choose the *Packages* tab.
 2. Choose the package, for example franca-app.
 3. Under *Recent Versions*, choose *View and manage all versions*.
-4. Find the version with the version's tag. Open the menu with three dots to the right of it and choose *Delete version*.
+4. Find the version with the version's tag, or the version listed under the digest from the job's log. Open the menu with three dots to the right of it and choose *Delete version*.
 5. Type the package's name to confirm, and choose *I understand the consequences, delete this version*.
 
 The versions named `sha256-…` next to it are its signature and attestations, and they can be left. If there is a draft release for the version, delete it as in step 1 above. Then release the fix with the next version, as described above for a failed build.
