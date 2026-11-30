@@ -53,8 +53,8 @@ IMAGE_PATTERN = re.compile(
     r"^ghcr\.io/franca-language-learning/franca-(?P<service>app|caddy|updater|backup|tailscale|status)@sha256:[0-9a-f]{64}$"
 )
 VERSION_PATTERN = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
-# The newest releases that are read from GitHub's list. One release is about 45 kB of JSON, so ten fit well within the
-# limit of http_fetch.
+# How many releases are read from GitHub's list, newest first. One release is about 45 kB of JSON, so ten are about
+# 450 kB, under the 1 MB limit of http_fetch.
 RELEASES_LISTED = 10
 # The .env keys that name each image. A release has to have the app and caddy images; they are started at once. New
 # updater and backup images are checked and written to .env too, and are used from the next start of the bundle. New

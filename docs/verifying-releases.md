@@ -2,7 +2,7 @@
 
 Each release image is signed in the release workflow (`.github/workflows/release.yml`) with cosign, without a long-lived key. The signature records which workflow and which tag built the image. The images also have a signed SBOM (the list of packages in the image) and signed build provenance.
 
-The signature is checked by the updater before a release is installed (story E01-007). The SBOM and the build provenance are not checked by the updater. "What the updater checks" below has the details. To run the checks by hand, you need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and the [GitHub CLI](https://cli.github.com/). The image names with their digests are listed in the notes of each release on GitHub. In the commands below, put the release's version in place of `<version>`, for example `v0.1.0`, and the image's digest in place of `<digest>`.
+The signature is checked by the updater before a release is installed (story E01-007). The SBOM and the build provenance are not checked by the updater. "What the updater checks" below has the details. To run the checks by hand, you need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3.0 or later and the [GitHub CLI](https://cli.github.com/). The images are signed with cosign 3, and the signature is stored in a format that older versions of cosign do not look for. The image names with their digests are listed in the notes of each release on GitHub. In the commands below, put the release's version in place of `<version>`, for example `v0.1.0`, and the image's digest in place of `<digest>`.
 
 ## Signature
 
@@ -40,9 +40,11 @@ The newest ten releases on GitHub are read each night by the updater, and by the
 - Each image has a cosign signature made by the release workflow of this repository in the run for that version's tag, with GitHub's OpenID Connect issuer, as in the command under "Signature" above. An image whose signature does not pass is not pulled, and the release is not installed.
 - After the update, the app has to answer the health check with the new version. If it does not, the old version and its database are put back.
 
+When the release with the highest version cannot be checked, for example because an image has no valid signature, nothing is installed, and the check is made again the next night. Each failed night is reported to the health monitoring, and when health monitoring is on, the alert *Nightly/Update* is sent (see `docs/health-alerts.md`). A lower release is not installed in its place. Updates are installed again when a newer release passes the checks, or when the faulty release is deleted or marked as a pre-release on GitHub. Until then, Franca cannot be installed with the installer either.
+
 These things are not checked by the updater:
 
-- The build provenance and the SBOM attestations. The signature is proof that the image was pushed by the release workflow for that tag, so a person who wants the provenance or the SBOM checks them by hand with the commands above.
+- The build provenance and the SBOM attestations. The signature shows that the image was signed by the release workflow in the run for that tag, so a person who wants the provenance or the SBOM checks them by hand with the commands above.
 - Which commit the tag points to. The signature names the tag, not the branch that the tagged commit is on.
 - The vulnerability scan. It is run in the release workflow before any image is pushed, and is not repeated on the PC.
 - The build provenance of the installer package and of the GPL source attachments.
@@ -133,7 +135,7 @@ The same scripts are run in the *Container bundle* job on the images built there
 
 ## Making a release
 
-A release is made by pushing a version tag, such as `v0.1.0`, to GitHub. The tag starts the release workflow. Only a tag in the form `v1.2.3` starts it. A tag such as `v0.2.0-rc1` does not start a release, because the updater would skip a release with that tag. When the workflow's jobs have passed, the images are on ghcr.io and the release is on the repository's *Releases* page. Because of the tag ruleset "Version tags", a `v` tag can be made or deleted by people with the Admin role on the repository and by the organisation's owners only. The product owner has the Admin role. Below, `<version>` is the version, for example `v0.1.0`.
+A release is made by pushing a version tag, such as `v0.1.0`, to GitHub. The tag starts the release workflow. No release is made for other tags, such as `v0.2.0-rc1`, because the updater would skip a release with that tag. When the workflow's jobs have passed, the images are on ghcr.io and the release is on the repository's *Releases* page. Because of the tag ruleset "Version tags", a `v` tag can be made or deleted by people with the Admin role on the repository and by the organisation's owners only. The product owner has the Admin role. Below, `<version>` is the version, for example `v0.1.0`.
 
 ### Making the tag with GitHub Desktop
 

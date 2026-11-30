@@ -71,10 +71,36 @@ def test_the_image_gets_its_version_tag_after_it_is_signed_and_attested() -> Non
     for step in steps[:tagging]:
         assert "$IMAGE:$VERSION" not in str(step.get("run", "")), step.get("name")
     tag_step = steps[tagging]
-    assert '"docker://$IMAGE@$DIGEST" "docker://$IMAGE:$VERSION"' in tag_step["run"]
+    # The tag is pushed from the scanned OCI archive, as in the Push step, so the step reads no blob from ghcr.io (a
+    # blob read is sent on to pkg-containers.githubusercontent.com). The step checks the digest against the signed one.
+    assert 'oci-archive:image-oci.tar "docker://$IMAGE:$VERSION"' in tag_step["run"]
+    assert "--dest-authfile" in tag_step["run"]
     assert "--preserve-digests" in tag_step["run"]
+    assert '"$tagged" != "$DIGEST"' in tag_step["run"]
     assert "steps.push.outputs.digest" in tag_step["env"]["DIGEST"]
     assert "if" not in tag_step
+
+
+def test_the_sbom_is_attested_with_actions_attest() -> None:
+    # actions/attest-sbom is deprecated and warned so in the v0.1.0 run. It passed the inputs on to actions/attest, with
+    # a larger limit for the size of HTTP headers.
+    step = publish_steps()[step_index("Attach the SBOM")]
+    assert re.fullmatch(r"actions/attest@[0-9a-f]{40}", step["uses"])
+    assert step["with"]["sbom-path"] == "sbom-${{ matrix.image }}.spdx.json"
+    assert step["with"]["push-to-registry"] is True
+    assert step["env"]["NODE_OPTIONS"] == "--max-http-header-size=32768"
+
+
+@pytest.mark.parametrize("name", ["Attach the build provenance", "Attach the SBOM"])
+def test_no_storage_record_is_made_for_the_attestations(name: str) -> None:
+    # A storage record needs the artifact-metadata permission, which the publish job does not have. In the v0.1.0 run
+    # each attestation step warned that the record could not be made.
+    assert publish_steps()[step_index(name)]["with"]["create-storage-record"] is False
+
+
+def test_the_build_records_are_not_uploaded() -> None:
+    # docker/build-push-action uploads a build record as an artifact kept for 90 days unless this is false.
+    assert release_workflow()["jobs"]["build"]["env"]["DOCKER_BUILD_RECORD_UPLOAD"] == "false"
 
 
 def doc_commands(program: str) -> list[str]:
@@ -106,3 +132,15 @@ def test_the_docs_say_what_the_updater_checks() -> None:
     text = DOCS.read_text(encoding="utf-8")
     assert "The updater runs the same checks" not in text
     assert "## What the updater checks" in text
+
+
+def test_the_docs_name_the_cosign_version_that_finds_the_signatures() -> None:
+    # The images are signed with cosign 3, which stores the signature in a format that cosign 2 does not look for.
+    text = DOCS.read_text(encoding="utf-8")
+    assert "cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3.0 or later" in text
+
+
+def test_the_docs_say_what_happens_when_the_newest_release_cannot_be_checked() -> None:
+    text = DOCS.read_text(encoding="utf-8")
+    assert "Nightly/Update" in text
+    assert "marked as a pre-release" in text
