@@ -73,6 +73,7 @@ Run = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
 def run_command(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    # nosemgrep: dangerous-subprocess-use-audit - a list of arguments from this module, run without a shell
     return subprocess.run(list(command), capture_output=True, text=True, timeout=3600, check=False)
 
 
@@ -186,6 +187,10 @@ class StatusFiles:
         return {str(key): str(value) for key, value in loaded.items()} if isinstance(loaded, dict) else {}
 
 
+# The statements that put each journal mode back, as constants, so that no SQL is built from text that SQLite returned.
+SET_JOURNAL_MODE = {mode: f"PRAGMA journal_mode = {mode.upper()}" for mode in ("delete", "truncate", "persist", "memory", "wal", "off")}
+
+
 def database_in_use(path: Path) -> bool:
     """True when another program has the database open. Changing the journal mode succeeds only for the one
     connection to a database, so it is tried, and the mode is put back."""
@@ -197,7 +202,7 @@ def database_in_use(path: Path) -> bool:
             changed = connection.execute("PRAGMA journal_mode = DELETE").fetchone()[0]
             if changed != "delete":
                 return True
-            connection.execute(f"PRAGMA journal_mode = {mode}")
+            connection.execute(SET_JOURNAL_MODE[mode])
     except sqlite3.OperationalError:
         return True
     return False
@@ -222,6 +227,7 @@ def _empty(folder: Path) -> None:
 def health_check(url: str) -> Callable[[], bool]:
     def answers() -> bool:
         try:
+            # nosemgrep: dynamic-urllib-use-detected - a fixed address inside the bundle
             with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310 - a fixed address inside the bundle
                 return bool(response.status == 200)
         except OSError:
@@ -248,6 +254,7 @@ WAIT_FOR_DATABASE = timedelta(hours=24)
 
 
 def _post(request: urllib.request.Request) -> None:
+    # nosemgrep: dynamic-urllib-use-detected - a fixed address inside the bundle
     with urllib.request.urlopen(request, timeout=10):  # noqa: S310 - a fixed address inside the bundle
         pass
 

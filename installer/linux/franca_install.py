@@ -71,6 +71,7 @@ class InstallError(Exception):
 
 
 def run_command(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    # nosemgrep: dangerous-subprocess-use-audit - a list of arguments from this module, run without a shell
     return subprocess.run(list(command), capture_output=True, text=True, timeout=1800, check=False)  # noqa: S603
 
 
@@ -395,6 +396,7 @@ def start_bundle(bundle: Path, release: fu.Release, answers: Answers, run: Run =
 
 def _post(url: str, body: bytes) -> None:
     request = urllib.request.Request(url, data=body, method="POST")  # noqa: S310 - a fixed https address
+    # nosemgrep: dynamic-urllib-use-detected - a fixed https address
     with urllib.request.urlopen(request, timeout=30):  # noqa: S310 - a fixed https address
         pass
 

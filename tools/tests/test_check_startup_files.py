@@ -84,6 +84,57 @@ def test_customize_files_fail(env: Path, allowed: Path, name: str) -> None:
     assert name in result.stdout
 
 
+# Python imports sitecustomize and usercustomize by module name, so a package folder, a compiled file without its
+# source, or an extension module with either name is run at start-up too (audit finding SUPPLY-08).
+@pytest.mark.parametrize(
+    "name",
+    [
+        "sitecustomize/__init__.py",
+        "usercustomize/__init__.py",
+        "sitecustomize.pyc",
+        "usercustomize.pyc",
+        "sitecustomize.cpython-314-x86_64-linux-gnu.so",
+        "sitecustomize.abi3.so",
+        "sitecustomize.pyd",
+        "sitecustomize.pyw",
+    ],
+)
+def test_customize_modules_in_any_form_fail(env: Path, allowed: Path, name: str) -> None:
+    file = site(env) / name
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"pass\n")
+    result = run(env, allowed)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert name.split("/")[0] in result.stdout
+
+
+def test_an_empty_customize_package_folder_fails(env: Path, allowed: Path) -> None:
+    # A folder with no __init__.py is a namespace package, which Python can import as well.
+    (site(env) / "sitecustomize").mkdir()
+    result = run(env, allowed)
+    assert result.returncode == 1
+    assert "sitecustomize" in result.stdout
+
+
+def test_a_compiled_customize_file_in_pycache_fails(env: Path, allowed: Path) -> None:
+    # Python reads __pycache__ only when the source is there, but a stray compiled file is still reported, so that the
+    # package that wrote it can be found.
+    cache = site(env) / "__pycache__"
+    cache.mkdir()
+    (cache / "sitecustomize.cpython-314.pyc").write_bytes(b"\x00")
+    result = run(env, allowed)
+    assert result.returncode == 1
+    assert "sitecustomize.cpython-314.pyc" in result.stdout
+
+
+def test_a_name_that_only_starts_like_a_customize_module_passes(env: Path, allowed: Path) -> None:
+    # sitecustomize_helper is not imported at start-up, so it is not reported.
+    (site(env) / "sitecustomize_helper.py").write_text("pass\n")
+    (site(env) / "sitecustomizer").mkdir()
+    result = run(env, allowed)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_a_missing_environment_is_an_error(tmp_path: Path, allowed: Path) -> None:
     assert run(tmp_path / "nothing", allowed).returncode == 2
 

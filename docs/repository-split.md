@@ -127,6 +127,8 @@ The command stops if `--public` is missing. With `--skip-public`, all the values
 
 The folders where icons and documentation screenshots may be kept are listed in `tools/content-guard-allowed-media.txt`. A file that matches one of those entries has to be a real PNG or ICO file.
 
+In the pipeline, the job "Content guard" runs two guards on the new commits: the guard of the commit under test, and the guard of the base commit with the base commit's fingerprints and allowed-media list (`tools/content-guard-from-base.sh`). Both have to pass. The script that runs the second guard is read from the base commit as well. A pull request that weakens the guard, its lists or that script is then still checked by the guard as it was. A change to `.github/workflows/content-guard.yml` itself is not caught this way, and a guard that was weakened in a merged pull request is the base for the next one, so a person reviews each change to the guard, its lists and that workflow. For this reason, a new entry in the allowed-media list and the file that it allows go in two pull requests: the entry first, and the file after the entry is merged. A fix for a guard that refuses a file by mistake is merged on its own before the file in the same way. The second guard is skipped, with a message in the log, for the weekly run and for a push that has no base commit, such as a new branch.
+
 ## If the guard stops a commit
 
 Take the file out of the commit with `git restore --staged <file>` and move it to `franca-content`. If the guard is wrong about a file, ask for a review before changing the guard.

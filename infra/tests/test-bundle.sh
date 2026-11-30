@@ -105,16 +105,20 @@ if https_through_caddy >/dev/null 2>&1; then
 else
     pass "the handshake on the Tailscale name fails while tailscaled has no certificate"
 fi
-tls_log="$(docker logs "$tls_container" 2>&1 || true)"
-if grep "failed to get permission for on-demand certificate" <<< "$tls_log" | grep -qF "$tls_name"; then
-    pass "Caddy logs an error with the Tailscale name when tailscaled has no certificate"
+# The two checks of the log pass on an empty log, so they are made only when the log could be read and has lines.
+if tls_log="$(docker logs "$tls_container" 2>&1)" && [[ -n "$tls_log" ]]; then
+    if grep "failed to get permission for on-demand certificate" <<< "$tls_log" | grep -qF "$tls_name"; then
+        pass "Caddy logs an error with the Tailscale name when tailscaled has no certificate"
+    else
+        fail "Caddy logs no error with the Tailscale name when tailscaled has no certificate"
+    fi
+    if grep -iE 'acme|letsencrypt|zerossl' <<< "$tls_log"; then
+        fail "Caddy's log mentions a public certificate authority (the lines above)"
+    else
+        pass "Caddy asks no public certificate authority for a certificate"
+    fi
 else
-    fail "Caddy logs no error with the Tailscale name when tailscaled has no certificate"
-fi
-if grep -iE 'acme|letsencrypt|zerossl' <<< "$tls_log"; then
-    fail "Caddy's log mentions a public certificate authority (the lines above)"
-else
-    pass "Caddy asks no public certificate authority for a certificate"
+    fail "Caddy's log could not be read or is empty, so it was not checked for the Tailscale name or a public certificate authority"
 fi
 if [[ "$failures" -ne 0 ]]; then
     echo "$tls_log" | tail -20
@@ -181,13 +185,18 @@ declare -A repository_files=([LICENSE]=LICENSE [NOTICE]=NOTICE [README.txt]=infr
 # Prints the folders named in a list in the licence folder of an image that are missing or have no files. The Go lists
 # (modules.txt) name "go <version>" and "<module> <version>", whose folders are go@<version> and <module>@<version>, and
 # the Python list (packages.txt) names "<package> <version>: <licence>", whose folder is <package>-<version>.
+# The image's sh has no pipefail, so the folder names are read into a variable first: when sed fails or prints
+# nothing, the function fails instead of printing no folders.
 empty_licence_folders() {
     docker run --rm --entrypoint sh "$1" -c '
         cd "$(dirname "$1")" || exit 1
         case "$1" in
-            */modules.txt) sed "s/^go /go@/; s/ /@/" modules.txt ;;
-            */packages.txt) sed "s/:.*//; s/ /-/" packages.txt ;;
-        esac | while read -r folder; do
+            */modules.txt) folders="$(sed "s/^go /go@/; s/ /@/" modules.txt)" || exit 1 ;;
+            */packages.txt) folders="$(sed "s/:.*//; s/ /-/" packages.txt)" || exit 1 ;;
+            *) exit 1 ;;
+        esac
+        [ -n "$folders" ] || exit 1
+        printf "%s\n" "$folders" | while read -r folder; do
             [ -n "$(find "$folder" -type f 2>/dev/null | head -n 1)" ] || echo "$folder"
         done' sh "$licences/$2"
 }

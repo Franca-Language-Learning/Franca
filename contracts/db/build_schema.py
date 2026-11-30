@@ -89,7 +89,7 @@ def generate(base_sql: str) -> str:
 
     media_selects = []
     for t in tables:
-        for fk in db.execute(f"PRAGMA foreign_key_list({t})"):
+        for fk in db.execute("SELECT * FROM pragma_foreign_key_list(?)", (t,)):
             if fk[2] == "catalogue_media_asset":
                 col = fk[3]
                 media_selects.append(f"SELECT pack_version_id, {col} AS sha256 FROM {t} WHERE {col} IS NOT NULL")
@@ -97,7 +97,7 @@ def generate(base_sql: str) -> str:
     # Tables that describe an item: primary key (pack_version_id, item_id).
     entity = []
     for t in tables:
-        pk = [r[1] for r in sorted(db.execute(f"PRAGMA table_info({t})"), key=lambda r: r[5]) if r[5] > 0]
+        pk = [r[1] for r in sorted(db.execute("SELECT * FROM pragma_table_info(?)", (t,)), key=lambda r: r[5]) if r[5] > 0]
         if pk == ["pack_version_id", "item_id"] and t not in SUBTYPE_TABLES:
             if t not in ENTITY_KIND:
                 raise SystemExit(f"{t} describes an item but has no kind in ENTITY_KIND")
@@ -136,7 +136,7 @@ BEGIN SELECT RAISE(ABORT, '{t}: content of the active pack version cannot be del
     pack_of_version = "(SELECT pack_id FROM catalogue_pack_version WHERE pack_version_id = NEW.pack_version_id)"
     for t in tables:
         conds = []
-        for fk in db.execute(f"PRAGMA foreign_key_list({t})"):
+        for fk in db.execute("SELECT * FROM pragma_foreign_key_list(?)", (t,)):
             parent, col = fk[2], fk[3]
             if parent == "catalogue_item":
                 conds.append(
