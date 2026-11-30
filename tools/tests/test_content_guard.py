@@ -1,7 +1,7 @@
 """Tests for the content guard (story E01-014).
 
-The guard is run by the Git hooks and the pipeline, to keep course material, media, harvested text, learner data
-and secrets out of the public repository. The tests in the second half make a small Git repository in a temporary
+The guard is run by the Git hooks and the pipeline, to keep material from the owner's sources, media, harvested text,
+learner data and secrets out of the public repository. The tests in the second half make a small Git repository in a temporary
 folder and run the guard as the hooks run it, with  python -I.
 """
 
@@ -1742,3 +1742,105 @@ def test_the_repository_passes_its_own_guard() -> None:
         # With the key, the files are also compared with the private repository's fingerprints.
         result = run_guard(root, "--index", "--fingerprints", str(guard.DEFAULT_FINGERPRINTS), env={"FRANCA_FINGERPRINT_KEY": key.decode()})
         assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --- a list of commits, each checked against origin/main
+
+
+def list_file(tmp_path: Path, *lines: str) -> Path:
+    path = tmp_path / "commits.txt"
+    path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def published(repo: Path) -> Path:
+    """A repository whose origin/main is its first commit, as after a fetch."""
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return repo
+
+
+def test_the_commits_in_a_list_are_checked_against_origin_main(published: Path, tmp_path: Path) -> None:
+    git(published, "checkout", "-q", "-b", "draft")
+    bad = commit(published, "packs/nl-be/a.yaml", b"x: 1\n")
+    git(published, "rm", "-q", "packs/nl-be/a.yaml")
+    git(published, "commit", "-q", "-m", "remove")
+    good = git(published, "rev-parse", "HEAD").strip()
+    result = run_guard(published, "--commits", str(list_file(tmp_path, good)))
+    assert result.returncode == 1  # the file removed again in the listed commit's history is found
+    assert "packs/nl-be/a.yaml" in result.stderr
+    assert run_guard(published, "--commits", str(list_file(tmp_path, bad[:12]))).returncode == 1
+
+
+def test_a_list_of_clean_commits_passes(published: Path, tmp_path: Path) -> None:
+    clean = commit(published, "app.py", b"print('hello')\n")
+    assert run_guard(published, "--commits", str(list_file(tmp_path, clean))).returncode == 0
+
+
+def test_the_list_may_have_comments_blank_lines_and_one_line_log_output(published: Path, tmp_path: Path) -> None:
+    clean = commit(published, "app.py", b"print('hello')\n")
+    bad = commit(published, "notes.txt", f"{MARKER}\n".encode(), message="add notes")
+    oneline = git(published, "log", "--oneline", "-1", bad).strip()
+    result = run_guard(
+        published,
+        "--commits",
+        str(list_file(tmp_path, "# commits of the draft branch", "", clean, oneline)),
+    )
+    assert result.returncode == 1
+    assert "notes.txt" in result.stderr
+
+
+def test_the_messages_of_the_listed_commits_are_checked(published: Path, tmp_path: Path) -> None:
+    sha = commit(published, "a.txt", b"a\n", message="key " + "AKIA" + "ABCDEFGHIJKLMNOP")
+    result = run_guard(published, "--commits", str(list_file(tmp_path, sha)))
+    assert result.returncode == 1
+    assert "message of commit" in result.stderr
+
+
+def test_a_listed_commit_that_is_in_origin_main_is_named(published: Path, tmp_path: Path) -> None:
+    on_main = git(published, "rev-parse", "HEAD").strip()
+    result = run_guard(published, "--commits", str(list_file(tmp_path, on_main)))
+    assert result.returncode == 0
+    assert on_main in result.stderr
+    assert "already in refs/remotes/origin/main" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("lines", "words"),
+    [
+        (["4" * 40], "cannot be read"),
+        (["--all"], "line 1 does not start with a commit ID"),
+        (["# only a comment", ""], "no commit IDs"),
+    ],
+)
+def test_a_list_with_an_unknown_or_unusable_line_stops_the_guard(published: Path, tmp_path: Path, lines: list[str], words: str) -> None:
+    result = run_guard(published, "--commits", str(list_file(tmp_path, *lines)))
+    assert result.returncode == 2
+    assert words in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_the_commit_list_needs_origin_main(repo: Path, tmp_path: Path) -> None:
+    head = git(repo, "rev-parse", "HEAD").strip()
+    result = run_guard(repo, "--commits", str(list_file(tmp_path, head)))
+    assert result.returncode == 2
+    assert "git fetch" in result.stderr
+
+
+def test_a_missing_commit_list_stops_the_guard(published: Path, tmp_path: Path) -> None:
+    result = run_guard(published, "--commits", str(tmp_path / "missing.txt"))
+    assert result.returncode == 2
+    assert "missing.txt" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_the_history_check_reads_fetched_pull_request_heads(published: Path) -> None:
+    # The weekly run fetches refs/pull/*/head into the same names before the guard runs (content-guard.yml).
+    git(published, "checkout", "-q", "-b", "fork-work")
+    head = commit(published, "photo.txt", JPEG)
+    git(published, "checkout", "-q", "main")
+    git(published, "branch", "-q", "-D", "fork-work")
+    git(published, "update-ref", "refs/pull/7/head", head)
+    result = run_guard(published, "--history")
+    assert result.returncode == 1
+    assert "photo.txt" in result.stderr

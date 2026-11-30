@@ -4,7 +4,7 @@ Franca is a language-learning app. The product owner reviews the work, and anyth
 
 ## Rules
 
-- Course material, pictures, sound, harvested texts, learner data and secrets never go in this repository. It is public. See `docs/repository-split.md`. The content guard runs in the hooks and the pipeline; do not bypass it.
+- This repository is public. Material taken from the owner's sources (his books and the other material in `franca-content`), pictures, sound, harvested texts, learner data and secrets are not put in it. Text written for Franca may be in it, such as course text, Dutch examples and IPA transcriptions (decision record 0007). A paraphrase that is close to a source counts as source material. See `docs/repository-split.md`. The content guard is run in the hooks and the pipeline; do not bypass it.
 - Write the test first, see it fail, then write the code.
 - Run `scripts/check` before saying a change is finished.
 - Modules in `server/src/franca/` import each other's package root only (`from franca.study import ...`, never `from franca.study.planner_rules import ...` in another module).

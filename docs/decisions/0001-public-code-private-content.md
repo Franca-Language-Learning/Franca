@@ -6,6 +6,8 @@ decision-makers: product owner
 
 # Public code repository, private content repository
 
+Amended on 30 November 2026 by decision record [0007](0007-own-text-may-be-public.md): Franca's own writing may be public, and the material taken from the owner's sources stays in the private repository.
+
 ## Context and problem statement
 
 Franca's build is split into five lanes that merge often, and every change runs layout tests at many widths in three browsers. On GitHub's free plan, a private repository owned by a person has no rulesets, so a merge can go ahead after a check has failed. A merge queue is available for a repository owned by an organisation, and for a private one only on GitHub Enterprise Cloud. Private repositories also have a monthly limit on pipeline minutes.
