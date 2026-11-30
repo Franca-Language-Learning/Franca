@@ -99,7 +99,7 @@ describe("signing out on this device", () => {
   it("is offered on the home page and shows the sign-in link afterwards", async () => {
     let signedIn = true;
     server.use(
-      http.get("*/api/v1/me", () => (signedIn ? HttpResponse.json({ displayName: "Nik", role: "owner" }) : HttpResponse.json({}, { status: 401 }))),
+      http.get("*/api/v1/me", () => (signedIn ? HttpResponse.json({ displayName: "Alex", role: "owner" }) : HttpResponse.json({}, { status: 401 }))),
       http.post("*/api/v1/auth/sign-out", () => {
         signedIn = false;
         return new HttpResponse(null, { status: 204 });

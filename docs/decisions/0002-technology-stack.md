@@ -21,7 +21,9 @@ Franca runs on one Windows PC for one learner at first, so it has to be small to
 | Reading | A fork of Lute v3 |
 | Speech | sherpa-onnx with Parakeet, Whisper, Silero VAD and Piper voices, in a separate GPL-3.0-or-later container |
 | AI | Franca's own adapter on the Anthropic and Mistral SDKs, with JSON-schema structured outputs |
-| Running it | Docker Engine in WSL 2, Caddy, Tailscale, Litestream and restic for backups, Gatus for monitoring |
+| Running it | Docker Engine in WSL 2, Caddy, Tailscale, restic for backups, Gatus for monitoring |
+
+The row "Running it" was corrected on 30 November 2026, after the whole-app audit. It named Litestream as well as restic for backups. Litestream was not built, and the backups are made with restic alone (story E01-008, `infra/backup/`).
 
 ### Rules that come with the stack
 

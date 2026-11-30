@@ -817,7 +817,7 @@ Sounds and minimal pairs.
 
 ### `identity_audit_event`
 
-Security events (OWASP ASVS V7). There are no secrets or answer text in the detail column. Kept for one year.
+Security events (OWASP ASVS V7). There are no secrets or answer text in the detail column. Due for deletion after one year.
 
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |
@@ -861,7 +861,7 @@ Sign-in through an outside identity provider. subject is the provider's stable i
 
 ### `identity_invitation`
 
-The owner invites a person by e-mail address. The first Google sign-in with that verified address within the time limit creates the learner. The app stores addresses after Unicode NFC and casefold; the CHECK below covers ASCII letters only. An invitation always makes a learner: the owner role is not handed over by invitation. Before a new invitation to the same address, the app revokes an expired one, since the index below treats it as still open. An accepted invitation is purged 30 days after acceptance (retention_expired).
+The owner invites a person by e-mail address. The first Google sign-in with that verified address within the time limit creates the learner. The app stores addresses after Unicode NFC and casefold; the CHECK below covers ASCII letters only. An invitation always makes a learner: the owner role is not handed over by invitation. Before a new invitation to the same address, the app revokes an expired one, since the index below treats it as still open. An accepted invitation is due for deletion 30 days after acceptance (retention_expired).
 
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |
@@ -1474,7 +1474,7 @@ Prices of hosted models, in micro-dollars (millionths of a US dollar) per millio
 
 ### `ai_request`
 
-Usage of hosted model calls: tokens, outcome and time. No prompts, answers or learner text. Kept one year. outcome 'over_limit' means Franca's own limiter refused the call before it was sent.
+Usage of hosted model calls: tokens, outcome and time. No prompts, answers or learner text. Due for deletion after one year. outcome 'over_limit' means Franca's own limiter refused the call before it was sent.
 
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |
@@ -1574,7 +1574,7 @@ What one learner lets the other see. If there is no row for a scope, it is not s
 
 ### `speech_recording`
 
-The audio file is stored on disk under its sha256. The row and the file are deleted together after delete_after.
+The audio file is stored on disk under its sha256. The row and the file are due for deletion together after delete_after (retention_expired).
 
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |

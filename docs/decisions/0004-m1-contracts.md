@@ -1,10 +1,12 @@
 ---
-status: proposed
+status: in review
 date: 2026-11-28
 decision-makers: product owner
 ---
 
 # The contracts for M1, the first lesson end to end
+
+The owner has been reviewing this record since 30 November 2026.
 
 ## Context and problem statement
 

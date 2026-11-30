@@ -54,7 +54,7 @@ def test_the_registration_options_are_for_this_site(client: TestClient, database
     signed_in(client, database_path)
     options = client.post("/api/v1/passkeys/options").json()["publicKey"]
     assert options["rp"]["id"] == "franca.example.ts.net"
-    assert options["user"]["displayName"] == "Nik"
+    assert options["user"]["displayName"] == "Alex"
 
 
 def test_a_passkey_answer_without_options_first_is_refused(client: TestClient, database_path: Path) -> None:
@@ -102,7 +102,7 @@ def test_a_learner_signs_in_with_a_passkey(client: TestClient, database_path: Pa
     response = sign_in(client, device)
 
     assert response.status_code == 200
-    assert response.json() == {"displayName": "Nik", "role": "owner"}
+    assert response.json() == {"displayName": "Alex", "role": "owner"}
     cookie = response.headers["set-cookie"]
     assert f"{SESSION_COOKIE_NAME}=" in cookie and "HttpOnly" in cookie and "Secure" in cookie
     assert client.get("/api/v1/me").json()["role"] == "owner"

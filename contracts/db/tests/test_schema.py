@@ -850,10 +850,10 @@ def test_cards_and_links_stay_within_one_course(world, db):
             "INSERT INTO study_daily_plan_entry (daily_plan_id, entry_no, section, card_id) VALUES (?, 1, 'review', ?)",
             (plan, world["card"]),
         )
-    nik_attempt = attempt(db, session(db, world["enrolment"]), world["brood"])
+    owner_attempt = attempt(db, session(db, world["enrolment"]), world["brood"])
     alex_card = card(db, other, world["brood"])
     with pytest.raises(sqlite3.IntegrityError, match="same course"):
-        review(db, alex_card, attempt_id=nik_attempt)
+        review(db, alex_card, attempt_id=owner_attempt)
 
 
 def test_course_tree_cannot_loop(db):

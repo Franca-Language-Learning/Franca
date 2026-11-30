@@ -5,7 +5,8 @@
 --
 -- This file is the hand-written part of the schema. When build_schema.py is run,
 -- the column macros below are expanded, the generated views and triggers are added,
--- and the result is written to schema.sql. schema.sql is the file used by the app and Alembic.
+-- and the result is written to schema.sql. The migrations have to build the schema in schema.sql
+-- (server/tests/test_database.py).
 --
 -- Column macros (written at the end of a column line, before the comma):
 --   @TS     UTC timestamp, ISO 8601 with milliseconds and Z: 2026-11-11T08:30:00.000Z
@@ -71,7 +72,7 @@ CREATE TABLE identity_external_identity (
 -- and casefold; the CHECK below covers ASCII letters only. An invitation always makes a learner:
 -- the owner role is not handed over by invitation. Before a new invitation to the same address,
 -- the app revokes an expired one, since the index below treats it as still open. An accepted
--- invitation is purged 30 days after acceptance (retention_expired).
+-- invitation is due for deletion 30 days after acceptance (retention_expired).
 CREATE TABLE identity_invitation (
     invitation_id     INTEGER PRIMARY KEY,
     email_norm        TEXT    NOT NULL CHECK (email_norm LIKE '%_@_%' AND email_norm = lower(email_norm) AND length(email_norm) <= 320),
@@ -188,7 +189,7 @@ CREATE TABLE identity_push_subscription (
 ) STRICT;
 CREATE INDEX identity_push_subscription_learner ON identity_push_subscription (learner_id);
 
--- Security events (OWASP ASVS V7). There are no secrets or answer text in the detail column. Kept for one year.
+-- Security events (OWASP ASVS V7). There are no secrets or answer text in the detail column. Due for deletion after one year.
 CREATE TABLE identity_audit_event (
     audit_event_id    INTEGER PRIMARY KEY,
     learner_id        INTEGER REFERENCES identity_learner ON DELETE SET NULL,
@@ -1621,11 +1622,11 @@ CREATE TABLE mastery_self_assessment (
 CREATE INDEX mastery_self_assessment_can_do ON mastery_self_assessment (can_do_item_id);
 
 -- =====================================================================
--- speech: recordings (kept 30 days) and pronunciation results
+-- speech: recordings (due for deletion after 30 days) and pronunciation results
 -- =====================================================================
 
--- The audio file is stored on disk under its sha256. The row and the file are deleted
--- together after delete_after.
+-- The audio file is stored on disk under its sha256. The row and the file are due for deletion
+-- together after delete_after (retention_expired).
 CREATE TABLE speech_recording (
     recording_id      INTEGER PRIMARY KEY,
     uuid              TEXT    NOT NULL UNIQUE CHECK (uuid IS NULL OR (length(uuid) = 36 AND uuid GLOB '????????-????-????-????-????????????' AND lower(uuid) = uuid)),
@@ -1667,7 +1668,7 @@ CREATE TABLE speech_phone_score (
 CREATE INDEX speech_phone_score_error_type ON speech_phone_score (error_type);
 
 -- =====================================================================
--- ai: conversations (kept 30 days) and a log of model calls without content
+-- ai: conversations (due for deletion after 30 days) and a log of model calls without content
 -- =====================================================================
 
 CREATE TABLE ai_conversation (
@@ -1735,7 +1736,7 @@ CREATE TABLE ai_budget (
 CREATE INDEX ai_budget_changed_by ON ai_budget (changed_by_learner_id);
 
 -- Usage of hosted model calls: tokens, outcome and time. No prompts, answers or learner text.
--- Kept one year. outcome 'over_limit' means Franca's own limiter refused the call before it was sent.
+-- Due for deletion after one year. outcome 'over_limit' means Franca's own limiter refused the call before it was sent.
 CREATE TABLE ai_request (
     ai_request_id     INTEGER PRIMARY KEY,
     learner_id        INTEGER REFERENCES identity_learner ON DELETE SET NULL,
@@ -2960,8 +2961,9 @@ SELECT DISTINCT sha256 FROM catalogue_version_media
 UNION SELECT media_sha256 FROM library_item WHERE media_sha256 IS NOT NULL
 UNION SELECT vtt_sha256 FROM library_caption_track;
 
--- Every row with an expiry date, and that date. The purge job deletes the rows whose date has
--- passed: files first, then rows. A revoked sign-in session is listed from its revocation.
+-- Every row with an expiry date, and that date. A purge job is planned that deletes the rows whose
+-- date has passed, files first and then rows. It is not built yet (whole-app audit, PRIV-02), so the
+-- rows stay in the database until then. A revoked sign-in session is listed from its revocation.
 CREATE VIEW retention_expired AS
 SELECT 'speech_recording' AS table_name, recording_id AS row_id, delete_after AS expired_at FROM speech_recording
 UNION ALL SELECT 'ai_conversation', conversation_id, delete_after FROM ai_conversation

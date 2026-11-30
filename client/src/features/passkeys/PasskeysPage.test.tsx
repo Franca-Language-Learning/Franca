@@ -12,7 +12,7 @@ const PHONE = { id: "cGhvbmU", label: "Phone", createdAt: "2026-12-01T09:00:00.0
 const OPTIONS = {
   publicKey: {
     rp: { id: "localhost", name: "Franca" },
-    user: { id: "dXNlcg", name: "Nik", displayName: "Nik" },
+    user: { id: "dXNlcg", name: "Alex", displayName: "Alex" },
     challenge: "Y2hhbGxlbmdl",
     pubKeyCredParams: [{ type: "public-key", alg: -7 }],
     excludeCredentials: [{ id: "cGhvbmU", type: "public-key" }],
@@ -186,14 +186,14 @@ describe("signing in with a passkey", () => {
       http.post("*/api/v1/auth/passkey/options", () => HttpResponse.json(signInOptions)),
       http.post("*/api/v1/auth/passkey", async ({ request }) => {
         sent = ((await request.json()) as { credential: Record<string, unknown> }).credential;
-        return HttpResponse.json({ displayName: "Nik", role: "owner" });
+        return HttpResponse.json({ displayName: "Alex", role: "owner" });
       }),
-      http.get("*/api/v1/me", () => HttpResponse.json({ displayName: "Nik", role: "owner" })),
+      http.get("*/api/v1/me", () => HttpResponse.json({ displayName: "Alex", role: "owner" })),
     );
     render(<AppRoot initialPath="/sign-in" />);
     await userEvent.click(await screen.findByRole("button", { name: "Sign in with a passkey" }));
 
-    expect(await screen.findByText("You are signed in as Nik.")).toBeInTheDocument();
+    expect(await screen.findByText("You are signed in as Alex.")).toBeInTheDocument();
     expect(toBase64url(fake.get.mock.calls[0]?.[0].publicKey?.challenge as ArrayBuffer)).toBe("Y2hhbGxlbmdl");
     expect(sent).toMatchObject({ id: "cred-1", response: { userHandle: toBase64url(new TextEncoder().encode("user").buffer) } });
   });

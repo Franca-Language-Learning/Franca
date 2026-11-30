@@ -4,7 +4,7 @@ Franca runs as a set of containers, which are small separate programs that Docke
 
 | File | What it is |
 |---|---|
-| `compose.yaml` | The container bundle: the `app` and `caddy` containers, and the `updater` and `socket-proxy` containers in the `updates` profile |
+| `compose.yaml` | The container bundle: the `app` and `caddy` containers, `tailscale` in the `tailnet` profile, `updater` and `socket-proxy` in the `updates` profile, `backup` in the `backups` profile, `status` in the `monitoring` profile, and the one-off `restore-check` container in the `restore-check` profile |
 | `images/app.Dockerfile` | The image for the application service |
 | `images/caddy.Dockerfile` | The image for the web server, with the built client |
 | `images/updater.Dockerfile` | The image for the updater, with the docker command, its compose plugin and cosign |
@@ -30,7 +30,19 @@ Franca runs as a set of containers, which are small separate programs that Docke
 | `tests/test_status_config.py` | Checks of the monitoring settings in these files. They run with the server's tests |
 | `tests/rehearse_update.py` | A rehearsal of an update and a rollback with real containers. The pipeline runs it after the bundle check |
 
-Secrets are files in a folder on the PC (`FRANCA_SECRETS_DIR`, by default `infra/secrets`): `google_client_secret` and `session_secret`. Docker passes them to the app container under `/run/secrets`, with the files' own permissions, so the app's user (number 10001) has to be able to read them. The installer writes them (story E01-011).
+Secrets are files in a folder on the PC (`FRANCA_SECRETS_DIR`, by default `infra/secrets`). They are listed under `secrets:` at the end of `compose.yaml`:
+
+| Secret | Used by |
+|---|---|
+| `google_client_secret` | app |
+| `session_secret` | app |
+| `tailscale_authkey` | tailscale |
+| `backup_password` | backup |
+| `status_push_token` | updater, backup and status: the updater and the backup report to the status container with it |
+| `ntfy_topic` | status |
+| `healthchecks_ping_url` | status |
+
+Docker passes the secrets to a container under `/run/secrets`, with the files' own permissions, so the container's user has to be able to read them. The installer writes them (story E01-011).
 
 The containers run as users other than root, with read-only file systems, no Linux capabilities and a health check each. Data is kept in named volumes.
 
@@ -143,4 +155,4 @@ The other containers will be added in later stories:
 | `speech` | E09-011 and the later speech stories |
 | `languagetool` | The answer-checking stories (WP4) |
 
-The installer for Windows (story E01-011) will use this bundle.
+This bundle is installed by the installer for Windows (story E01-011, in `installer/`). `compose.yaml` is put in the installer package by the release workflow.

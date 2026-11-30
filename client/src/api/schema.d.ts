@@ -2346,7 +2346,7 @@ export interface components {
         /**
          * Me
          * @example {
-         *       "displayName": "Nik",
+         *       "displayName": "Alex",
          *       "role": "owner"
          *     }
          */

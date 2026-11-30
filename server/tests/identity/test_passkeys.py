@@ -49,7 +49,7 @@ def test_registration_options_ask_for_a_passkey_on_the_device(connection: Connec
     options = identity.passkey_registration_options(connection, learner, RP).options
 
     assert options["rp"] == {"id": "franca.example.ts.net", "name": "Franca"}
-    assert options["user"]["name"] == "Nik"
+    assert options["user"]["name"] == "Alex"
     assert options["authenticatorSelection"]["residentKey"] == "required"
     assert options["attestation"] == "none"
     assert options["authenticatorSelection"]["userVerification"] == "required"

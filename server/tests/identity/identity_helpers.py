@@ -28,7 +28,7 @@ def sign_in(connection: Connection, subject: str = "g-owner", email: str = OWNER
     """Signs in with a Google account whose address Google has verified. The account with OWNER_EMAIL becomes the owner.
     Another address needs an invitation first."""
     return identity.sign_in_with_google(
-        connection, subject=subject, email=email, email_verified=True, name="Nik", owner_email=OWNER_EMAIL, now=now
+        connection, subject=subject, email=email, email_verified=True, name="Alex", owner_email=OWNER_EMAIL, now=now
     )
 
 

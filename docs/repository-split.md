@@ -152,6 +152,12 @@ The folders where icons and documentation screenshots may be kept are listed in 
 
 In the pipeline, the job "Content guard" runs two guards on the new commits: the guard of the commit under test, and the guard of the base commit with the base commit's fingerprints and allowed-media list (`tools/content-guard-from-base.sh`). Both have to pass. The script that runs the second guard is read from the base commit as well. A pull request that weakens the guard, its lists or that script is then still checked by the guard as it was. A change to `.github/workflows/content-guard.yml` itself is not caught this way, and a guard that was weakened in a merged pull request is the base for the next one, so a person reviews each change to the guard, its lists and that workflow. For this reason, a new entry in the allowed-media list and the file that it allows go in two pull requests: the entry first, and the file after the entry is merged. A fix for a guard that refuses a file by mistake is merged on its own before the file in the same way. The second guard is skipped, with a message in the log, for the weekly run and for a push that has no base commit, such as a new branch.
 
+### Accepted risk: the key is a repository secret
+
+`FRANCA_FINGERPRINT_KEY` is a repository secret. It is not kept in an environment that is limited to `main`, so a workflow run from any branch of this repository, or from the merge queue, can read it. A person who has the key and the public fingerprint file can test guessed sentences against the files in `franca-content`. Under Harden-Runner, the content guard job can reach `github.com:443` and nothing else, but a person who pushes a branch can change the workflow on it and take that step out.
+
+On 30 November 2026 the owner decided to keep the key as a repository secret and to accept this risk (whole-app audit, SUPPLY-17). With an environment limited to `main` and the merge queue, the fingerprints would no longer be checked on pushes to other branches or in pull requests, so a copied text would be found in the merge queue, after the branch with it is already public. A workflow can be run from a branch of this repository only by people with write access, and the owner decides who has that access. Pull requests from forks get no Actions secrets.
+
 ## If the guard stops a commit
 
 Take the file out of the commit with `git restore --staged <file>` and move it to `franca-content`. If the guard is wrong about a file, ask for a review before changing the guard.
