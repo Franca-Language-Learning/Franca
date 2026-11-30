@@ -11,10 +11,11 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, Engine, create_engine, event
 
-# How long a statement waits for a lock held by another connection before it fails with "database is locked".
-BUSY_TIMEOUT_MS = 5000
+# How long a statement waits for a lock held by another connection before it fails with "database is locked", in
+# milliseconds. SQLite does not accept a bound parameter in a PRAGMA, so the number is written in the statement.
+BUSY_TIMEOUT = "PRAGMA busy_timeout = 5000"
 # The same for the health check's read, which has to answer within the health check's own time limit.
-HEALTH_BUSY_TIMEOUT_MS = 1000
+HEALTH_BUSY_TIMEOUT = "PRAGMA busy_timeout = 1000"
 
 
 def _sqlite_settings(dbapi_connection: Any, _record: Any) -> None:
@@ -27,7 +28,7 @@ def _sqlite_settings(dbapi_connection: Any, _record: Any) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys = ON")
     cursor.execute("PRAGMA journal_mode = WAL")
-    cursor.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+    cursor.execute(BUSY_TIMEOUT)
     cursor.execute("PRAGMA synchronous = NORMAL")
     cursor.close()
 
@@ -56,12 +57,12 @@ def database_answers(engine: Engine) -> bool:
         return False
     try:
         cursor = connection.cursor()
-        cursor.execute(f"PRAGMA busy_timeout = {HEALTH_BUSY_TIMEOUT_MS}")
+        cursor.execute(HEALTH_BUSY_TIMEOUT)
         try:
             cursor.execute("SELECT version_num FROM alembic_version")
             return cursor.fetchone() is not None
         finally:
-            cursor.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+            cursor.execute(BUSY_TIMEOUT)
             cursor.close()
     except Exception:  # noqa: BLE001 - any failure to read the database means that it cannot be used
         return False

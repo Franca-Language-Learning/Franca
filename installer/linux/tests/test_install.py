@@ -519,7 +519,22 @@ def test_a_new_settings_file_is_removed_when_docker_does_not_start_with_it(tmp_p
     assert systemctl.commands == [["systemctl", "restart", "docker"]] * 2
 
 
-@pytest.mark.skipif(shutil.which("dockerd") is None, reason="dockerd is not installed")
+def dockerd_runs() -> bool:
+    """Whether dockerd can be started here. In the pipeline's server job, Harden-Runner switches Docker off
+    (disable-sudo-and-containers), and dockerd is still found on the PATH there but cannot be run."""
+    if shutil.which("dockerd") is None:
+        return False
+    try:
+        return subprocess.run(["dockerd", "--version"], capture_output=True, check=False).returncode == 0  # noqa: S607
+    except OSError:
+        return False
+
+
+# The same check is made with real Docker in infra/tests/rehearse_install.py, in the pipeline's Container bundle job.
+@pytest.mark.skipif(
+    not dockerd_runs(),
+    reason="dockerd cannot be run here; infra/tests/rehearse_install.py makes this check in the Container bundle job",
+)
 def test_docker_accepts_the_settings_file(tmp_path: Path) -> None:
     config = tmp_path / "daemon.json"
     fi.configure_docker(config, run=Systemctl())

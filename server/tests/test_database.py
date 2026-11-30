@@ -60,6 +60,20 @@ def test_connections_use_the_agreed_sqlite_settings(tmp_path: Path) -> None:
         assert connection.execute(text("PRAGMA synchronous")).scalar() == 1  # NORMAL
 
 
+def test_the_health_read_gives_the_connection_back_with_the_usual_busy_timeout(tmp_path: Path) -> None:
+    # The health read lowers the busy timeout on a connection from the pool, so the next request on that connection
+    # has to get the usual five seconds again.
+    engine = db.make_engine(tmp_path / "franca.db")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        connection.exec_driver_sql("INSERT INTO alembic_version VALUES ('0001')")
+
+    assert db.database_answers(engine)
+    with engine.connect() as connection:
+        assert connection.execute(text("PRAGMA busy_timeout")).scalar() == 5000
+    engine.dispose()
+
+
 def test_a_failed_change_is_undone_in_full(tmp_path: Path) -> None:
     # A migration that fails halfway must not leave half a schema behind (the driver does not do this by itself).
     engine = db.make_engine(tmp_path / "franca.db")

@@ -96,6 +96,8 @@ def run_command(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
 
 
 def run_with_input(command: Sequence[str], text: str) -> subprocess.CompletedProcess[str]:
+    """Runs a command with text on its standard input, so a secret such as the backup password is not on its command line."""
+    # nosemgrep: dangerous-subprocess-use-audit - a list of arguments from this module, run without a shell
     return subprocess.run(list(command), input=text, capture_output=True, text=True, timeout=1800, check=False)  # noqa: S603
 
 
