@@ -1337,3 +1337,31 @@ def test_a_body_over_the_limit_is_not_tried_again(monkeypatch: pytest.MonkeyPatc
     with pytest.raises(fu.UpdateError, match="larger than"):
         fu.http_fetch("https://example.org/release.json", limit=10, pause=lambda _seconds: None)
     assert opener.calls == 1
+
+
+# --- the update on request (story E01-019)
+
+
+class OneRun:
+    """A stand-in for the updater that records each run and gives the result it was made with."""
+
+    def __init__(self, result: str) -> None:
+        self.result = result
+        self.runs: list[datetime] = []
+
+    def run_once(self, now: datetime) -> str:
+        self.runs.append(now)
+        return self.result
+
+
+@pytest.mark.parametrize(("result", "exit_code"), [("installed", 0), ("up-to-date", 0), ("rolled-back", 1), ("check-failed", 1)])
+def test_once_runs_one_update_now_and_exits_with_its_result(monkeypatch: pytest.MonkeyPatch, result: str, exit_code: int) -> None:
+    """The owner starts an update now with `docker compose exec updater python /app/franca_updater.py --once`
+    (docs/m0-rehearsal.md). It runs one check and install, in place of the nightly loop, and the exit code says whether
+    it succeeded."""
+    updater = OneRun(result)
+    monkeypatch.setattr(fu, "from_environment", lambda environ: updater)
+    monkeypatch.setattr(fu.time, "sleep", lambda seconds: pytest.fail("--once must not start the nightly loop"))
+
+    assert fu.main(["--once"], environ={}) == exit_code
+    assert len(updater.runs) == 1

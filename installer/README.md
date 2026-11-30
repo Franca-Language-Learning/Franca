@@ -1,6 +1,6 @@
 # Installer
 
-The installer for the owner's Windows PC (stories E01-011 and E01-012). The owner's steps are in `docs/installing-franca.md`. Each release has the installer as `franca-installer.zip`, made by the release workflow from these files, the updater (`infra/updater/franca_updater.py`) and `infra/compose.yaml`.
+The installer for the owner's Windows PC (stories E01-011 and E01-012). The owner's steps are in `docs/installing-franca.md`. Each release has the installer as `franca-installer.zip`, made by the release workflow from these files, the updater (`infra/updater/franca_updater.py`), `infra/compose.yaml`, `docs/installing-franca.md` and `docs/m0-rehearsal.md`.
 
 | File | What it is |
 |---|---|
@@ -8,6 +8,9 @@ The installer for the owner's Windows PC (stories E01-011 and E01-012). The owne
 | `windows/Install-Franca.ps1` | The Windows part: WSL, the Franca system, the questions, the scheduled task and the power settings |
 | `windows/PSScriptAnalyzerSettings.psd1` | The settings for PSScriptAnalyzer, which checks the Windows part in the pipeline |
 | `windows/tests/Install-Franca.Tests.ps1` | Pester tests of the Windows part's functions that do not need Windows |
+| `windows/Get-FrancaReport.cmd` | Starts the report for the M0 rehearsal with administrator rights (story E01-019) |
+| `windows/Get-FrancaReport.ps1` | The report for the M0 rehearsal (`docs/m0-rehearsal.md`). It reads the state of Franca and changes nothing |
+| `windows/tests/Get-FrancaReport.Tests.ps1` | Pester tests of the report's functions that do not need Windows |
 | `linux/franca_install.py` | The Linux part, which runs as root in the Franca system with Debian's Python 3.13 |
 | `linux/tests/test_install.py` | Tests of the Linux part. They run with the server's tests |
 
@@ -29,7 +32,7 @@ Without `--skip-docker`, Franca's settings are added to `/etc/docker/daemon.json
 
 ## Known limits
 
-- The Windows part cannot be tested in the pipeline, because GitHub's Windows machines cannot run WSL 2. Its functions that do not need Windows have Pester tests, and the rest is tried on the owner's PC at the M0 rehearsal.
+- The Windows part cannot be tested in the pipeline, because GitHub's Windows machines cannot run WSL 2. Its functions that do not need Windows have Pester tests, and the rest is tried on the owner's PC at the M0 rehearsal (`docs/m0-rehearsal.md`, with the records in `docs/rehearsals/`).
 - `wsl.exe --install` with `--name` and `--location` needs a recent WSL. The installer runs `wsl.exe --update` first.
 - A scheduled task with S4U is the way to start WSL before anyone signs in without storing a password. If it does not start WSL on the owner's PC, the task can be changed to store the owner's password, which the owner types in Task Scheduler.
 - The backup disk has to be NTFS. On exFAT or FAT32, Linux owners are not kept, and the installer stops with a message.

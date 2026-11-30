@@ -404,6 +404,8 @@ jobs:
           mkdir -p franca-installer
           cp installer/windows/Install-Franca.ps1 installer/windows/Install-Franca.cmd installer/linux/franca_install.py \
             infra/updater/franca_updater.py infra/compose.yaml docs/installing-franca.md franca-installer/
+          # The report and the steps for the M0 rehearsal on the owner's PC (story E01-019).
+          cp installer/windows/Get-FrancaReport.ps1 installer/windows/Get-FrancaReport.cmd docs/m0-rehearsal.md franca-installer/
           (cd franca-installer && zip -q -r "../assets/franca-installer.zip" .)
           sha256sum assets/franca-installer.zip > assets/franca-installer.zip.sha256
       - name: Attach the build provenance of the installer package and the GPL source

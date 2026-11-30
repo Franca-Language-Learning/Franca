@@ -21,7 +21,7 @@ Do this only if Franca's data is lost or damaged. Everything learned since the l
    docker compose stop app
    ```
 
-   The output ends with a line that says `Stopped`. After about three minutes, you get the alerts Franca/App, Franca/Sign-in page and Franca/Signed-in API on your phone. They are expected while the app is stopped, and "resolved" messages follow after step 4.
+   The output ends with a line that says `Stopped`. After about three minutes, you get the alerts Franca/App and Franca/Signed-in API on your phone. They are expected while the app is stopped, and "resolved" messages follow after step 4.
 
 3. Put back the latest backup:
 
