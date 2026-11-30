@@ -102,7 +102,7 @@ def test_a_session_token_finds_its_learner_and_only_its_hash_is_stored(connectio
     learner = owner(connection)
     token = identity.start_session(connection, learner, "Mozilla/5.0 (iPhone) Mobile", NOW)
     assert identity.learner_for_session(connection, token, NOW + timedelta(minutes=5)) == identity.SessionCheck(
-        learner, extended=False, signed_in_at=iso(NOW)
+        learner, extended=False, signed_in_at=iso(NOW), expires_at=NOW + timedelta(days=30)
     )
     stored = connection.execute(text("SELECT token_hash, device_kind FROM identity_auth_session")).one()
     assert stored.token_hash == hashlib.sha256(token.encode()).digest()
@@ -113,10 +113,10 @@ def test_a_session_ends_after_30_days_without_use_and_each_use_extends_it(connec
     learner = owner(connection)
     token = identity.start_session(connection, learner, None, NOW)
     assert identity.learner_for_session(connection, token, NOW + timedelta(days=29)) == identity.SessionCheck(
-        learner, extended=True, signed_in_at=iso(NOW)
+        learner, extended=True, signed_in_at=iso(NOW), expires_at=NOW + timedelta(days=59)
     )
     assert identity.learner_for_session(connection, token, NOW + timedelta(days=58)) == identity.SessionCheck(
-        learner, extended=True, signed_in_at=iso(NOW)
+        learner, extended=True, signed_in_at=iso(NOW), expires_at=NOW + timedelta(days=88)
     )
     assert identity.learner_for_session(connection, token, NOW + timedelta(days=89)) is None
 

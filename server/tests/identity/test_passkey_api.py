@@ -11,7 +11,9 @@ from passkey_device import PasskeyDevice
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
+from conftest import FrancaTestClient
 from franca import identity
+from franca.api import passkeys
 from franca.platform import db, utc_now
 
 
@@ -60,7 +62,7 @@ def test_a_passkey_answer_without_options_first_is_refused(client: TestClient, d
     device = PasskeyDevice(ORIGIN)
     options = client.post("/api/v1/passkeys/options").json()["publicKey"]
     answer = device.register(options)
-    client.cookies.delete("franca_oauth")  # the challenge is kept in this cookie
+    client.cookies.delete("__Host-franca_oauth")  # the challenge is kept in this cookie
 
     response = client.post("/api/v1/passkeys", json={"credential": answer})
 
@@ -191,12 +193,12 @@ def test_a_sign_in_answer_cannot_be_replayed_with_the_earlier_cookie(client: Tes
     add_passkey(client, device)
     client.cookies.clear()
     options = client.post("/api/v1/auth/passkey/options").json()["publicKey"]
-    copied = client.cookies.get("franca_oauth")
+    copied = client.cookies.get("__Host-franca_oauth")
     answer = device.sign_in(options)
     assert client.post("/api/v1/auth/passkey", json={"credential": answer}).status_code == 200
 
     client.cookies.clear()
-    client.cookies.set("franca_oauth", str(copied))
+    client.cookies.set("__Host-franca_oauth", str(copied))
     assert client.post("/api/v1/auth/passkey", json={"credential": answer}).status_code == 400
 
 
@@ -228,3 +230,32 @@ def test_a_busy_database_gives_a_503_and_not_a_500(client: TestClient, database_
     monkeypatch.setattr(identity, "list_passkeys", busy)
     response = client.get("/api/v1/passkeys")
     assert response.status_code == 503
+
+
+def test_one_computer_asking_for_many_sign_in_options_does_not_push_out_anothers(database_path: Path) -> None:
+    # Sign-in options need no sign-in, so the number of waiting challenges from one computer is limited, and the oldest
+    # of that computer's challenges is dropped first.
+    learner_client = api_client(database_path)
+    signed_in(learner_client, database_path)
+    device = PasskeyDevice(ORIGIN)
+    add_passkey(learner_client, device)
+    learner_client.cookies.clear()
+    options = learner_client.post("/api/v1/auth/passkey/options").json()["publicKey"]
+
+    flooder = FrancaTestClient(learner_client.app, base_url=ORIGIN, client=("100.64.0.9", 40000))
+    for _ in range(passkeys.MAX_CHALLENGES + 5):
+        flooder.cookies.clear()
+        assert flooder.post("/api/v1/auth/passkey/options").status_code == 200
+
+    assert learner_client.post("/api/v1/auth/passkey", json={"credential": device.sign_in(options)}).status_code == 200
+
+
+def test_a_computers_own_oldest_challenge_is_dropped_when_it_has_too_many_waiting() -> None:
+    store = passkeys.ChallengeStore()
+    first = store.keep("sign_in", b"first", None, client="100.64.0.9")
+    for number in range(passkeys.MAX_CHALLENGES_PER_COMPUTER):
+        store.keep("sign_in", bytes([number]), None, client="100.64.0.9")
+    other = store.keep("sign_in", b"other", None, client="100.64.0.7")
+
+    assert store.take(first, "sign_in", None) is None
+    assert store.take(other, "sign_in", None) == b"other"

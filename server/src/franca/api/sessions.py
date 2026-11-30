@@ -1,10 +1,11 @@
-"""Routes for the signed-in learner's devices (story E02-003): the list, and signing out one or all other devices."""
+"""Routes for the signed-in learner's devices (story E02-003): the list, and signing out one or all other devices.
+Signing out other devices needs a sign-in in the last 15 minutes (ASVS 5.0 7.5.2)."""
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from franca import identity
-from franca.api.dependencies import NOT_SIGNED_IN, Db, SignedIn, session_token
+from franca.api.dependencies import NOT_SIGNED_IN, Db, RecentlySignedIn, SignedIn, session_token
 from franca.platform import utc_now
 
 
@@ -88,7 +89,7 @@ def session_router() -> APIRouter:
         response_class=Response,
         responses={**NOT_SIGNED_IN, 404: {"description": "The learner has no open session with this id"}},
     )
-    def sign_out_device(sessionId: int, db: Db, learner: SignedIn) -> Response:  # noqa: N803 - the name in the URL
+    def sign_out_device(sessionId: int, db: Db, learner: RecentlySignedIn) -> Response:  # noqa: N803 - the name in the URL
         try:
             identity.end_learner_session(db, learner, sessionId, utc_now())
         except LookupError as error:
@@ -102,8 +103,8 @@ def session_router() -> APIRouter:
         response_model=SignedOut,
         responses=NOT_SIGNED_IN,
     )
-    def sign_out_others(request: Request, db: Db, learner: SignedIn) -> SignedOut:
-        # SignedIn has checked that the request has a valid session token.
+    def sign_out_others(request: Request, db: Db, learner: RecentlySignedIn) -> SignedOut:
+        # RecentlySignedIn has checked that the request has a valid session token.
         return SignedOut(signedOut=identity.end_other_sessions(db, learner, current_token=session_token(request) or "", now=utc_now()))
 
     return router

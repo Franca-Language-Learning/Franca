@@ -6,7 +6,9 @@ whom. The browser's signed cookie (franca_oauth) holds a random id for it. The c
 arrives, so an answer can be used once, also with a copy of the earlier cookie.
 
 The challenges are kept in memory. Franca runs as one server process; a challenge that is waiting when the service
-restarts is lost, and the learner starts again.
+restarts is lost, and the learner starts again. Sign-in options need no sign-in, so one computer can have at most
+MAX_CHALLENGES_PER_COMPUTER challenges waiting. Above that, its own oldest challenge is dropped, so a computer that asks
+for options again and again does not push out the challenges of other learners.
 """
 
 import secrets
@@ -17,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
@@ -27,9 +30,10 @@ from franca.platform import Settings, utc_now
 
 CHALLENGE_KEY = "passkey_challenge"
 CHALLENGE_SECONDS = 300
-# Sign-in options can be asked for without signing in, so the number of waiting challenges is limited; the oldest
-# is dropped first.
+# Sign-in options can be asked for without signing in, so the number of waiting challenges is limited, for each
+# computer and in all. The oldest is dropped first.
 MAX_CHALLENGES = 1000
+MAX_CHALLENGES_PER_COMPUTER = 20
 NOT_ACCEPTED = "passkey-not-accepted"
 UNKNOWN = "passkey-unknown"
 
@@ -40,6 +44,7 @@ class _Waiting:
     learner_uuid: str | None
     challenge: bytes
     expires: float
+    client: str | None
 
 
 class ChallengeStore:
@@ -49,15 +54,20 @@ class ChallengeStore:
         self._waiting: OrderedDict[str, _Waiting] = OrderedDict()
         self._lock = threading.Lock()
 
-    def keep(self, purpose: str, challenge: bytes, learner: identity.Learner | None) -> str:
+    def keep(self, purpose: str, challenge: bytes, learner: identity.Learner | None, *, client: str | None = None) -> str:
+        """Keeps the challenge and returns its id. client is the address of the computer that asked for it."""
         key = secrets.token_urlsafe(24)
         now = time.monotonic()
         with self._lock:
             for old in [k for k, w in self._waiting.items() if w.expires <= now]:
                 del self._waiting[old]
+            if client is not None:
+                from_client = [k for k, w in self._waiting.items() if w.client == client]
+                for old in from_client[: max(0, len(from_client) - MAX_CHALLENGES_PER_COMPUTER + 1)]:
+                    del self._waiting[old]
             while len(self._waiting) >= MAX_CHALLENGES:
                 self._waiting.popitem(last=False)
-            self._waiting[key] = _Waiting(purpose, learner.uuid if learner else None, challenge, now + CHALLENGE_SECONDS)
+            self._waiting[key] = _Waiting(purpose, learner.uuid if learner else None, challenge, now + CHALLENGE_SECONDS, client)
         return key
 
     def take(self, key: object, purpose: str, learner: identity.Learner | None) -> bytes | None:
@@ -138,7 +148,8 @@ def _out(passkey: identity.Passkey) -> PasskeyOut:
 def _keep_challenge(
     request: Request, store: ChallengeStore, purpose: str, challenge: bytes, learner: identity.Learner | None = None
 ) -> None:
-    request.session[CHALLENGE_KEY] = store.keep(purpose, challenge, learner)
+    client = request.client.host if request.client else None
+    request.session[CHALLENGE_KEY] = store.keep(purpose, challenge, learner, client=client)
 
 
 def _take_challenge(request: Request, store: ChallengeStore, purpose: str, learner: identity.Learner | None = None) -> bytes:
@@ -212,7 +223,7 @@ def passkey_router(settings: Settings) -> APIRouter:
         response_class=Response,
         responses={**NOT_SIGNED_IN, 404: {"description": "The learner has no passkey with this id"}},
     )
-    def remove(passkeyId: str, db: Db, learner: SignedIn) -> Response:  # noqa: N803 - the name in the URL
+    def remove(passkeyId: str, db: Db, learner: RecentlySignedIn) -> Response:  # noqa: N803 - the name in the URL
         try:
             identity.remove_passkey(db, learner, passkeyId, utc_now())
         except LookupError as error:
@@ -242,7 +253,7 @@ def passkey_router(settings: Settings) -> APIRouter:
             },
         },
     )
-    def sign_in(body: SignInRequest, request: Request, response: Response, db: Db) -> Me:
+    def sign_in(body: SignInRequest, request: Request, response: Response, db: Db) -> Me | JSONResponse:
         earlier = session_token(request)
         challenge = _take_challenge(request, store, "sign_in")
         now = utc_now()
@@ -251,12 +262,13 @@ def passkey_router(settings: Settings) -> APIRouter:
             if earlier:
                 identity.end_session(db, earlier, now)  # an earlier session in this browser is closed
             token = identity.start_session(db, learner, request.headers.get("user-agent"), now, passkey_id=str(body.credential["rawId"]))
+        # The refusals are returned, not raised, so that the transaction is committed with the refusal in the audit log.
         except identity.PasskeyUnknown:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, UNKNOWN) from None
+            return JSONResponse({"detail": UNKNOWN}, status_code=status.HTTP_401_UNAUTHORIZED)
         except identity.PasskeyNotAccepted:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_ACCEPTED) from None
+            return JSONResponse({"detail": NOT_ACCEPTED}, status_code=status.HTTP_401_UNAUTHORIZED)
         except identity.SignInRefused as refusal:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, refusal.reason) from None
+            return JSONResponse({"detail": refusal.reason}, status_code=status.HTTP_401_UNAUTHORIZED)
         set_session_cookie(response, settings, token)
         return Me.of(learner)
 
