@@ -38,12 +38,6 @@ The fingerprints for the copy check are in `tools/content-fingerprints.txt`, as 
 
 When the fingerprint file has values, the guard needs the key and stops with a message if it is missing. Pull requests from forks get no Actions secrets, so the fingerprints are skipped in their check. They are checked in the merge queue before the merge, if the merge queue is turned on for `main`. On a developer's computer, the key is read from `~/.config/franca/fingerprint-key` or from the variable `FRANCA_FINGERPRINT_KEY`.
 
-### Accepted risk: the key is a repository secret
-
-`FRANCA_FINGERPRINT_KEY` is a repository secret. It is not kept in an environment that is limited to `main`, so a workflow run from any branch of this repository, or from the merge queue, can read it. A person who has the key and the public fingerprint file can test guessed sentences against the private course. Under Harden-Runner, the content guard job can reach `github.com:443` and nothing else, but a person who pushes a branch can change the workflow on it and take that step out.
-
-On 30 November 2026 the owner decided to keep the key as a repository secret and to accept this risk (whole-app audit, SUPPLY-17). With an environment limited to `main` and the merge queue, the fingerprints would no longer be checked on pushes to other branches or in pull requests, so a copied text would be found in the merge queue, after the branch with it is already public. A workflow can be run from a branch of this repository only by people with write access, and the owner decides who has that access. Pull requests from forks get no Actions secrets.
-
 To refresh the fingerprints:
 
 1. In the checkout of `franca`, run `git fetch`, so that `origin/main` is the latest public commit. The public values are read from that commit (`refs/remotes/origin/main`), not from the files in the checkout.
@@ -134,6 +128,12 @@ The command stops if `--public` is missing. With `--skip-public`, all the values
 The folders where icons and documentation screenshots may be kept are listed in `tools/content-guard-allowed-media.txt`. A file that matches one of those entries has to be a real PNG or ICO file.
 
 In the pipeline, the job "Content guard" runs two guards on the new commits: the guard of the commit under test, and the guard of the base commit with the base commit's fingerprints and allowed-media list (`tools/content-guard-from-base.sh`). Both have to pass. The script that runs the second guard is read from the base commit as well. A pull request that weakens the guard, its lists or that script is then still checked by the guard as it was. A change to `.github/workflows/content-guard.yml` itself is not caught this way, and a guard that was weakened in a merged pull request is the base for the next one, so a person reviews each change to the guard, its lists and that workflow. For this reason, a new entry in the allowed-media list and the file that it allows go in two pull requests: the entry first, and the file after the entry is merged. A fix for a guard that refuses a file by mistake is merged on its own before the file in the same way. The second guard is skipped, with a message in the log, for the weekly run and for a push that has no base commit, such as a new branch.
+
+### Accepted risk: the key is a repository secret
+
+`FRANCA_FINGERPRINT_KEY` is a repository secret. It is not kept in an environment that is limited to `main`, so a workflow run from any branch of this repository, or from the merge queue, can read it. A person who has the key and the public fingerprint file can test guessed sentences against the private course. Under Harden-Runner, the content guard job can reach `github.com:443` and nothing else, but a person who pushes a branch can change the workflow on it and take that step out.
+
+On 30 November 2026 the owner decided to keep the key as a repository secret and to accept this risk (whole-app audit, SUPPLY-17). With an environment limited to `main` and the merge queue, the fingerprints would no longer be checked on pushes to other branches or in pull requests, so a copied text would be found in the merge queue, after the branch with it is already public. A workflow can be run from a branch of this repository only by people with write access, and the owner decides who has that access. Pull requests from forks get no Actions secrets.
 
 ## If the guard stops a commit
 

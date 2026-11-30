@@ -36,20 +36,46 @@ The screen for inviting learners and for disabling or enabling them is story E02
 
 ### What a learner should know before joining
 
-Tell a friend this before they join. This is what is stored on 30 November 2026.
+Give a friend this part to read before they join, or tell them what it says. In it, "the owner" is you. It describes Franca as it is on 30 November 2026.
 
-- Their Google address is stored in Franca, with the name on their Google account, which Franca shows as their name. When they sign in, the time and the way they signed in are stored, with the browser and the kind of device they used. Their passkeys and recovery codes are stored too, in a form that cannot be used to sign in as them.
-- There are no lessons yet. When lessons are built, their study history will be stored as well, with the answers they give and the notes and goals they write. When the AI partner and speaking practice are built, recordings of their voice and the text of their conversations with the AI partner will be stored too.
-- All of this is in Franca's database on your PC. There are copies of the database in the backups on disk J:, which are kept for up to a year. The last five copies made before updates are kept on the PC. A copy is also made when you put back a backup, and it stays on the PC until you delete it.
-- No data is deleted by Franca yet. It is planned that recordings and conversations with the AI partner are deleted after 30 days, and records of sign-ins after a year at most. Until that is built, everything is kept. After data is deleted in Franca, a copy can stay in the backups for up to a year.
-- In the database you can see their Google address, and when and how they signed in. As the person who runs the PC, you could open Franca's database and read anything in it. There is nothing in Franca to prevent that.
-- When the AI partner is built, you will see how much a learner has used it and what it has cost, but not what was said. When Te controleren is built and a learner reports a problem with an exercise, you will see the report there, with the answer it is about.
-- Franca's log on the PC has a line for each request from their devices. A line has the device's tailnet address and the page or API path. Lines are kept for about eight weeks, or less when Franca is used a lot (`docs/logs.md`). When there is an error in Franca, the log can also have data from the request, such as their e-mail address.
-- Google sees when they sign in with Google, and that the app is called Franca. A sign-in with a passkey or a recovery code does not go through Google.
-- Tailscale has a list of their devices and knows when the devices are online. The log of Tailscale's program on your PC can have the internet addresses that their devices connect from. This log stays on the PC. By default it is uploaded to Tailscale, but in Franca that upload is switched off.
-- Nothing is sent to an AI provider yet, because the AI partner is not built. When it is built, what they say or write to the AI partner will be sent to the AI provider (Anthropic or Mistral), and the provider keeps it for the time in its own terms.
-- If they are a Member of your tailnet, their devices' names and when they were last online are listed in your admin console. If the machine is shared with them, you see the address they accepted the share with.
-- If they want a copy of their data, or want it deleted, they ask you. There is no way to do either in Franca yet. Both are planned. Until then their data is kept, also after you take away their access.
+#### What is stored about a learner
+
+These details about a learner are stored in Franca:
+
+- Their Google address, and the name on their Google account. That name is shown in Franca as their name. The invitation that the owner sent to the address is stored too.
+- When and how they signed in, with the web browser and the kind of device they used, such as a phone or a computer.
+- Their passkeys and recovery codes, which are ways to sign in without Google. They are stored in a form that cannot be used to sign in as the learner.
+
+There are no lessons yet. When lessons are built, their study history will be stored too, with the answers they give and the notes and goals they write. The AI partner is a planned part of Franca for practising conversations. When the AI partner and speaking practice are built, recordings of their voice and the text of their conversations with the AI partner will be stored as well.
+
+#### Where it is kept and for how long
+
+Everything is kept in Franca's database on the owner's PC. There are copies of the database in these places:
+
+- The backups, on a second disk in the PC (disk J:). They are encrypted with a password that the owner keeps, and they are kept for up to a year.
+- The last five copies made before updates of Franca, on the PC.
+- A copy made when the owner puts back a backup. It stays on the PC until the owner deletes it.
+
+Nothing is deleted by Franca yet, so everything is kept. It is planned that recordings and conversations with the AI partner are deleted after 30 days, and records of sign-ins after a year at most.
+
+Franca also has a log on the PC, with a line for each page or other request from the learner's devices. A line has the time and the part of Franca that was asked for. It also has the device's address in Tailscale's private network (see "Who can see it"), which is different from its address on the internet. A line is kept for about eight weeks at most, and for less time when Franca is used a lot or has been updated. When there is an error in Franca, its line in the log can also have data from the request, such as the learner's e-mail address.
+
+#### Who can see it
+
+- The owner can open Franca's database and the log on the PC and read anything in them, such as the learner's Google address and when and how they signed in. There is nothing in Franca to prevent that. A person who signs in to the PC with the owner's Windows account can read the same.
+- Other learners cannot see any of it. It is planned that a learner can choose to share some of their progress with another learner.
+- When the AI partner is built, the owner will see in Franca how much a learner has used it and what it has cost. What was said is not shown there, but it is in the database.
+- When the screen for checking exercises is built, a learner can report a problem with an exercise. The owner will see the report on that screen, with the answer it is about.
+- The owner adds a learner in Tailscale in one of two ways (see the next section). If the PC is shared with the learner, the owner sees in Tailscale the e-mail address they accepted the share with. If the learner is a member of the owner's private network, the owner sees the names of their devices and when they were last online.
+- Google knows when the learner signs in with Google, and that the app is called Franca. A sign-in with a passkey or a recovery code does not go through Google.
+- Tailscale is the company whose app connects the learner's devices to the PC. Tailscale has a list of the learner's devices and knows when they are online. Tailscale's program on the owner's PC keeps a log, which can have the internet address that a device connects from, such as the address of the learner's home. This log stays on the PC. By default it is sent to Tailscale, but for Franca that is switched off.
+- Nothing is sent to an AI company yet, because the AI partner is not built. When it is built, what the learner says or writes to the AI partner will be sent to the AI company (Anthropic or Mistral), which keeps it for the time in its own terms.
+
+#### Asking for a copy or for deletion
+
+A learner who wants a copy of their data, or wants it deleted, asks the owner. There is no way to do either in Franca yet, and both are planned. Until then, their data is kept, also after the owner takes away their access. After their data is deleted, a copy of it can stay in the backups for up to a year. On the PC, the copies made before updates and before a backup was put back can have it until those copies are replaced or deleted.
+
+For you as the owner, there is more about the logs in `docs/logs.md`, and about who else could reach the data in "Other ways into Franca and the PC" below.
 
 ### Friends: sharing the machine or inviting into the tailnet
 

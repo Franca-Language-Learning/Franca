@@ -13,10 +13,10 @@ This repository is public and has the app's code. The courses, pictures, sound, 
 | `speech/` | The speech runtime test of decision record 0005, and later the speech container (speech recognition and text to speech). It has its own licence, GPL-3.0-or-later |
 | `contracts/` | The API description, the pack schemas and the database schema, with their tests |
 | `packs/fixture/` | A small made-up pack (`fx`) for the tests. Real packs are kept in the private repository |
-| `tools/` | The scripts that the checks, the pipeline and the release workflow run, such as the content guard and the pin check, with their tests. The first lines of a script say what it is for |
+| `tools/` | The scripts that are run by the checks and the workflows, such as the content guard and the pin check, with their tests. The first lines of a script say what it is for |
 | `infra/` | The Docker Compose bundle, the image files, the Caddy configuration, the updater, the backup and the health monitoring, with their tests and rehearsals |
 | `installer/` | The installer for the Windows PC: a PowerShell part for Windows and a Python part that runs in the Franca system in WSL |
-| `docs/` | The owner's steps for installing and running Franca, decision records (in `docs/decisions/`) and notes for developers |
+| `docs/` | The owner's steps for installing and running Franca, and notes for developers. Decision records are in `docs/decisions/` |
 | `scripts/` | `setup`, `check` and `update-contract` |
 
 ## Working on the code
