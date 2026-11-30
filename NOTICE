@@ -13,8 +13,9 @@ Franca in this repository, both code and documentation. The speech/ folder
 is licensed under GPL-3.0-or-later instead (see speech/LICENSE). Code and
 documentation from the packages and components that Franca uses keep their
 own copyright and licence. This includes their licence texts and any text
-copied from their documentation or README files. The course material is
-kept in a private repository and is not covered by this licence.
+copied from their documentation or README files. The material taken from
+the owner's sources is kept in a private repository and is not covered by
+this licence.
 
 The licence notices of the third-party software in what Franca ships are in
 the built web client, at /THIRD-PARTY-LICENSES.txt, and in the published

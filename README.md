@@ -2,7 +2,7 @@
 
 Franca is a web app for learning languages as an adult. The first course is Dutch, in its Belgian standard form. Franca runs on one PC and is reached from other devices over Tailscale, a private network.
 
-This repository is public and has the app's code. The courses, pictures, sound, harvested texts and learner data are kept in a private repository and on the PC. See [docs/repository-split.md](docs/repository-split.md) for what goes where.
+This repository is public and has the app's code and other text written for Franca. The material taken from the owner's sources, the real language packs, pictures, sound, harvested texts and learner data are kept in a private repository and on the PC. See [docs/repository-split.md](docs/repository-split.md) for what goes where.
 
 ## Folders
 
@@ -49,6 +49,6 @@ Franca's own work in this repository is licensed under the Apache License 2.0, i
 
 The `speech/` folder, for the speech container that is still to be built, was also written by the Franca authors. It is licensed under GPL-3.0-or-later, because espeak-ng, which is used by the Piper voices, has that licence. See [speech/README.md](speech/README.md).
 
-The Apache License does not cover documentation that comes from, or belongs to, the packages and components that Franca uses. Examples are the licence texts and README files that come with a package. Text copied from a package's documentation is not covered either. That documentation keeps its own copyright and licence, as does the packages' code. Franca's course material is kept in a private repository and is not covered by the Apache License.
+The Apache License does not cover documentation that comes from, or belongs to, the packages and components that Franca uses. Examples are the licence texts and README files that come with a package. Text copied from a package's documentation is not covered either. That documentation keeps its own copyright and licence, as does the packages' code. The material taken from the owner's sources is kept in a private repository and is not covered by the Apache License.
 
 The licence notices of the third-party packages in the web client and in the container images are described in [docs/verifying-releases.md](docs/verifying-releases.md#licence-notices).
