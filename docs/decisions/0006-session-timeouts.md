@@ -28,7 +28,7 @@ Franca is used on the learners' own devices, over the owner's private network (T
 
 The difference from NIST's level 2 figures is made up for in these ways:
 
-- Some steps need a sign-in in the last 15 minutes: adding or removing a passkey, making new recovery codes, signing out other devices and inviting a learner (ASVS 7.5.1 and 7.5.2).
+- Some steps need a sign-in in the last 15 minutes: adding or removing a passkey, making new recovery codes, signing out other devices, inviting a learner, withdrawing an invitation, and disabling or enabling a learner (ASVS 7.5.1 and 7.5.2). The last three were added on 1 December 2026 (decision record [0008](0008-learner-routes.md)).
 - On the "Your devices" page the learner can see their sessions and sign out the ones they do not recognise.
 - When a learner is disabled, all of their sessions are ended, and they stay ended if the learner is enabled again. Until the owner has a page for this (story E02-008), a learner can only be disabled in the database, and their sessions are ended the next time one of them is used.
 - The session cookie cannot be read by scripts on the page and is not sent with requests that other sites start. Only a hash of the token is stored.

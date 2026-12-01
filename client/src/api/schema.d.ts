@@ -400,6 +400,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraws an open invitation (owner only)
+         * @description The owner withdraws an open invitation, so that it cannot be used. The invitation is named by its id, and
+         *     the e-mail address is not in the path or in the logs. A request for an invitation that is accepted, withdrawn
+         *     or expired gets 404. The step needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery
+         *     token. Story E02-008.
+         */
+        delete: operations["withdrawInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/learners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The learners of this installation (owner only)
+         * @description The owner and the learners who accepted an invitation, with their status. Story E02-008.
+         */
+        get: operations["listLearners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/learners/{learnerUuid}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disables a learner (owner only)
+         * @description The owner disables a learner, who then cannot sign in. The learner's sessions on all of their devices are
+         *     ended at once. The request is idempotent, so disabling a learner who is disabled already gets 204. It needs a
+         *     sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story E02-008.
+         */
+        post: operations["disableLearner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/learners/{learnerUuid}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enables a learner who was disabled (owner only)
+         * @description The owner enables a learner again. The sessions that were ended when the learner was disabled stay ended,
+         *     and the learner has to sign in again. The request is idempotent, so enabling a learner who is active gets 204.
+         *     It needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story E02-008.
+         */
+        post: operations["enableLearner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lesson-runs/{runUuid}": {
         parameters: {
             query?: never;
@@ -1640,7 +1727,15 @@ export interface components {
          *           "createdAt": "2026-12-01T09:00:00.000Z",
          *           "email": "partner@example.org",
          *           "expiresAt": "2026-12-15T09:00:00.000Z",
+         *           "id": 7,
          *           "status": "open"
+         *         },
+         *         {
+         *           "createdAt": "2026-11-20T18:30:00.000Z",
+         *           "email": "friend@example.org",
+         *           "expiresAt": "2026-12-04T18:30:00.000Z",
+         *           "id": 5,
+         *           "status": "accepted"
          *         }
          *       ]
          *     }
@@ -1655,6 +1750,7 @@ export interface components {
          *       "createdAt": "2026-12-01T09:00:00.000Z",
          *       "email": "partner@example.org",
          *       "expiresAt": "2026-12-15T09:00:00.000Z",
+         *       "id": 7,
          *       "status": "open"
          *     }
          */
@@ -1665,8 +1761,17 @@ export interface components {
             email: string;
             /** Expiresat */
             expiresAt: string;
-            /** Status */
-            status: string;
+            /**
+             * Id
+             * @description The invitation's id, by which the owner withdraws it
+             */
+            id: number;
+            /**
+             * Status
+             * @description An invitation is open until it is accepted or withdrawn, and for 14 days at most
+             * @enum {string}
+             */
+            status: "open" | "accepted" | "withdrawn" | "expired";
         };
         /**
          * InvitationRequest
@@ -1734,6 +1839,76 @@ export interface components {
              * @enum {string}
              */
             kind: "later";
+        };
+        /**
+         * LearnerList
+         * @example {
+         *       "learners": [
+         *         {
+         *           "createdAt": "2026-11-12T08:30:00.000Z",
+         *           "displayName": "Alex",
+         *           "email": "owner@example.org",
+         *           "role": "owner",
+         *           "status": "active",
+         *           "uuid": "2f7e4c1a-9b3d-4e5f-8a6b-7c8d9e0f1a2b"
+         *         },
+         *         {
+         *           "createdAt": "2026-11-20T19:05:00.000Z",
+         *           "displayName": "Sam",
+         *           "email": "partner@example.org",
+         *           "role": "learner",
+         *           "status": "active",
+         *           "uuid": "7c6b5a49-3827-4165-9f0e-d1c2b3a49586"
+         *         },
+         *         {
+         *           "createdAt": "2026-11-21T10:15:00.000Z",
+         *           "displayName": "Robin",
+         *           "email": null,
+         *           "role": "learner",
+         *           "status": "disabled",
+         *           "uuid": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+         *         }
+         *       ]
+         *     }
+         */
+        LearnerList: {
+            /**
+             * Learners
+             * @description The owner and the other learners, the owner first
+             */
+            learners: components["schemas"]["LearnerOut"][];
+        };
+        /** LearnerOut */
+        LearnerOut: {
+            /**
+             * Createdat
+             * Format: date-time
+             * @description UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+             */
+            createdAt: string;
+            /** Displayname */
+            displayName: string;
+            /**
+             * Email
+             * @description The address of the learner's Google account, or null when they have none. Only the owner can see it.
+             */
+            email: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "learner";
+            /**
+             * Status
+             * @description A disabled learner cannot sign in
+             * @enum {string}
+             */
+            status: "active" | "disabled";
+            /**
+             * Uuid
+             * @description The learner's UUID, by which the owner disables or enables them
+             */
+            uuid: string;
         };
         /**
          * Lesson
@@ -4888,6 +5063,207 @@ export interface operations {
             };
             /** @description The learner signed in more than 15 minutes ago (sign-in-again), or is not the owner */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdrawInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The invitation's id from listInvitations */
+                invitationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner is not the owner (whatever the id in the path), or signed in more than 15 minutes ago (sign-in-again) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no open invitation with this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listLearners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnerList"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only the owner can see the learners */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    disableLearner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The learner's UUID from listLearners */
+                learnerUuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner is not the owner (whatever the id in the path), or signed in more than 15 minutes ago (sign-in-again) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no learner with this UUID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner is the owner, whose status cannot be changed (owner-cannot-be-disabled) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enableLearner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The learner's UUID from listLearners */
+                learnerUuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner is not the owner (whatever the id in the path), or signed in more than 15 minutes ago (sign-in-again) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no learner with this UUID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The learner is the owner, whose status cannot be changed (owner-cannot-be-disabled) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

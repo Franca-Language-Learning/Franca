@@ -4,7 +4,7 @@ handler does. Used by the contract tests (test_m1_contract.py) and the stub test
 A route that is added needs its path values here, and its request body in BODIES under the name of its schema.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +36,8 @@ PATHS = {
     "cardId": "41",
     "passkeyId": "fixture-passkey",
     "sessionId": "1",
+    "learnerUuid": "7c6b5a49-3827-4165-9f0e-d1c2b3a49586",
+    "invitationId": "7",
 }
 
 QUERIES: dict[str, dict[str, str]] = {
@@ -96,8 +98,9 @@ def client_for(database_path: Path) -> FrancaTestClient:
     return FrancaTestClient(create_app(settings), base_url=ORIGIN)
 
 
-def sign_in(client: TestClient, database_path: Path, email: str = OWNER_EMAIL) -> identity.Learner:
-    """Signs a learner in on the client. The owner signs in first; another address is invited by the owner."""
+def sign_in(client: TestClient, database_path: Path, email: str = OWNER_EMAIL, *, minutes_ago: int = 0) -> identity.Learner:
+    """Signs a learner in on the client. The owner signs in first; another address is invited by the owner. With
+    minutes_ago, the session was started that many minutes in the past."""
     now = datetime.now(UTC)
     engine = db.make_engine(database_path)
     with engine.begin() as connection:
@@ -110,15 +113,15 @@ def sign_in(client: TestClient, database_path: Path, email: str = OWNER_EMAIL) -
             learner = identity.sign_in_with_google(
                 connection, subject="g-" + email, email=email, email_verified=True, name="Learner", owner_email=OWNER_EMAIL, now=now
             )
-        token = identity.start_session(connection, learner, "pytest", now)
+        token = identity.start_session(connection, learner, "pytest", now - timedelta(minutes=minutes_ago))
     engine.dispose()
     client.cookies.set(cookie_name(SESSION_COOKIE, secure=True), token)
     return learner
 
 
-def signed_in_client(database_path: Path, email: str = OWNER_EMAIL) -> FrancaTestClient:
+def signed_in_client(database_path: Path, email: str = OWNER_EMAIL, *, minutes_ago: int = 0) -> FrancaTestClient:
     client = client_for(database_path)
-    sign_in(client, database_path, email)
+    sign_in(client, database_path, email, minutes_ago=minutes_ago)
     return client
 
 

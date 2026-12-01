@@ -137,7 +137,15 @@ def test_the_routes_that_existed_before_m1_are_unchanged() -> None:
         "/api/v1/sessions/{sessionId}",
     }
     m1 = {path for _method, path, *_ in M1_OPERATIONS.values()}
-    assert set(SPEC["paths"]) == before_m1 | m1
+    # Added after the freeze for the owner's screen for learners (story E02-008, decision record 0008), and covered by
+    # test_learner_routes_contract.py.
+    after_freeze = {
+        "/api/v1/learners",
+        "/api/v1/learners/{learnerUuid}/disable",
+        "/api/v1/learners/{learnerUuid}/enable",
+        "/api/v1/invitations/{invitationId}",
+    }
+    assert set(SPEC["paths"]) == before_m1 | m1 | after_freeze
 
 
 # --- input that the database would refuse is refused by the API
