@@ -99,7 +99,7 @@ After a successful night, with or without a new release, the containers of the b
 
 The updater cannot replace the socket proxy or its own container itself, because it reaches Docker through the socket proxy, and because stopping its container would end it halfway. For that reason the hand-over container reaches Docker through Docker's socket, and it has no network. The updater can start a container like that through the socket proxy anyway, so the updater has no more power than before.
 
-When a new image of the backup or the updater does not start, the old image is written back to `.env` and started again. The result of the night is then `partly-updated`, and the owner is sent an alert. The release itself stays installed. A container that was left on an old image is compared again the next night.
+When a new image of the backup or the updater does not start, the old image is written back to `.env` and started again. The result of the night is then `partly-updated`, and the owner is sent an alert. The release itself stays installed. The new image of that part is tried again with the next release that has one. A backup that was still running, or an updater image in which the hand-over container could not run at all, is tried again the next night, because `.env` still names the new image.
 
 The socket proxy's image is named in `compose.yaml`, not in the release, and the updater does not change `compose.yaml`. A new socket proxy image is therefore installed when the owner runs the installer again. A backlog story is to name `compose.yaml` in each release (audit finding OPS-08).
 
