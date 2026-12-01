@@ -42,14 +42,19 @@ SELECT DISTINCT sha256 FROM catalogue_version_media
 UNION SELECT media_sha256 FROM library_item WHERE media_sha256 IS NOT NULL
 UNION SELECT vtt_sha256 FROM library_caption_track"""
 
-RIGHTS_FROZEN_HEAD = """CREATE TRIGGER catalogue_media_asset_rights_frozen BEFORE UPDATE OF rights_scope, licence_code ON catalogue_media_asset
+RIGHTS_FROZEN_WITH_PHOTOS = """CREATE TRIGGER catalogue_media_asset_rights_frozen BEFORE UPDATE OF rights_scope, licence_code ON catalogue_media_asset
 WHEN EXISTS (SELECT 1 FROM catalogue_version_media vm JOIN catalogue_pack_version v USING (pack_version_id)
              WHERE vm.sha256 = OLD.sha256 AND v.status <> 'importing')
-"""
-RIGHTS_FROZEN_PHOTOS = """  OR EXISTS (SELECT 1 FROM catalogue_version_photo vp JOIN catalogue_pack_version v USING (pack_version_id)
+  OR EXISTS (SELECT 1 FROM catalogue_version_photo vp JOIN catalogue_pack_version v USING (pack_version_id)
              WHERE vp.sha256 = OLD.sha256 AND v.status <> 'importing')
-"""
-RIGHTS_FROZEN_TAIL = """  OR (NEW.rights_scope = 'shareable' AND (SELECT shareable FROM catalogue_licence WHERE licence_code = NEW.licence_code) = 0)
+  OR (NEW.rights_scope = 'shareable' AND (SELECT shareable FROM catalogue_licence WHERE licence_code = NEW.licence_code) = 0)
+BEGIN
+    SELECT RAISE(ABORT, 'the rights of this file cannot be changed');
+END"""
+RIGHTS_FROZEN_WITHOUT_PHOTOS = """CREATE TRIGGER catalogue_media_asset_rights_frozen BEFORE UPDATE OF rights_scope, licence_code ON catalogue_media_asset
+WHEN EXISTS (SELECT 1 FROM catalogue_version_media vm JOIN catalogue_pack_version v USING (pack_version_id)
+             WHERE vm.sha256 = OLD.sha256 AND v.status <> 'importing')
+  OR (NEW.rights_scope = 'shareable' AND (SELECT shareable FROM catalogue_licence WHERE licence_code = NEW.licence_code) = 0)
 BEGIN
     SELECT RAISE(ABORT, 'the rights of this file cannot be changed');
 END"""
@@ -72,7 +77,10 @@ WHEN NEW.status = 'active' AND NEW.distribution = 'shareable'
 BEGIN
     SELECT RAISE(ABORT, 'a shareable pack version uses private media');
 END"""
-MEDIA_TRIGGERS = ("catalogue_media_asset_rights_frozen", "catalogue_pack_version_shareable_media")
+DROP_MEDIA_TRIGGERS = (
+    "DROP TRIGGER catalogue_media_asset_rights_frozen",
+    "DROP TRIGGER catalogue_pack_version_shareable_media",
+)
 
 
 def upgrade() -> None:
@@ -82,18 +90,18 @@ def upgrade() -> None:
     connection.exec_driver_sql("DROP VIEW catalogue_media_in_use")
     connection.exec_driver_sql(VERSION_PHOTO)
     connection.exec_driver_sql(MEDIA_IN_USE_WITH_PHOTOS)
-    for trigger in MEDIA_TRIGGERS:
-        connection.exec_driver_sql(f"DROP TRIGGER {trigger}")
-    connection.exec_driver_sql(RIGHTS_FROZEN_HEAD + RIGHTS_FROZEN_PHOTOS + RIGHTS_FROZEN_TAIL)
+    for statement in DROP_MEDIA_TRIGGERS:
+        connection.exec_driver_sql(statement)
+    connection.exec_driver_sql(RIGHTS_FROZEN_WITH_PHOTOS)
     connection.exec_driver_sql(SHAREABLE_MEDIA_WITH_PHOTOS)
 
 
 def downgrade() -> None:
     # The check of focus_end names focus_start, so focus_end is dropped first. The focus of each example is lost.
     connection = op.get_bind()
-    for trigger in MEDIA_TRIGGERS:
-        connection.exec_driver_sql(f"DROP TRIGGER {trigger}")
-    connection.exec_driver_sql(RIGHTS_FROZEN_HEAD + RIGHTS_FROZEN_TAIL)
+    for statement in DROP_MEDIA_TRIGGERS:
+        connection.exec_driver_sql(statement)
+    connection.exec_driver_sql(RIGHTS_FROZEN_WITHOUT_PHOTOS)
     connection.exec_driver_sql(SHAREABLE_MEDIA_WITHOUT_PHOTOS)
     connection.exec_driver_sql("DROP VIEW catalogue_media_in_use")
     connection.exec_driver_sql("DROP VIEW catalogue_version_photo")
