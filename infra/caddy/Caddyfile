@@ -71,10 +71,38 @@
 	}
 }
 
+# The headers of the media files of packs (story E01-026). They are sent with the security headers above, and the
+# Content-Security-Policy here replaces the one above on the media route. A pack can have SVG pictures and PDF files, and
+# an SVG file can have a script in it. With sandbox and no allow- flags, a media file that is opened on its own is shown
+# in a sandbox: its scripts are not run, and its origin is not Franca's, so it cannot use the learner's session. An SVG
+# in an <img> element runs no script in any case. The pictures, audio and video in a media file may come from Franca's
+# origin. An SVG file may have pictures in data: addresses and inline styles, which cannot run code. Anything else is
+# refused by default-src 'none'.
+# PDF files are sent as downloads and are opened in the PC's own PDF reader, because the PDF viewer in Chromium does not
+# open a PDF in a sandbox. The reasons are in docs/decisions/0012-media-sandbox.md.
+# The snippet is imported in (franca) next to the security headers, and not in the handle block for /api. Caddy puts a
+# header directive with a path matcher before one without, and of two deferred header directives, the headers of the
+# first one are written last. The media policy then replaces the general one. Inside the handle block, it would be the
+# other way round. infra/tests/test_security_headers.py checks this snippet, and client/build/security-headers.ts sends
+# the same headers in the browser tests.
+(media_headers) {
+	@media path /api/v1/media/*
+	header @media {
+		defer
+		Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+	}
+	header @media {
+		defer
+		match header Content-Type application/pdf
+		Content-Disposition attachment
+	}
+}
+
 (franca) {
 	encode zstd gzip
 
 	import security_headers
+	import media_headers
 	# An error, such as a 502 while the app restarts, is answered here, and the answer has the security headers too.
 	handle_errors {
 		import security_headers

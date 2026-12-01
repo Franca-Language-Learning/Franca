@@ -11,8 +11,11 @@ element, so the file is large enough that a browser asks for later parts with ra
 64 pixels of one colour, encoded with libvpx; their bytes are below.
 
 Run as a script, it stores the video in the media store of the settings in the environment and puts it into the active
-version of fx, adding a pack and a version when there are none. It prints the video's SHA-256. The browser tests run it
-(client/e2e/media.spec.ts).
+version of fx, adding a pack and a version when there are none. It prints the video's SHA-256. Other files can be given
+as pairs of a path and a MIME type, and are stored with the video. Their SHA-256 values are printed after the video's,
+one on each line:  python tests/media_fixture.py picture.svg image/svg+xml
+The browser tests run it (client/e2e/media.spec.ts). They write the SVG and PDF files of story E01-026 themselves,
+because the content guard refuses media files in the repository.
 """
 
 import io
@@ -194,9 +197,18 @@ def fixture_video(seconds: int = SECONDS, padding_bytes: int = PADDING_BYTES) ->
 
 def store_fixture_video(connection: Connection, store: MediaStore) -> str:
     """Stores the fixture video and puts it into the active version of fx. Gives its SHA-256."""
-    data = fixture_video()
-    stored = store.add(io.BytesIO(data))
-    video = MediaFile(stored.sha256, "video/webm", stored.byte_size, SECONDS * 1000)
+    return store_fixture_files(connection, store, [])[0]
+
+
+def store_fixture_files(connection: Connection, store: MediaStore, files: Sequence[tuple[bytes, str]]) -> list[str]:
+    """Stores the fixture video and the files, given as their bytes and MIME type, and puts them into the active version
+    of fx. Gives their SHA-256 values, the video's first. Content rows can be added to a version only while it is being
+    imported, so the files are put into the version that is made with the video."""
+    media = [(fixture_video(), "video/webm", SECONDS * 1000), *((data, mime, None) for data, mime in files)]
+    stored = []
+    for data, mime, duration_ms in media:
+        found = store.add(io.BytesIO(data))
+        stored.append(MediaFile(found.sha256, mime, found.byte_size, duration_ms))
     active = connection.execute(
         text(
             "SELECT v.pack_version_id FROM catalogue_pack_version v JOIN catalogue_pack p USING (pack_id) "
@@ -204,27 +216,32 @@ def store_fixture_video(connection: Connection, store: MediaStore) -> str:
         ),
         {"language": LANGUAGE},
     ).scalar()
-    in_use = connection.execute(
-        text("SELECT 1 FROM catalogue_version_media WHERE pack_version_id = :version AND sha256 = :sha256"),
-        {"version": active, "sha256": video.sha256},
-    ).scalar()
+    in_use = set(
+        connection.execute(
+            text("SELECT sha256 FROM catalogue_version_media WHERE pack_version_id = :version"), {"version": active}
+        ).scalars()
+    )
+    missing = [file for file in stored if file.sha256 not in in_use]
     if active is None:
-        add_pack_version(connection, "0.0.1", [video])
-    elif in_use is None:
-        # A version's own row is frozen after import, but its content rows are not, so the video can be added to the
-        # version that another browser test may have loaded, and that version stays as it was.
-        add_media(connection, active, [video])
-    return video.sha256
+        add_pack_version(connection, "0.0.1", missing)
+    elif missing:
+        raise RuntimeError(
+            "The active version of fx was made without these media files. Run this helper before the other browser tests "
+            "make a version, or remove the test database."
+        )
+    return [file.sha256 for file in stored]
 
 
-def main() -> None:
-    """Browser tests in other projects run at the same moment, so an insert that loses a race is tried again."""
+def main(argv: Sequence[str] = sys.argv) -> None:
+    """Stores the fixture video and the files given as pairs of a path and a MIME type in argv. Browser tests in other
+    projects run at the same moment, so an insert that loses a race is tried again."""
+    files = [(Path(path).read_bytes(), mime) for path, mime in zip(argv[1::2], argv[2::2], strict=True)]
     settings = load_settings()
     engine = make_engine(settings.database_path)
     for attempt in range(3):
         try:
             with engine.begin() as connection:
-                print(store_fixture_video(connection, MediaStore(Path(settings.media_path))))
+                print("\n".join(store_fixture_files(connection, MediaStore(Path(settings.media_path)), files)))
             return
         except IntegrityError:
             if attempt == 2:

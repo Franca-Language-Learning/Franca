@@ -1,5 +1,5 @@
 """A check of the security headers that Franca sends (story E02-004), against the list that securityheaders.com grades
-and the policy of the story.
+and the policy of the story, and of the sandbox policy for media files (story E01-026).
 
 securityheaders.com cannot reach Franca, because Franca is on a private tailnet, so the site's A-grade list is checked
 here instead. For grade A, Content-Security-Policy, Strict-Transport-Security, X-Frame-Options, X-Content-Type-Options,
@@ -13,12 +13,18 @@ test_security_headers.py. In the Container bundle job, the headers that the runn
 (infra/tests/test-bundle.sh). From the repository root:
     curl -sS -D - -o /dev/null http://127.0.0.1:8080/ | python3 -I infra/tests/security_headers.py
 
+The media files of packs are served under /api/v1/media/ with another Content-Security-Policy, from the (media_headers)
+snippet. It has sandbox with no allow- flags, so that a script in an SVG file cannot run on Franca's origin
+(docs/decisions/0012-media-sandbox.md). The answers of the media route are checked with --media:
+    curl -sS -D - -o /dev/null http://127.0.0.1:8080/api/v1/media/<sha256>?... | python3 -I infra/tests/security_headers.py --media
+
 It uses the standard library only, so that it runs with the runner's Python.
 """
 
 import re
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
 A_GRADE_HEADERS = (
     "content-security-policy",
@@ -62,16 +68,28 @@ STYLE_HASH = re.compile(r"'sha(256|384|512)-[A-Za-z0-9+/]+={0,2}'")
 # Permissions-Policy: the microphone for Franca's own pages (the speaking tasks of M2), and no camera or location.
 PERMISSIONS = {"camera": "()", "geolocation": "()", "microphone": "(self)"}
 
+# The media policy (story E01-026). It has sandbox with no allow- flags, and default-src and frame-ancestors are 'none'.
+# Pictures, audio and video in a media file may come from Franca's origin, an SVG file may have pictures in data:
+# addresses, and its styles may be inline. Any other directive has to be 'none'.
+MEDIA_REQUIRED_DIRECTIVES = {"default-src": "'none'", "frame-ancestors": "'none'"}
+MEDIA_SOURCES = {
+    "img-src": {"'self'", "'none'", "data:"},
+    "media-src": {"'self'", "'none'"},
+    "style-src": {"'self'", "'none'", "'unsafe-inline'"},
+}
+
 ONE_YEAR = 31_536_000
 SOFTWARE_HEADERS = ("server", "x-powered-by")
 
 
-def problems(headers: Mapping[str, str]) -> list[str]:
+def problems(headers: Mapping[str, str], *, media: bool = False) -> list[str]:
     """What is wrong with the headers, as sentences. The names in `headers` are in lower case. An empty list means that
-    the headers pass the A-grade list and the story's policy."""
+    the headers pass the A-grade list and the story's policy. With media=True, the Content-Security-Policy is checked
+    against the media policy instead."""
     found = [f"The {name} header is missing." for name in (*A_GRADE_HEADERS, *CROSS_ORIGIN_HEADERS) if name not in headers]
     if "content-security-policy" in headers:
-        found += [f"Content-Security-Policy: {problem}" for problem in _csp_problems(headers["content-security-policy"])]
+        check = _media_csp_problems if media else _csp_problems
+        found += [f"Content-Security-Policy: {problem}" for problem in check(headers["content-security-policy"])]
     if "strict-transport-security" in headers:
         found += _hsts_problems(headers["strict-transport-security"])
     found += [
@@ -85,13 +103,19 @@ def problems(headers: Mapping[str, str]) -> list[str]:
     return found
 
 
-def _csp_problems(policy: str) -> list[str]:
+def _directives(policy: str) -> dict[str, list[str]]:
+    """The directives of a policy with their values, in the order of the policy. The names are in lower case."""
     directives: dict[str, list[str]] = {}
     for part in policy.split(";"):
         if part.strip():
             name, *sources = part.split()
             # A browser uses the first of two directives with the same name.
             directives.setdefault(name.lower(), sources)
+    return directives
+
+
+def _csp_problems(policy: str) -> list[str]:
+    directives = _directives(policy)
     found = []
     for name, wanted in REQUIRED_DIRECTIVES.items():
         value = " ".join(directives[name]) if name in directives else "missing"
@@ -117,6 +141,24 @@ def _csp_problems(policy: str) -> list[str]:
     return found
 
 
+def _media_csp_problems(policy: str) -> list[str]:
+    directives = _directives(policy)
+    if "sandbox" in directives:
+        found = [f"sandbox allows {flag}." for flag in directives["sandbox"]]
+    else:
+        found = ["sandbox is missing, so a media file that is opened on its own runs on Franca's origin."]
+    for name, wanted in MEDIA_REQUIRED_DIRECTIVES.items():
+        value = " ".join(directives[name]) if name in directives else "missing"
+        if value != wanted:
+            found.append(f"{name} is not {wanted} but {value}.")
+    for name, sources in directives.items():
+        if name in MEDIA_SOURCES:
+            found += [f"{name} allows {source}." for source in sources if source not in MEDIA_SOURCES[name]]
+        elif name not in ("sandbox", *MEDIA_REQUIRED_DIRECTIVES) and sources != ["'none'"]:
+            found.append(f"{name} is not 'none' but {' '.join(sources)}.")
+    return found
+
+
 def _hsts_problems(value: str) -> list[str]:
     match = re.search(r"(?:^|;)\s*max-age=(\d+)\s*(?:;|$)", value, re.IGNORECASE)
     if match is None or int(match.group(1)) < ONE_YEAR:
@@ -136,11 +178,11 @@ def _permissions_problems(value: str) -> list[str]:
     ]
 
 
-def snippet(caddyfile: str) -> str:
-    """The text of the (security_headers) snippet in the Caddyfile, from its first line to its closing brace."""
-    match = re.search(r"^\(security_headers\) \{\n.*?^\}$", caddyfile, re.MULTILINE | re.DOTALL)
+def snippet(caddyfile: str, name: str = "security_headers") -> str:
+    """The text of a snippet in the Caddyfile, from its first line to its closing brace."""
+    match = re.search(rf"^\({re.escape(name)}\) \{{\n.*?^\}}$", caddyfile, re.MULTILINE | re.DOTALL)
     if match is None:
-        raise ValueError("The Caddyfile has no (security_headers) snippet.")
+        raise ValueError(f"The Caddyfile has no ({name}) snippet.")
     return match.group(0)
 
 
@@ -149,6 +191,43 @@ def caddyfile_headers(caddyfile: str) -> dict[str, str]:
     removes a header, and is left out."""
     lines = re.findall(r'^\s*([A-Za-z][A-Za-z0-9-]*)\s+(?:"((?:[^"\\]|\\.)*)"|(\S+))\s*$', snippet(caddyfile), re.MULTILINE)
     return {name.lower(): quoted or bare for name, quoted, bare in lines if name != "header"}
+
+
+@dataclass(frozen=True)
+class MediaHeaders:
+    """The headers of the (media_headers) snippet: the path of the media route, the headers of its answers, and the
+    headers that are added when the answer has a Content-Type, by that Content-Type."""
+
+    path: str
+    headers: dict[str, str]
+    when_content_type: dict[str, dict[str, str]] = field(default_factory=dict)
+
+
+MEDIA_MATCHER = re.compile(r"^\t@media path (\S+)$", re.MULTILINE)
+HEADER_BLOCK = re.compile(r"^\theader @media \{\n(.*?)^\t\}$", re.MULTILINE | re.DOTALL)
+CONTENT_TYPE_MATCH = re.compile(r"^\s*match header Content-Type (\S+)$", re.MULTILINE)
+HEADER_LINE = re.compile(r'^\s*([A-Za-z][A-Za-z0-9-]*)\s+(?:"((?:[^"\\]|\\.)*)"|(\S+))\s*$', re.MULTILINE)
+
+
+def media_headers(caddyfile: str) -> MediaHeaders:
+    """The headers that the (media_headers) snippet adds to the answers of the media route. The snippet has the named
+    matcher @media with one path, and header blocks for @media. A block with `match header Content-Type <type>` is
+    for answers with that Content-Type."""
+    text = snippet(caddyfile, "media_headers")
+    path = MEDIA_MATCHER.search(text)
+    if path is None:
+        raise ValueError("The (media_headers) snippet has no @media matcher with a path.")
+    always: dict[str, str] = {}
+    by_type: dict[str, dict[str, str]] = {}
+    for block in HEADER_BLOCK.findall(text):
+        content_type = CONTENT_TYPE_MATCH.search(block)
+        lines = HEADER_LINE.findall(CONTENT_TYPE_MATCH.sub("", block))
+        headers = {name: quoted or bare for name, quoted, bare in lines}
+        if content_type is None:
+            always |= headers
+        else:
+            by_type.setdefault(content_type.group(1), {}).update(headers)
+    return MediaHeaders(path.group(1), always, by_type)
 
 
 def response_headers(response: str) -> dict[str, str]:
@@ -165,13 +244,15 @@ def response_headers(response: str) -> dict[str, str]:
 
 def main(argv: Sequence[str]) -> int:
     """Reads the response headers from standard input and checks them. Prints the result and returns the exit code: 0
-    when there is no problem, 1 otherwise. argv is not used; it is there for the same form as the other checks."""
-    del argv
-    found = problems(response_headers(sys.stdin.read()))
+    when there is no problem, 1 otherwise. With --media, the headers are checked against the media policy."""
+    media = "--media" in argv[1:]
+    found = problems(response_headers(sys.stdin.read()), media=media)
     if found:
         print("\n".join(found))
         return 1
-    print("The security headers pass the A-grade list.")
+    print(
+        "The media headers pass the A-grade list and have the sandbox policy." if media else "The security headers pass the A-grade list."
+    )
     return 0
 
 

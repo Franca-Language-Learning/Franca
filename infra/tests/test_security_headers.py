@@ -1,8 +1,9 @@
-"""Tests for the check of the security headers (security_headers.py, story E02-004).
+"""Tests for the check of the security headers (security_headers.py, stories E02-004 and E01-026).
 
 securityheaders.com cannot reach Franca on a private tailnet, so the headers are checked against the list that the site
 grades. The first tests check the headers in the Caddyfile. The Container bundle job runs the same check on the headers
-that the running Caddy sends (test-bundle.sh). The other tests give the check headers written by hand.
+that the running Caddy sends (test-bundle.sh). The other tests give the check headers written by hand. The tests of the
+media headers, which have a sandbox policy for the files of packs (story E01-026), are at the end.
 """
 
 import io
@@ -81,9 +82,10 @@ def test_both_sites_send_the_security_headers() -> None:
 
 
 def test_the_security_headers_are_written_in_one_place() -> None:
-    # Outside the snippet, a header of the list would be a second source, and the two could disagree.
+    # Outside the snippet, a header of the list would be a second source, and the two could disagree. The media policy
+    # in the (media_headers) snippet is the one exception, and its tests are below.
     caddyfile = CADDYFILE.read_text()
-    rest = caddyfile.replace(security_headers.snippet(caddyfile), "")
+    rest = caddyfile.replace(security_headers.snippet(caddyfile), "").replace(security_headers.snippet(caddyfile, "media_headers"), "")
     server_code = "\n".join(path.read_text() for path in (ROOT / "server" / "src").rglob("*.py"))
     for name in GOOD:
         pattern = re.compile(rf"^[^#\n]*\b{re.escape(name)}\b", re.IGNORECASE | re.MULTILINE)
@@ -303,3 +305,142 @@ def test_main_returns_1_and_prints_the_problems(monkeypatch: pytest.MonkeyPatch,
     printed = capsys.readouterr().out.splitlines()
     assert "The content-security-policy header is missing." in printed
     assert "The x-frame-options header is missing." not in printed
+
+
+# --- The media headers (story E01-026)
+
+MEDIA_CSP = "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+MEDIA_GOOD = {**GOOD, "content-security-policy": MEDIA_CSP}
+
+
+def with_media_csp(old: str, new: str) -> dict[str, str]:
+    """The good media headers with one part of the media policy replaced."""
+    assert old in MEDIA_CSP
+    return {**MEDIA_GOOD, "content-security-policy": MEDIA_CSP.replace(old, new)}
+
+
+def test_the_caddyfile_media_policy_passes_the_media_check() -> None:
+    caddyfile = CADDYFILE.read_text()
+    media = security_headers.media_headers(caddyfile)
+    headers = security_headers.caddyfile_headers(caddyfile) | {name.lower(): value for name, value in media.headers.items()}
+
+    assert security_headers.problems(headers, media=True) == []
+
+
+def test_the_media_headers_are_for_the_media_route() -> None:
+    media = security_headers.media_headers(CADDYFILE.read_text())
+
+    assert media.path == "/api/v1/media/*"
+
+
+def test_pdf_files_are_sent_as_downloads() -> None:
+    # The PDF viewer of Chromium does not open a PDF in a sandbox (docs/decisions/0012-media-sandbox.md).
+    media = security_headers.media_headers(CADDYFILE.read_text())
+
+    assert media.when_content_type == {"application/pdf": {"Content-Disposition": "attachment"}}
+
+
+def test_the_media_headers_are_imported_in_the_sites_and_not_in_a_handle_block() -> None:
+    # Caddy sorts a header directive with a path matcher before one without, and of two deferred header directives the
+    # first one writes its headers last. The media policy then replaces the general one. In a handle block, the media
+    # headers would be written first and the general policy would replace them.
+    caddyfile = CADDYFILE.read_text()
+    franca = re.search(r"^\(franca\) \{\n(.*?)^\}", caddyfile, re.MULTILINE | re.DOTALL)
+    assert franca, "the Caddyfile has no (franca) snippet"
+
+    assert re.findall(r"^(\s*)import media_headers$", franca.group(1), re.MULTILINE) == ["\t"]
+    assert re.search(r"^\t@media path /api/v1/media/\*$", security_headers.snippet(caddyfile, "media_headers"), re.MULTILINE)
+
+
+def test_the_good_media_headers_have_no_problem() -> None:
+    assert security_headers.problems(MEDIA_GOOD, media=True) == []
+
+
+def test_the_general_policy_is_a_problem_for_media() -> None:
+    assert security_headers.problems(GOOD, media=True) == [
+        "Content-Security-Policy: sandbox is missing, so a media file that is opened on its own runs on Franca's origin.",
+        "Content-Security-Policy: default-src is not 'none' but 'self'.",
+        "Content-Security-Policy: script-src is not 'none' but 'self'.",
+        "Content-Security-Policy: connect-src is not 'none' but 'self'.",
+        "Content-Security-Policy: form-action is not 'none' but 'self'.",
+        "Content-Security-Policy: require-trusted-types-for is not 'none' but 'script'.",
+    ]
+
+
+@pytest.mark.parametrize("flag", ["allow-scripts", "allow-same-origin", "allow-top-navigation", "allow-popups", "allow-forms"])
+def test_a_sandbox_that_allows_anything_is_a_problem(flag: str) -> None:
+    assert security_headers.problems(with_media_csp("sandbox;", f"sandbox {flag};"), media=True) == [
+        f"Content-Security-Policy: sandbox allows {flag}."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        ("default-src 'none'", "default-src 'self'", "default-src is not 'none' but 'self'."),
+        ("; frame-ancestors 'none'", "", "frame-ancestors is not 'none' but missing."),
+        ("media-src 'self'", "media-src 'self' https:", "media-src allows https:."),
+        ("img-src 'self' data:", "img-src 'self' data: blob:", "img-src allows blob:."),
+        (
+            "style-src 'unsafe-inline'",
+            "style-src 'unsafe-inline' https://styles.example.org",
+            "style-src allows https://styles.example.org.",
+        ),
+        ("media-src 'self'", "media-src 'self'; script-src 'self'", "script-src is not 'none' but 'self'."),
+        ("media-src 'self'", "media-src 'self'; connect-src 'self'", "connect-src is not 'none' but 'self'."),
+    ],
+)
+def test_a_media_policy_that_allows_more_is_a_problem(old: str, new: str, problem: str) -> None:
+    assert security_headers.problems(with_media_csp(old, new), media=True) == [f"Content-Security-Policy: {problem}"]
+
+
+def test_the_other_security_headers_are_checked_for_media_too() -> None:
+    headers = {name: value for name, value in MEDIA_GOOD.items() if name != "x-content-type-options"}
+
+    assert security_headers.problems(headers, media=True) == ["The x-content-type-options header is missing."]
+
+
+def test_media_headers_reads_the_media_snippet() -> None:
+    caddyfile = "\n".join(
+        [
+            "(media_headers) {",
+            "\t# A comment",
+            "\t@media path /api/v1/media/*",
+            "\theader @media {",
+            "\t\tdefer",
+            "\t\tContent-Security-Policy \"sandbox; default-src 'none'\"",
+            "\t}",
+            "\theader @media {",
+            "\t\tdefer",
+            "\t\tmatch header Content-Type application/pdf",
+            "\t\tContent-Disposition attachment",
+            "\t}",
+            "}",
+        ]
+    )
+
+    assert security_headers.media_headers(caddyfile) == security_headers.MediaHeaders(
+        path="/api/v1/media/*",
+        headers={"Content-Security-Policy": "sandbox; default-src 'none'"},
+        when_content_type={"application/pdf": {"Content-Disposition": "attachment"}},
+    )
+
+
+def test_media_headers_needs_the_snippet() -> None:
+    with pytest.raises(ValueError, match=r"no \(media_headers\) snippet"):
+        security_headers.media_headers(":8080 {\n}\n")
+
+
+def test_main_checks_media_headers_with_the_media_option(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    response = "HTTP/1.1 401 Unauthorized\r\n" + "".join(f"{name}: {value}\r\n" for name, value in MEDIA_GOOD.items()) + "\r\n"
+    monkeypatch.setattr("sys.stdin", io.StringIO(response))
+
+    assert security_headers.main(["security_headers.py", "--media"]) == 0
+    assert capsys.readouterr().out == "The media headers pass the A-grade list and have the sandbox policy.\n"
+
+
+def test_main_without_the_media_option_refuses_the_media_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = "HTTP/1.1 200 OK\r\n" + "".join(f"{name}: {value}\r\n" for name, value in MEDIA_GOOD.items()) + "\r\n"
+    monkeypatch.setattr("sys.stdin", io.StringIO(response))
+
+    assert security_headers.main(["security_headers.py"]) == 1
