@@ -10,8 +10,9 @@
  *   - src/test-setup.ts
  *   - src/mocks/ (the mock API)
  *   - src/testing/ (helpers for the tests)
+ *   - *.stories.tsx files, src/components/stories/ and .storybook/ (Storybook, which runs in development and CI only)
  */
-const TEST_CODE = "\\.test\\.tsx?$|^src/test-setup\\.ts$|^src/mocks/|^src/testing/";
+const TEST_CODE = "\\.test\\.tsx?$|^src/test-setup\\.ts$|^src/mocks/|^src/testing/|\\.stories\\.tsx$|^src/components/stories/|^\\.storybook/";
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [

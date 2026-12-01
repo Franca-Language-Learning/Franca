@@ -16,6 +16,7 @@ from franca.api.anti_forgery import AntiForgeryMiddleware
 from franca.api.body_limit import BodyLimitMiddleware
 from franca.api.dependencies import API_PREFIX, cookie_name
 from franca.api.health import health_router
+from franca.api.media_links import MediaLinks
 from franca.api.no_store import NoStoreMiddleware
 from franca.platform import Settings, leave_out_query_strings, load_settings, make_engine
 
@@ -109,6 +110,8 @@ def create_app(settings: Settings | None = None, *, google_transport: Any = None
     # Read by the request dependencies in franca.api.dependencies.
     app.state.settings = settings
     app.state.engine = make_engine(settings.database_path)
+    # Signs the links to media files in lesson content (franca.api.media_links).
+    app.state.media_links = MediaLinks.for_settings(settings)
     app.add_middleware(AntiForgeryMiddleware, secure=settings.cookies_secure)
     # Holds the state of a sign-in with Google, or the challenge for a passkey, for up to 10 minutes. Without a
     # configured secret, a random one is used, and a sign-in that is in progress when the service restarts has to

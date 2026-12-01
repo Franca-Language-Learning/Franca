@@ -1,13 +1,15 @@
 """Language packs: their versions, items, item keys and lessons as loaded from a pack build.
 
 Other modules import this module's package root only (franca.catalogue), never its submodules. The SQLAlchemy models
-of the catalogue tables are in models.py and are imported from here. The pack builder (story E03-002) is in
+of the catalogue tables are in models.py and are imported from here. The reading of a pack's active version for the
+course routes (story E04-002) is in course_content.py. The pack builder (story E03-002) is in
 pack_build.py, with the rule-card renderer in rule_cards.py and the answer tests in answer_tests.py. It is run with
 python -m franca.catalogue (__main__.py). The provisional answer checker in answer_tests.py is not exported here,
 because it is for the build command alone.
 """
 
 from franca.catalogue.answer_tests import Accepted, AnswerChecker, Verdict
+from franca.catalogue.course_content import Course, ItemLabel, SpeakerInfo, WordMedia, open_course
 from franca.catalogue.models import (
     AcceptedAnswer,
     Activity,
@@ -146,6 +148,11 @@ __all__ = [
     "Module",
     "TranscriptLine",
     "AlignmentToken",
+    "Course",
+    "ItemLabel",
+    "SpeakerInfo",
+    "WordMedia",
+    "open_course",
     "Accepted",
     "AnswerChecker",
     "Verdict",

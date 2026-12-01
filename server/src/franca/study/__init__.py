@@ -2,3 +2,7 @@
 
 Other modules import this module's package root only (franca.study), never its submodules.
 """
+
+from franca.study.progress import NodeProgress, node_progress
+
+__all__ = ["NodeProgress", "node_progress"]
