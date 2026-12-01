@@ -459,11 +459,17 @@ export interface RetrievalCardProps {
   ladder: HelpLadderProps;
 }
 
-/** One section of a rule explanation. bodyEnMd and bodyTlMd are Markdown, rendered to elements, not to an HTML string. */
+/**
+ * One section of a rule explanation. bodyEnHtml and bodyTlHtml are the HTML from getRuleCard, which the pack builder
+ * rendered from Markdown and sanitised with nh3 when the pack was built (decision record 0009). Trusted Types refuse
+ * an HTML string, so the RuleCard component inserts it through a Trusted Types policy, which story E15-004 adds to
+ * the Content-Security-Policy in infra/caddy/Caddyfile. The API's Markdown fields (bodyEnMd, bodyTlMd) are deprecated
+ * and are not passed to the component.
+ */
 export interface RuleCardSection {
   section: "concept" | "elements" | "how_it_works" | "variations" | "exceptions" | "common_errors" | "contrast_and_varieties";
-  bodyEnMd: string;
-  bodyTlMd?: string;
+  bodyEnHtml: string;
+  bodyTlHtml?: string;
 }
 
 /**

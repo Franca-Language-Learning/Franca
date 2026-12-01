@@ -218,6 +218,14 @@ def test_the_private_licences_are_the_ones_the_database_does_not_share() -> None
     assert set(rule["if"]["properties"]["licence"]["enum"]) == not_shareable
 
 
+def test_a_picture_can_have_a_content_note_from_the_list() -> None:
+    # The pack builder leaves pictures with this note out of builds until story E16-018 (decision record 0009).
+    picture = fixture("media/fixture-bag-picture.yaml")
+    assert errors("media.schema.json", picture | {"content_note": "nudity"}) == set()
+    assert ("content_note", "enum") in errors("media.schema.json", picture | {"content_note": "something-else"})
+    assert ("content_note", "enum") in errors("media.schema.json", picture | {"content_note": ""})
+
+
 def test_a_picture_has_no_transcript() -> None:
     picture = fixture("media/fixture-bag-picture.yaml") | {"transcript": [{"start_ms": 0, "end_ms": 1, "text_tl": "x"}]}
     assert ("", "not") in errors("media.schema.json", picture)

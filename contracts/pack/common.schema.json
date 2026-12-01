@@ -170,7 +170,7 @@
     },
     "text": { "description": "Text that is not empty.", "type": "string", "minLength": 1 },
     "markdown": {
-      "description": "Markdown. It is rendered to sanitised HTML by the pack builder.",
+      "description": "Markdown. In the pack file, the pack builder writes it with the sanitised HTML beside it, in a field whose name ends in _html in place of _md (README.md, decision record 0009).",
       "type": "string",
       "minLength": 1
     },

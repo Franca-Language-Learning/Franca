@@ -51,6 +51,10 @@
       "type": "boolean",
       "default": false
     },
+    "content_note": {
+      "description": "A note on what a picture shows. Pictures with this note are left out of builds until story E16-018 is done (decision record 0009).",
+      "enum": ["nudity"]
+    },
     "transcript": { "type": "array", "items": { "$ref": "#/$defs/line" } }
   },
   "allOf": [

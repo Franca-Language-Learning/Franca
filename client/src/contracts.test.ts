@@ -24,6 +24,7 @@ import type {
   LessonStep,
   MessageKey,
   RuleCardProps,
+  RuleCardSection,
   TextFieldProps,
   TextProps,
   RetrievalCardProps,
@@ -148,6 +149,11 @@ describe("component contract", () => {
     expectTypeOf<WatchAndListenProps["speakers"][number]["voice"]>().toEqualTypeOf<Schemas["Speaker"]["voice"]>();
     expectTypeOf<NonNullable<AnswerRemark["span"]>>().toEqualTypeOf<NonNullable<Schemas["Feedback"]["span"]>>();
     expectTypeOf<NonNullable<RuleCardProps["examples"][number]["focus"]>>().toEqualTypeOf<NonNullable<Schemas["RuleExample"]["focus"]>>();
+    // Rule-card text is the HTML that the pack builder sanitised, not Markdown (decision record 0009).
+    expectTypeOf<RuleCardSection["bodyEnHtml"]>().toEqualTypeOf<Schemas["Explanation"]["bodyEnHtml"]>();
+    expectTypeOf<NonNullable<RuleCardSection["bodyTlHtml"]>>().toEqualTypeOf<NonNullable<Schemas["Explanation"]["bodyTlHtml"]>>();
+    expectTypeOf<RuleCardSection["section"]>().toEqualTypeOf<Schemas["Explanation"]["section"]>();
+    expectTypeOf<RuleCardSection>().not.toHaveProperty("bodyEnMd");
     expectTypeOf<NonNullable<WordGlossCardProps["varietyNote"]>>().toMatchTypeOf<{ en: string }>();
   });
 
