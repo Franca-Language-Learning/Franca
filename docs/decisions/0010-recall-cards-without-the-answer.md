@@ -1,12 +1,12 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-01
 decision-makers: lead session
 ---
 
 # Recall cards without the answer in the lesson
 
-This record is for story E04-006. The lead session has not accepted it yet.
+This record is for story E04-006. The lead session accepted it on 1 December 2026.
 
 ## Context and problem statement
 
