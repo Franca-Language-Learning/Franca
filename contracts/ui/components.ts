@@ -454,7 +454,11 @@ export interface RetrievalCardProps {
   onChange: (value: string) => void;
   onCheck: () => void;
   verdict: "correct" | "almost" | "wrong" | null;
-  /** Shown after the check, with the audio. */
+  /**
+   * Shown after the check, with the audio. The text is `expected` from the slot's result. On a recall card the audio
+   * is `expectedAudio` from the same result, because the lesson and the review queue have neither the word nor its
+   * recording (decision record 0010). On a recognition card it is the card's `audio`.
+   */
   answer?: { text: string; audio?: MediaSource };
   ladder: HelpLadderProps;
 }

@@ -41,7 +41,10 @@ CardId = Annotated[int, Path(ge=1, le=2**63 - 1, description="The review card's 
 
 class ReviewCard(BaseModel):
     cardId: int
-    itemKey: str
+    itemKey: str = Field(
+        description="The item key. For a recall card, the opaque key of the item in the lesson the exercise comes from, as in the "
+        "lesson's content (decision record 0010)"
+    )
     kind: ItemKind
     direction: Direction
     state: CardState
@@ -65,22 +68,14 @@ class ReviewQueue(BaseModel):
                     "cards": [
                         {
                             "cardId": 41,
-                            "itemKey": "fx:lexeme:zakje",
+                            "itemKey": examples.RECALL_KEY,
                             "kind": "lexeme",
                             "direction": "recall",
                             "state": "review",
                             "dueAt": "2026-12-02T08:00:00.000Z",
                             "exerciseKey": "fx:lesson:a1-u05-l03#recall-word",
                             "prompt": None,
-                            "content": {
-                                "kind": "retrieval",
-                                "itemKey": "fx:lexeme:zakje",
-                                "direction": "recall",
-                                "cue": {"tl": None, "en": "Fixture gloss"},
-                                "picture": None,
-                                "audio": None,
-                                "slots": [{"slot": 0, "rungs": [1, 3]}],
-                            },
+                            "content": examples.RECALL,
                         },
                         {
                             "cardId": 42,
@@ -122,7 +117,7 @@ class ReviewResult(ResultFields):
                     "attemptUuid": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
                     "cardId": 41,
                     "verdict": "correct",
-                    "slots": [{"slot": 0, "verdict": "correct", "expected": "fixture word"}],
+                    "slots": [{"slot": 0, "verdict": "correct", "expected": "fixture word", "expectedAudio": examples.AUDIO}],
                     "choices": [],
                     "steps": [],
                     "feedback": [],

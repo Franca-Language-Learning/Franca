@@ -32,6 +32,12 @@ listed.
      cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
    - not-a-number: a number written as .nan, or as .inf where a schema has no limit. NaN passes the schemas, because no
      comparison with NaN is true. JSON has no NaN and no infinity, so they cannot be written to the pack file.
+   - answer-in-recall-card: a recall card (a retrieval_card with direction recall) whose id or prompt has its answer
+     in it. The answer is an accepted answer, or for a production target in lexicon/ or chunks/ the last part of its
+     item key, its lemma or text, or one of its forms. The answer has to be there as whole words: zakje is in
+     recall-zakje, but not in recall-zakjeswinkel. The id is in the lesson that the server gives the learner's device,
+     and in the paths of the lesson run, so the learner could read the answer there before answering (decision
+     record 0010).
 
 Between the stages, each file is read again with the limits of tools/validate_pack.py and checked against its schema
 again, so that the pack file has the documents that were checked. A file that is now a symlink, is over the size limit,
@@ -426,8 +432,46 @@ def run_answer_tests(path: str, document: dict[str, Any], varieties: set[str], c
                 results.problems.append(Problem(path, "answer-test-failed", item, place, detail))
 
 
+def words(text: str) -> tuple[str, ...]:
+    """The words of a text or an id, in lower case. A hyphen, a space or a mark separates two words."""
+    return tuple(re.findall(r"[^\W_]+", text.casefold()))
+
+
+def has_words(text: str, phrase: tuple[str, ...]) -> bool:
+    found = words(text)
+    return bool(phrase) and any(found[start : start + len(phrase)] == phrase for start in range(len(found) - len(phrase) + 1))
+
+
+def answer_words(documents: dict[str, Any]) -> dict[str, list[tuple[str, ...]]]:
+    """The ways of writing each word and chunk of the pack, by item key: the last part of the key, the lemma or the
+    text, and the forms."""
+    found: dict[str, list[tuple[str, ...]]] = {}
+    for path, document in documents.items():
+        if path.startswith(("lexicon/", "chunks/")):
+            texts = [document["key"].rpartition(":")[2], document.get("lemma", ""), document.get("text_tl", "")]
+            # A cell that has no form is written with nonexistent: true and no form.
+            texts += [form.get("form", "") for form in document.get("forms", [])]
+            found[document["key"]] = [phrase for text in texts if (phrase := words(text))]
+    return found
+
+
+def recall_answer_problems(path: str, document: dict[str, Any], written: dict[str, list[tuple[str, ...]]]) -> Iterator[Problem]:
+    for index, activity in enumerate(document["activities"]):
+        if activity.get("type") != "retrieval_card" or activity.get("direction") != "recall":
+            continue
+        answers = [words(accepted["text"]) for answer in activity.get("answers", []) for accepted in answer["accepted"]]
+        answers += [phrase for target in activity.get("production_targets", []) for phrase in written.get(target, [])]
+        prompt = activity.get("prompt", {})
+        fields: list[tuple[tuple[str | int, ...], str]] = [(("activities", index, "id"), activity["id"])]
+        fields += [(("activities", index, "prompt", language), prompt[language]) for language in ("tl", "en") if language in prompt]
+        for segments, text in fields:
+            if any(has_words(text, answer) for answer in answers):
+                yield Problem(path, "answer-in-recall-card", item_at(document, path, segments), pointer(segments))
+
+
 def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> AnswerTestResults:
     varieties = {variety["code"] for variety in documents["pack.yaml"]["varieties"]}
+    written = answer_words(documents)
     results = AnswerTestResults(problems=list(licence_problems(documents)))
     for path, document in documents.items():
         results.problems.extend(
@@ -437,6 +481,7 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
         if is_lesson(path):
             results.problems.extend(lesson_field_problems(path, document))
             results.problems.extend(gap_problems(path, document, varieties))
+            results.problems.extend(recall_answer_problems(path, document, written))
             run_answer_tests(path, document, varieties, checker, results)
     return results
 

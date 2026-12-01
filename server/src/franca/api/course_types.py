@@ -273,7 +273,10 @@ class Feedback(BaseModel):
 class ScheduledCard(BaseModel):
     """A review card of an answer, with its grade and whether the answer moved its schedule."""
 
-    itemKey: str
+    itemKey: str = Field(
+        description="The item key. For a recall card answered wrong before the answer rung, the opaque key of the lesson's content in "
+        "its place, so that the result does not give the word before the learner can try again (decision record 0010)"
+    )
     direction: Direction
     grade: int = Field(
         ge=1,

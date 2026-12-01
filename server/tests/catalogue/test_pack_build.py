@@ -374,6 +374,41 @@ def test_an_accepted_answer_with_an_unknown_variety_is_a_problem(pack: Path, tmp
     assert lines_of(pack, tmp_path) == [f"{LESSON} [{LESSON_KEY}#fill-gap]: unknown-variety at /activities/2/answers/0/accepted/1/variety"]
 
 
+# --- recall cards that name their answer (story E04-006, decision record 0010)
+
+
+@pytest.mark.parametrize(
+    ("change", "place"),
+    [
+        ({"id": "recall-zakje"}, "/id"),
+        ({"id": "zakjes-recall"}, "/id"),
+        ({"id": "recall-fixture-word"}, "/id"),
+        ({"prompt": {"tl": "Fixture instruction for Zakje.", "en": "Fixture instruction."}}, "/prompt/tl"),
+        ({"prompt": {"en": "Fixture: the fixture word?"}}, "/prompt/en"),
+    ],
+    ids=["lemma in the id", "form in the id", "accepted answer in the id", "lemma in the prompt", "accepted answer in the prompt"],
+)
+def test_a_recall_card_whose_id_or_prompt_names_its_answer_is_a_problem(
+    pack: Path, tmp_path: Path, change: dict[str, Any], place: str
+) -> None:
+    # The id is in the lesson, in the lesson run paths and in the exercise key of a review card, so a word in it is
+    # seen before the learner answers.
+    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(change))
+    card = change.get("id", "recall-word")
+    assert lines_of(pack, tmp_path) == [f"{LESSON} [{LESSON_KEY}#{card}]: answer-in-recall-card at /activities/4{place}"]
+
+
+def test_a_recognition_card_may_name_its_word(pack: Path, tmp_path: Path) -> None:
+    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(id="recognise-zakje", direction="recognise"))
+    build(pack, tmp_path / "out")
+
+
+def test_a_word_that_has_the_answer_inside_it_is_not_the_answer(pack: Path, tmp_path: Path) -> None:
+    change = {"id": "recall-zakjeswinkel", "prompt": {"tl": "Fixture zakjeswinkel."}}
+    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(change))
+    build(pack, tmp_path / "out")
+
+
 # --- rule cards (criterion 3)
 
 

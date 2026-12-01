@@ -8,7 +8,7 @@ the active version of the pack through franca.catalogue, and the learner's progr
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Literal, cast, get_args
@@ -53,6 +53,7 @@ from franca.api.course_types import (
 from franca.api.dependencies import NOT_SIGNED_IN, Db, OwnerOnly, SignedIn
 from franca.api.exercises import AnswerSlot, ChoiceContent, ChoiceOption, RetrievalContent, Rung, Segment, TypedContent
 from franca.api.media_links import MediaLinks, media_links
+from franca.api.recall_keys import RecallKeys, recall_keys
 from franca.platform import utc_now
 
 ANSWERS = {**NOT_SIGNED_IN, **NOT_FOUND}
@@ -379,8 +380,14 @@ class Activity(BaseModel):
     type: ActivityType = Field(description="The activity type (catalogue_activity_type in contracts/db/seed.sql)")
     position: int = Field(description="The activity's place in the lesson, from 0")
     prompt: Prompt | None = Field(description="The instruction for the activity")
-    items: list[str] = Field(description="The keys of the items the activity uses")
-    productionTargets: list[str] = Field(description="The keys of the items the learner has to produce")
+    items: list[str] = Field(
+        description="The keys of the items the activity uses, sorted. An item that a recall card of the lesson asks for has its opaque "
+        "key here, as on the card (decision record 0010)"
+    )
+    productionTargets: list[str] = Field(
+        description="The keys of the items the learner has to produce, sorted. An item that a recall card of the lesson asks for has its "
+        "opaque key here, as on the card"
+    )
     content: ActivityContent
 
 
@@ -405,7 +412,7 @@ class Lesson(BaseModel):
                     "unit": examples.UNIT,
                     "role": "core",
                     "estimatedMinutes": 30,
-                    "teaches": [examples.GRAMMAR_POINT, examples.WORD],
+                    "teaches": [examples.GRAMMAR_POINT],
                     "preteach": [
                         {"key": "fx:lexeme:hallo", "kind": "lexeme", "label": {"tl": "fixture word two", "en": "Fixture gloss two"}}
                     ],
@@ -478,7 +485,7 @@ class Lesson(BaseModel):
                                     "type": "cloze",
                                     "position": 2,
                                     "prompt": {"tl": "Fixture instruction.", "en": "Fixture instruction in English."},
-                                    "items": ["fx:grammar:niet-geen", "fx:lexeme:zakje"],
+                                    "items": ["fx:grammar:niet-geen", examples.RECALL_KEY],
                                     "productionTargets": ["fx:grammar:niet-geen"],
                                     "content": examples.TYPED,
                                 },
@@ -496,17 +503,9 @@ class Lesson(BaseModel):
                                     "type": "retrieval_card",
                                     "position": 4,
                                     "prompt": None,
-                                    "items": ["fx:lexeme:zakje"],
-                                    "productionTargets": ["fx:lexeme:zakje"],
-                                    "content": {
-                                        "kind": "retrieval",
-                                        "itemKey": "fx:lexeme:zakje",
-                                        "direction": "recall",
-                                        "cue": {"tl": None, "en": "Fixture gloss"},
-                                        "picture": examples.PICTURE,
-                                        "audio": examples.AUDIO,
-                                        "slots": [{"slot": 0, "rungs": [1, 3]}],
-                                    },
+                                    "items": [examples.RECALL_KEY],
+                                    "productionTargets": [examples.RECALL_KEY],
+                                    "content": examples.RECALL,
                                 },
                             ],
                         },
@@ -536,7 +535,11 @@ class Lesson(BaseModel):
     unit: NodeRef
     role: LessonRole
     estimatedMinutes: int | None
-    teaches: list[ItemRef]
+    teaches: list[ItemRef] = Field(
+        description="What the lesson teaches. An item that a recall card of the lesson asks for is left out of teaches, preteach, buildsOn "
+        "and exposureOnly, so that the word is not named before the learner answers (decision record 0010). The end-of-lesson summary "
+        "names it"
+    )
     preteach: list[ItemRef] = Field(description="Words taught just before the input")
     buildsOn: list[BuildsOn]
     exposureOnly: list[ExposureOnly] = Field(description="Items used here before they are taught. They are not asked for in this lesson")
@@ -1260,10 +1263,13 @@ class LessonReader:
         ]
         media = self.course.media(hashes)
         picture = audio = None
+        recall = direction == "recall"
         if word_media.picture is not None and word_media.picture.image_sha256 in media:
-            alt = Prompt(tl=word_media.picture.alt_tl, en=word_media.picture.alt_en)
+            # The description in the course language could name the word, so a recall card has the English alone.
+            alt = Prompt(tl=None if recall else word_media.picture.alt_tl, en=word_media.picture.alt_en)
             picture = self.media_ref(media[word_media.picture.image_sha256], alt=alt)
-        if word_media.recording is not None and word_media.recording.audio_sha256 in media:
+        # The recording of the word is the answer of a recall card. It comes with the result of the answer.
+        if not recall and word_media.recording is not None and word_media.recording.audio_sha256 in media:
             speaker = speaker_of(word_media.speaker) if word_media.speaker else None
             audio = self.media_ref(media[word_media.recording.audio_sha256], speaker=speaker)
         tl, en = words
@@ -1271,14 +1277,58 @@ class LessonReader:
             kind="retrieval",
             itemKey=target,
             direction=direction,
-            cue=Prompt(tl=None, en=en) if direction == "recall" else Prompt(tl=tl, en=None),
+            cue=Prompt(tl=None, en=en) if recall else Prompt(tl=tl, en=None),
             picture=picture,
             audio=audio,
             slots=answer_slots(payload) or [AnswerSlot(slot=0, rungs=[3])],
         )
 
 
-def lesson_content(course: catalogue.Course, node: catalogue.CourseNode, signer: MediaLinks, now: datetime) -> Lesson:
+def recalled_items(steps: Iterable[Step]) -> set[str]:
+    """The items that the recall cards of a lesson ask for."""
+    return {
+        activity.content.itemKey
+        for step in steps
+        for activity in step.activities
+        if isinstance(activity.content, RetrievalContent) and activity.content.direction == "recall"
+    }
+
+
+def without_recall_answers(lesson: Lesson, opaque_key: Callable[[str], str]) -> Lesson:
+    """The lesson with no item key or label of an item that a recall card asks for (decision record 0010). In the
+    activities, such an item is named by its opaque key, and each list of keys is sorted again, so that the place of
+    the opaque key does not tell where the word comes in the alphabet. The item is left out of the lists of items that
+    the lesson teaches, preteaches, builds on or uses before it is taught. The transcripts are not changed: a word in
+    the input is there to be read."""
+    hidden = recalled_items(lesson.steps)
+    if not hidden:
+        return lesson
+
+    def named(item_keys: Iterable[str]) -> list[str]:
+        return sorted(opaque_key(key) if key in hidden else key for key in item_keys)
+
+    def activity(found: Activity) -> Activity:
+        content = found.content
+        if isinstance(content, RetrievalContent) and content.itemKey in hidden:
+            content = content.model_copy(update={"itemKey": opaque_key(content.itemKey)})
+        return found.model_copy(
+            update={"items": named(found.items), "productionTargets": named(found.productionTargets), "content": content}
+        )
+
+    return lesson.model_copy(
+        update={
+            "teaches": [ref for ref in lesson.teaches if ref.key not in hidden],
+            "preteach": [ref for ref in lesson.preteach if ref.key not in hidden],
+            "buildsOn": [entry for entry in lesson.buildsOn if entry.item.key not in hidden],
+            "exposureOnly": [entry for entry in lesson.exposureOnly if entry.item.key not in hidden],
+            "steps": [step.model_copy(update={"activities": [activity(found) for found in step.activities]}) for step in lesson.steps],
+        }
+    )
+
+
+def lesson_content(
+    course: catalogue.Course, node: catalogue.CourseNode, signer: MediaLinks, now: datetime, opaque_key: Callable[[str], str]
+) -> Lesson:
     items = course.lesson_items([node.item_id])
     lesson = course.lesson(node.item_id)
     recap_of = lesson.recap_of_item_id if lesson is not None else None
@@ -1289,7 +1339,7 @@ def lesson_content(course: catalogue.Course, node: catalogue.CourseNode, signer:
         # The pack builder refuses a lesson without a unit, so this is a pack that was not built by it.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "The course has no such lesson")
     reader = LessonReader(course, signer, now)
-    return Lesson(
+    content = Lesson(
         key=links.keys[node.item_id],
         title=Bilingual(tl=node.title_tl, en=node.title_en),
         level=cast(Level, level),
@@ -1304,6 +1354,7 @@ def lesson_content(course: catalogue.Course, node: catalogue.CourseNode, signer:
         returnsIn=links.returns_in(course.lesson_returns([node.item_id])),
         steps=reader.activities(course.activities(node.item_id)),
     )
+    return without_recall_answers(content, opaque_key)
 
 
 def catalogue_router() -> APIRouter:
@@ -1401,9 +1452,11 @@ def catalogue_router() -> APIRouter:
         learner: SignedIn,
         db: Db,
         signer: Annotated[MediaLinks, Depends(media_links)],
+        keys: Annotated[RecallKeys, Depends(recall_keys)],
     ) -> Lesson:
-        """The lesson's content from the active pack version, step by step, without the accepted answers. Stories
-        E04-002 and E15-001."""
+        """The lesson's content from the active pack version, step by step, without the accepted answers. A recall
+        card names its word by an opaque key, and the lesson's lists of items do not name the word (decision record
+        0010). Stories E04-002, E04-006 and E15-001."""
         # The right options of a choice, the feedback on them and the help are left out as well. Media files have
         # signed links. No lesson is locked, so a signed-in learner can open any lesson of the course. A key that is not
         # a lesson of the active version is answered with 404.
@@ -1412,7 +1465,7 @@ def catalogue_router() -> APIRouter:
             node = course.node(lessonKey, ("lesson",))
             if node is None:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "The course has no such lesson")
-            return lesson_content(course, node, signer, utc_now())
+            return lesson_content(course, node, signer, utc_now(), lambda item_key: keys.key_for(learner.learner_id, lessonKey, item_key))
 
     @router.get(
         "/courses/{language}/rule-cards/{grammarKey}",

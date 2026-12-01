@@ -27,7 +27,9 @@ components:
           title: Id
           type: string
         items:
-          description: The keys of the items the activity uses
+          description: The keys of the items the activity uses, sorted. An item that
+            a recall card of the lesson asks for has its opaque key here, as on the
+            card (decision record 0010)
           items:
             type: string
           title: Items
@@ -37,7 +39,9 @@ components:
           title: Position
           type: integer
         productionTargets:
-          description: The keys of the items the learner has to produce
+          description: The keys of the items the learner has to produce, sorted. An
+            item that a recall card of the lesson asks for has its opaque key here,
+            as on the card
           items:
             type: string
           title: Productiontargets
@@ -342,6 +346,7 @@ components:
           scheduleUpdated: true
         slots:
         - expected: null
+          expectedAudio: null
           slot: 0
           verdict: wrong
         steps: []
@@ -362,6 +367,7 @@ components:
           scheduleUpdated: false
         slots:
         - expected: fixture answer
+          expectedAudio: null
           slot: 0
           verdict: correct
         steps: []
@@ -635,7 +641,7 @@ components:
               position: 2
               role: core
               status: not_started
-              title: &id004
+              title: &id003
                 en: Fixture lesson three in English
                 tl: Fixture lesson three
               type: lesson
@@ -645,7 +651,7 @@ components:
             position: 4
             role: null
             status: started
-            title: &id005
+            title: &id004
               en: Fixture unit five in English
               tl: Fixture unit five
             type: unit
@@ -1469,7 +1475,7 @@ components:
         - activities:
           - content:
               kind: media
-              media: &id003
+              media: &id009
                 alt: null
                 durationMs: 1800
                 expiresAt: '2026-12-01T10:00:00.000Z'
@@ -1526,7 +1532,7 @@ components:
             type: rule_card
           step: notice
         - activities:
-          - content: &id009
+          - content: &id008
               en: Fixture sentence in English.
               kind: typed
               segments:
@@ -1545,7 +1551,7 @@ components:
             id: fill-gap
             items:
             - fx:grammar:niet-geen
-            - fx:lexeme:zakje
+            - fx:recall:jcdzcioxfrr33zvlnhc4bdstyi
             position: 2
             productionTargets:
             - fx:grammar:niet-geen
@@ -1577,18 +1583,18 @@ components:
               en: Fixture choose the sentence that matches.
               tl: null
             type: structured_input
-          - content:
-              audio: *id003
+          - content: &id007
+              audio: null
               cue:
                 en: Fixture gloss
                 tl: null
               direction: recall
-              itemKey: fx:lexeme:zakje
+              itemKey: fx:recall:jcdzcioxfrr33zvlnhc4bdstyi
               kind: retrieval
-              picture: &id011
+              picture:
                 alt:
                   en: Fixture picture description
-                  tl: Fixture alt text
+                  tl: null
                 durationMs: null
                 expiresAt: '2026-12-01T10:00:00.000Z'
                 height: 600
@@ -1604,10 +1610,10 @@ components:
                 slot: 0
             id: recall-word
             items:
-            - fx:lexeme:zakje
+            - fx:recall:jcdzcioxfrr33zvlnhc4bdstyi
             position: 4
             productionTargets:
-            - fx:lexeme:zakje
+            - fx:recall:jcdzcioxfrr33zvlnhc4bdstyi
             prompt: null
             type: retrieval_card
           step: practise
@@ -1624,22 +1630,16 @@ components:
             type: role_play
           step: your-turn
         teaches:
-        - &id006
+        - &id005
           key: fx:grammar:niet-geen
           kind: grammar_point
           label:
             en: Fixture grammar point in English
             tl: Fixture grammar point
-        - &id007
-          key: fx:lexeme:zakje
-          kind: lexeme
-          label:
-            en: Fixture gloss
-            tl: fixture word
-        title: *id004
-        unit: &id010
+        title: *id003
+        unit: &id011
           key: fx:unit:a1-u05
-          title: *id005
+          title: *id004
           type: unit
       properties:
         buildsOn:
@@ -1709,6 +1709,10 @@ components:
           title: Steps
           type: array
         teaches:
+          description: What the lesson teaches. An item that a recall card of the
+            lesson asks for is left out of teaches, preteach, buildsOn and exposureOnly,
+            so that the word is not named before the learner answers (decision record
+            0010). The end-of-lesson summary names it
           items:
             $ref: '#/components/schemas/ItemRef'
           title: Teaches
@@ -1912,8 +1916,13 @@ components:
         lessonKey: fx:lesson:a1-u05-l03
         mode: learn
         newItems:
-        - *id006
-        - *id007
+        - *id005
+        - &id010
+          key: fx:lexeme:zakje
+          kind: lexeme
+          label:
+            en: Fixture gloss
+            tl: fixture word
         next:
           key: fx:lesson:a1-u05-l04
           title:
@@ -1923,7 +1932,7 @@ components:
         ownSentence: Fixture own sentence.
         runUuid: 6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60
         startedAt: '2026-12-01T09:00:00.000Z'
-        title: *id004
+        title: *id003
       properties:
         answers:
           $ref: '#/components/schemas/AnswerCounts'
@@ -2360,7 +2369,7 @@ components:
     PasskeyList:
       examples:
       - passkeys:
-        - &id008
+        - &id006
           createdAt: '2026-12-01T09:00:00.000Z'
           id: Ab3kN0pQ2rS4tU6vW8xY0zA1bC3dE5fG7hI9jK1lM3n
           label: Phone
@@ -2378,7 +2387,7 @@ components:
       type: object
     PasskeyOut:
       examples:
-      - *id008
+      - *id006
       properties:
         createdAt:
           title: Createdat
@@ -2641,13 +2650,20 @@ components:
       type: object
     RetrievalContent:
       description: 'A retrieval card for a word: the learner recalls the word, types
-        it, then sees it.'
+        it, then sees it. A recall card does not name
+
+        the word before the learner answers (decision record 0010). The word and its
+        recording come with the result of the
+
+        answer, in expected and expectedAudio.'
       properties:
         audio:
           anyOf:
           - $ref: '#/components/schemas/MediaRef'
           - type: 'null'
-          description: Played after the answer
+          description: The recording of the word, played after the answer. Null on
+            a recall card, where the recording comes with the result of the answer
+            in expectedAudio
         cue:
           $ref: '#/components/schemas/Prompt'
         direction:
@@ -2657,6 +2673,10 @@ components:
           title: Direction
           type: string
         itemKey:
+          description: For a recognition card, the item key of the word. For a recall
+            card, an opaque key in its place, of the form <language>:recall:<26 letters
+            and digits>, which is the same each time the learner opens the lesson.
+            The other routes do not know it as an item key
           title: Itemkey
           type: string
         kind:
@@ -2667,6 +2687,8 @@ components:
           anyOf:
           - $ref: '#/components/schemas/MediaRef'
           - type: 'null'
+          description: On a recall card, the description of the picture is in English
+            alone (alt.tl is null)
         slots:
           items:
             $ref: '#/components/schemas/AnswerSlot'
@@ -2818,6 +2840,9 @@ components:
           title: Exercisekey
           type: string
         itemKey:
+          description: The item key. For a recall card, the opaque key of the item
+            in the lesson the exercise comes from, as in the lesson's content (decision
+            record 0010)
           title: Itemkey
           type: string
         kind:
@@ -2865,29 +2890,16 @@ components:
       examples:
       - cards:
         - cardId: 41
-          content:
-            audio: null
-            cue:
-              en: Fixture gloss
-              tl: null
-            direction: recall
-            itemKey: fx:lexeme:zakje
-            kind: retrieval
-            picture: null
-            slots:
-            - rungs:
-              - 1
-              - 3
-              slot: 0
+          content: *id007
           direction: recall
           dueAt: '2026-12-02T08:00:00.000Z'
           exerciseKey: fx:lesson:a1-u05-l03#recall-word
-          itemKey: fx:lexeme:zakje
+          itemKey: fx:recall:jcdzcioxfrr33zvlnhc4bdstyi
           kind: lexeme
           prompt: null
           state: review
         - cardId: 42
-          content: *id009
+          content: *id008
           direction: recall
           dueAt: '2026-12-02T08:00:00.000Z'
           exerciseKey: fx:lesson:a1-u05-l03#fill-gap
@@ -2956,6 +2968,7 @@ components:
         scheduleUpdated: true
         slots:
         - expected: fixture word
+          expectedAudio: *id009
           slot: 0
           verdict: correct
         state: review
@@ -3283,7 +3296,7 @@ components:
           bodyTlMd: Fixture list in the target language.
           depth: full
           section: common_errors
-        grammar: *id006
+        grammar: *id005
         level: a1
         rules:
         - examples:
@@ -3539,6 +3552,10 @@ components:
           title: Gradesource
           type: string
         itemKey:
+          description: The item key. For a recall card answered wrong before the answer
+            rung, the opaque key of the lesson's content in its place, so that the
+            result does not give the word before the learner can try again (decision
+            record 0010)
           title: Itemkey
           type: string
         nextDueAt:
@@ -3743,6 +3760,13 @@ components:
           description: The preferred answer. Given when the answer is right, or after
             the answer rung
           title: Expected
+        expectedAudio:
+          anyOf:
+          - $ref: '#/components/schemas/MediaRef'
+          - type: 'null'
+          description: The recording of the preferred answer of a recall card, given
+            with expected when the pack has one. Null for other exercises (decision
+            record 0010)
         slot:
           title: Slot
           type: integer
@@ -3758,6 +3782,7 @@ components:
       - slot
       - verdict
       - expected
+      - expectedAudio
       title: SlotResult
       type: object
     Speaker:
@@ -4171,11 +4196,11 @@ components:
           role: core
           status: not_started
           teaches:
-          - *id006
-          - *id007
-          title: *id004
+          - *id005
+          - *id010
+          title: *id003
         level: a1
-        title: *id005
+        title: *id004
       properties:
         canDos:
           items:
@@ -4229,8 +4254,8 @@ components:
           estimatedMinutes: 30
           key: fx:lesson:a1-u05-l03
           runUuid: null
-          title: *id004
-          unit: *id010
+          title: *id003
+          unit: *id011
         reason: next
       properties:
         lesson:
@@ -4335,7 +4360,7 @@ components:
         key: fx:lexeme:zakje
         lemma: fixture word
         pronunciations:
-        - audio: *id003
+        - audio: *id009
           ipa: fixture
           variety: fx-north
         review:
@@ -4348,7 +4373,17 @@ components:
           key: fx:lexeme:zakje#1
           'no': 1
           pictures:
-          - *id011
+          - alt:
+              en: Fixture picture description
+              tl: Fixture alt text
+            durationMs: null
+            expiresAt: '2026-12-01T10:00:00.000Z'
+            height: 600
+            mime: image/webp
+            sha256: 2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae
+            speaker: null
+            url: /api/v1/media/2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae?expires=1764583200&signature=fixture
+            width: 800
           register: neutral
           variety: null
         varietyNote:
@@ -4636,9 +4671,12 @@ paths:
   /api/v1/courses/{language}/lessons/{lessonKey}:
     get:
       description: 'The lesson''s content from the active pack version, step by step,
-        without the accepted answers. Stories
+        without the accepted answers. A recall
 
-        E04-002 and E15-001.'
+        card names its word by an opaque key, and the lesson''s lists of items do
+        not name the word (decision record
+
+        0010). Stories E04-002, E04-006 and E15-001.'
       operationId: getLesson
       parameters:
       - description: 'The course language: the pack''s ISO 639 code, such as fx'

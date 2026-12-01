@@ -23,9 +23,10 @@ from referencing import Registry, Resource
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
-from api_calls import client_for, sign_in, signed_in_client
+from api_calls import LEARNER_EMAIL, client_for, sign_in, signed_in_client
 from franca.api import create_app
 from franca.api.media_links import MediaLinks
+from franca.api.recall_keys import RecallKeys
 from franca.catalogue import CourseNode, Item, PackVersion
 from franca.platform import load_settings
 
@@ -33,7 +34,9 @@ SPEC = create_app().openapi()
 TREE = "/api/v1/courses/fx/tree"
 UNIT = "/api/v1/courses/fx/units/fx:unit:a1-u05"
 LESSON = "/api/v1/courses/fx/lessons/fx:lesson:a1-u05-l03"
+LESSON_KEY = "fx:lesson:a1-u05-l03"
 LESSON_TWO = "fx:lesson:a1-u05-l02"
+ZAKJE = "fx:lexeme:zakje"
 GREETING = "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9"
 BAG_PICTURE = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
 BAG_WORD = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
@@ -84,6 +87,33 @@ def keys(refs: list[dict[str, Any]]) -> list[str]:
 def activity(lesson: dict[str, Any], activity_id: str) -> dict[str, Any]:
     found: dict[str, Any] = next(a for step in lesson["steps"] for a in step["activities"] if a["id"] == activity_id)
     return found
+
+
+def recall_key(learner_id: int, item_key: str = ZAKJE) -> str:
+    """The opaque key of a recall card's item for the learner in the fixture lesson, with the test client's secret."""
+    keys = RecallKeys.for_settings(load_settings({"FRANCA_SESSION_SECRET": "x" * 32}))
+    return keys.key_for(learner_id, LESSON_KEY, item_key)
+
+
+def recall_answers(pack: Path = FIXTURE) -> dict[str, set[str]]:
+    """For each recall card of the fixture lesson, the text that answers it, read from the pack files and not from the
+    server: the item keys of its production targets, their lemma or text, their forms, and the accepted answers."""
+    entries = {}
+    for path in [*pack.glob("lexicon/*.yaml"), *pack.glob("chunks/*.yaml")]:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        entries[document["key"]] = document
+    lesson = yaml.safe_load((pack / "course/u05-l03.lesson.yaml").read_text(encoding="utf-8"))
+    answers: dict[str, set[str]] = {}
+    for card in lesson["activities"]:
+        if card["type"] != "retrieval_card" or card.get("direction") != "recall":
+            continue
+        words = {accepted["text"] for answer in card.get("answers", []) for accepted in answer["accepted"]}
+        for target in card.get("production_targets", []):
+            entry = entries.get(target, {})
+            words |= {target, *(entry[name] for name in ("lemma", "text_tl") if name in entry)}
+            words |= {form["form"] for form in entry.get("forms", [])}
+        answers[card["id"]] = words
+    return answers
 
 
 # --- the contract
@@ -288,7 +318,8 @@ def test_the_lesson_has_its_unit_and_the_items_it_links_to(client: TestClient) -
     lesson = client.get(LESSON).json()
     assert (lesson["key"], lesson["level"], lesson["role"], lesson["estimatedMinutes"]) == ("fx:lesson:a1-u05-l03", "a1", "core", 30)
     assert lesson["unit"] == {"key": "fx:unit:a1-u05", "type": "unit", "title": {"tl": "Fixture boodschappen", "en": "Fixture shopping"}}
-    assert keys(lesson["teaches"]) == ["fx:grammar:niet-geen", "fx:lexeme:zakje", "fx:chunk:nodig-hebben"]
+    # The lesson teaches fx:lexeme:zakje as well. A recall card asks for it, so it is left out (decision record 0010).
+    assert keys(lesson["teaches"]) == ["fx:grammar:niet-geen", "fx:chunk:nodig-hebben"]
     assert lesson["recapOf"] == "fx:lesson:a1-u05-l02"
     assert keys(lesson["returnsIn"]) == ["fx:lesson:a1-u05-l04", "fx:lesson:a1-u05-l08", "fx:unit:a1-u06", "fx:unit:a1-u12"]
     assert [step["step"] for step in lesson["steps"]] == ["input", "notice", "practise", "your-turn", "wrap-up"]
@@ -350,7 +381,7 @@ def test_the_rule_card_activity_names_its_grammar_point(client: TestClient) -> N
 
 def test_a_typed_exercise_has_its_gaps_and_help_rungs(client: TestClient) -> None:
     fill_gap = activity(client.get(LESSON).json(), "fill-gap")
-    assert fill_gap["productionTargets"] == ["fx:grammar:niet-geen", "fx:lexeme:zakje"]
+    assert fill_gap["productionTargets"][0] == "fx:grammar:niet-geen"
     assert fill_gap["content"] == {
         "kind": "typed",
         "segments": [
@@ -378,12 +409,69 @@ def test_a_choice_has_its_options_without_saying_which_is_right(client: TestClie
 
 def test_a_retrieval_card_gives_the_cue_and_not_the_word(client: TestClient) -> None:
     recall = activity(client.get(LESSON).json(), "recall-word")["content"]
-    assert (recall["kind"], recall["itemKey"], recall["direction"]) == ("retrieval", "fx:lexeme:zakje", "recall")
+    assert (recall["kind"], recall["direction"]) == ("retrieval", "recall")
     assert recall["cue"] == {"tl": None, "en": "small bag"}
-    assert (recall["picture"]["sha256"], recall["picture"]["alt"]) == (BAG_PICTURE, {"tl": "Fixture alt text", "en": "A small paper bag"})
-    assert recall["audio"]["sha256"] == BAG_WORD
-    assert recall["audio"]["speaker"]["name"] == "Speaker one"
+    # The description of the picture in the course language could name the word, so it is left out. The recording of
+    # the word is the answer, so it comes with the result of the answer (decision record 0010).
+    assert (recall["picture"]["sha256"], recall["picture"]["alt"]) == (BAG_PICTURE, {"tl": None, "en": "A small paper bag"})
+    assert recall["audio"] is None
     assert recall["slots"] == [{"slot": 0, "rungs": [1, 3]}]
+
+
+def test_no_recall_card_has_its_answer_in_the_lesson(client: TestClient) -> None:
+    answers = recall_answers()
+    assert answers == {"recall-word": {ZAKJE, "zakje", "zakjes", "fixture word"}}
+    body = json.dumps(client.get(LESSON).json(), ensure_ascii=False).casefold()
+    for card, words in answers.items():
+        for word in words:
+            assert word.casefold() not in body, f"{card}: {word}"
+
+
+def test_a_recall_card_names_its_word_by_an_opaque_key(database_path: Path, course: Loaded) -> None:
+    client = client_for(database_path)
+    learner = sign_in(client, database_path)
+    lesson = client.get(LESSON).json()
+    opaque = recall_key(learner.learner_id)
+    recall = activity(lesson, "recall-word")
+    assert (recall["content"]["itemKey"], recall["items"], recall["productionTargets"]) == (opaque, [opaque], [opaque])
+    # The cloze practises the word too. It names the word by the same key, and the list is sorted again, so that the
+    # place of the key in the list does not tell where the word comes in the alphabet.
+    fill_gap = activity(lesson, "fill-gap")
+    assert fill_gap["productionTargets"] == sorted(["fx:grammar:niet-geen", opaque])
+    assert opaque in fill_gap["items"] and fill_gap["items"] == sorted(fill_gap["items"])
+    # The key is the same each time the learner opens the lesson, so that an answer saved offline can be matched.
+    assert client.get(LESSON).json() == lesson
+
+
+def test_another_learner_gets_another_opaque_key(database_path: Path, course: Loaded) -> None:
+    owner = client_for(database_path)
+    sign_in(owner, database_path)
+    other = client_for(database_path)
+    learner = sign_in(other, database_path, LEARNER_EMAIL)
+    owners_key = activity(owner.get(LESSON).json(), "recall-word")["content"]["itemKey"]
+    learners_key = activity(other.get(LESSON).json(), "recall-word")["content"]["itemKey"]
+    assert learners_key == recall_key(learner.learner_id)
+    assert owners_key != learners_key
+
+
+def recognise(document: Any) -> Any:
+    """The fixture lesson with its retrieval card turned round, so that the learner is shown the word."""
+    next(a for a in document["activities"] if a["id"] == "recall-word")["direction"] = "recognise"
+    return document
+
+
+def test_a_recognition_card_shows_the_word_and_keeps_its_item_key(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+    load_built(engine, edited_pack(tmp_path, "course/u05-l03.lesson.yaml", recognise))
+    lesson = signed_in_client(database_path).get(LESSON).json()
+    card = activity(lesson, "recall-word")
+    content = card["content"]
+    assert (content["itemKey"], content["direction"], content["cue"]) == (ZAKJE, "recognise", {"tl": "zakje", "en": None})
+    assert content["picture"]["alt"] == {"tl": "Fixture alt text", "en": "A small paper bag"}
+    assert content["audio"]["sha256"] == BAG_WORD
+    assert content["audio"]["speaker"]["name"] == "Speaker one"
+    assert (card["items"], card["productionTargets"]) == ([ZAKJE], [ZAKJE])
+    assert ZAKJE in keys(lesson["teaches"])
+    assert activity(lesson, "fill-gap")["productionTargets"] == ["fx:grammar:niet-geen", ZAKJE]
 
 
 def grammar_target_first(document: Any) -> Any:
@@ -397,8 +485,14 @@ def grammar_target_first(document: Any) -> Any:
 def test_a_retrieval_card_is_for_the_first_target_that_is_a_word(engine: Engine, database_path: Path, tmp_path: Path) -> None:
     pack = edited_pack(tmp_path, "course/u05-l03.lesson.yaml", grammar_target_first)
     load_built(engine, pack)
-    recall = activity(signed_in_client(database_path).get(LESSON).json(), "recall-word")["content"]
-    assert (recall["kind"], recall["itemKey"], recall["cue"]) == ("retrieval", "fx:lexeme:zakje", {"tl": None, "en": "small bag"})
+    client = client_for(database_path)
+    learner = sign_in(client, database_path)
+    recall = activity(client.get(LESSON).json(), "recall-word")["content"]
+    assert (recall["kind"], recall["itemKey"], recall["cue"]) == (
+        "retrieval",
+        recall_key(learner.learner_id),
+        {"tl": None, "en": "small bag"},
+    )
 
 
 def test_activities_the_player_does_not_show_yet_come_later(client: TestClient) -> None:
