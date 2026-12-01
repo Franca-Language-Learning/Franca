@@ -1775,3 +1775,19 @@ def test_the_image_of_a_service_is_read_without_the_images_of_the_services_it_de
     )
 
     assert compose.out_of_date(["updater"]) == []
+
+
+def test_a_service_that_is_being_recreated_counts_as_out_of_date(tmp_path: Path) -> None:
+    # While Compose recreates a container, the new one exists under a temporary name beside the old one (seen in the
+    # update rehearsal), so the updater's replacement is not taken as done too early.
+    compose, _commands = recorded(
+        tmp_path,
+        {
+            "config --format json updater": json.dumps({"services": {"updater": {"image": UPDATER}}}),
+            "ps --all --quiet updater": "c0ffee\nbadbad\n",
+            "inspect --format {{.Image}} c0ffee badbad": "sha256:new\nsha256:old\n",
+            f"image inspect --format {{{{.Id}}}} {UPDATER}": "sha256:new\n",
+        },
+    )
+
+    assert compose.out_of_date(["updater"]) == ["updater"]

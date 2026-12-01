@@ -390,18 +390,22 @@ class Compose:
         _check(self.run(self._compose("up", "--detach", "--no-build", "--no-deps", *waiting, *services)), "Starting " + ", ".join(services))
 
     def out_of_date(self, services: Sequence[str]) -> list[str]:
-        """The services, of those given and in the same order, whose container was made from another image than the
-        one the bundle names now (compose.yaml with .env). A service with no container is not counted: this comparison
-        replaces containers, it does not add them. An image that is not on the PC counts as another image."""
+        """The services, of those given and in the same order, with a container that was made from another image than
+        the one the bundle names now (compose.yaml with .env). While Compose recreates a container, the new one is
+        beside the old one under a temporary name, so all of the service's containers are looked at. A service with no
+        container is not counted: this comparison replaces containers, it does not add them. An image that is not on
+        the PC counts as another image."""
         found: list[str] = []
         for service in services:
-            container = self._container(service)
-            if container is None:
+            containers = self._containers(service)
+            if not containers:
                 continue
             named = self._configured_image(service)
-            made_from = _check(self.run(["docker", "inspect", "--format", "{{.Image}}", container]), f"Reading the container of {service}")
+            inspected = _check(
+                self.run(["docker", "inspect", "--format", "{{.Image}}", *containers]), f"Reading the containers of {service}"
+            )
             wanted = self.run(["docker", "image", "inspect", "--format", "{{.Id}}", named])
-            if wanted.returncode != 0 or wanted.stdout.strip() != made_from.strip():
+            if wanted.returncode != 0 or set(inspected.split()) != {wanted.stdout.strip()}:
                 found.append(service)
         return found
 
@@ -437,8 +441,11 @@ class Compose:
         except (ValueError, KeyError, TypeError) as error:
             raise UpdateError(f"The bundle's configuration names no image for {service}: {error!r}") from error
 
+    def _containers(self, service: str) -> list[str]:
+        return _check(self.run(self._compose("ps", "--all", "--quiet", service)), f"Looking for the container of {service}").split()
+
     def _container(self, service: str) -> str | None:
-        listed = _check(self.run(self._compose("ps", "--all", "--quiet", service)), f"Looking for the container of {service}").split()
+        listed = self._containers(service)
         return listed[0] if listed else None
 
     def run_in_app(self, script: str) -> None:

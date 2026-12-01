@@ -235,9 +235,12 @@ def main() -> int:
                 print((bundle / "status" / "updater.json").read_text(encoding="utf-8"), file=sys.stderr)
             checks.check(probe() == "1.3.0", "the health check answers with 1.3.0")
             checks.check(image_of(compose, "backup") == image_id(NEW_BACKUP), "the backup's container is made from the new backup image")
-            checks.check(
-                image_of(compose, "updater") == image_id(NEW_UPDATER), "the updater's container is made from the new updater image"
-            )
+            replaced = image_of(compose, "updater") == image_id(NEW_UPDATER)
+            checks.check(replaced, "the updater's container is made from the new updater image")
+            if not replaced:
+                # The hand-over container writes its problems to the status file in the updater's volume.
+                status = compose.run(compose._compose("run", "--rm", "--no-deps", "--entrypoint", "cat", "updater", "/status/updater.json"))
+                print(status.stdout, status.stderr, sep="\n", file=sys.stderr)
             healthy = compose.run(compose._compose("ps", "--format", "{{.Health}}", "updater")).stdout.strip()
             checks.check(healthy == "healthy", f"the new updater's container is healthy ({healthy or 'no container'})")
             deadline = time.monotonic() + 30
