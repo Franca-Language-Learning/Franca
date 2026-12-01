@@ -62,6 +62,16 @@ Each file is checked against its schema on its own, with the format checker, and
 - Each answer test gives the verdict it expects (story E03-002).
 - A speaker named by an activity is one that `pack.yaml` lists, and a photo is a picture with a media record.
 
+## The pack file
+
+The pack builder (story E03-002) writes a pack that passes its checks as one zip file, `<language>-<version>.franca-pack.zip`. The importer (story E03-004) reads this file, not the pack folder. The zip file has `manifest.json` and, under `content/`, the YAML files of the pack as JSON, at the same path with `.json` in place of `.yaml`. These changes are made to the files:
+
+- A Markdown field, whose name ends in `_md`, has a field beside it whose name ends in `_html`, with the Markdown rendered to sanitised HTML. In a grammar file these are `body_en_html` and `body_tl_html` in an explanation and `why_en_html` in a rule. The Markdown is rendered as CommonMark by markdown-it-py with raw HTML switched off, and the HTML is then cleaned by nh3. The elements allowed are `p`, `br`, `em`, `strong`, `code`, `pre`, `blockquote`, `ul`, `ol`, `li`, `a`, `hr` and `h3` to `h6`. The attributes allowed are `href` on `a` and `start` on `ol`. A link keeps its address when it is an `https:` address, and it has `rel="noopener noreferrer"`. Pictures, scripts, styles and comments are removed. The API sends this HTML in `getRuleCard` (decision record 0009), so the client has no Markdown parser.
+- The answer tests are left out of the lessons, because they are not imported.
+- A picture whose media record has `content_note: nudity` is left out, and so are the places that use it: an entry in the pictures of a sense, an entry in the photos of an activity and the media of an activity. This holds until story E16-018 is done. The media records left out are listed in the manifest.
+
+`manifest.json` has the format of the pack file, the language and version of the pack, the schema version, the build time in UTC, the distribution, the files with their SHA-256 and size, the SHA-256 of the contents, and the media records that were left out. The schema version is a SHA-256 of the schema files in this folder, so a change to a schema gives packs built after it another schema version. A pack built twice with the same build time has the same bytes.
+
 ## Data that is not imported into the database
 
 `typology`, `fonts` and `reading_aids` in `pack.yaml`, and the checker rules in grammar files, have no tables. They are kept in the pack file, and where the app reads them from is worked out in story E03-002.

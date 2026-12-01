@@ -272,7 +272,9 @@ export interface paths {
         /**
          * The rule card of a grammar point at its three depths
          * @description The grammar point's explanation at the short, full and technical depths, and its rules with their steps,
-         *     examples and exceptions. Story E15-004.
+         *     examples and exceptions. The explanation and the reason for each rule are sanitised HTML, which the pack
+         *     builder rendered from Markdown and cleaned with nh3 when the pack was built (decision record 0009). Story
+         *     E15-004.
          */
         get: operations["getRuleCard"];
         put?: never;
@@ -1502,12 +1504,15 @@ export interface components {
         /** Explanation */
         Explanation: {
             /**
-             * Bodyenmd
-             * @description Markdown. The client renders it to elements, not to an HTML string
+             * Bodyenhtml
+             * @description The section in English. HTML, rendered from the pack's Markdown with markdown-it-py and sanitised with nh3 by the pack builder when the pack is built (story E03-002), so the client has no Markdown parser. The elements allowed are <p>, <br>, <em>, <strong>, <code>, <pre>, <blockquote>, <ul>, <ol>, <li>, <a>, <hr>, <h3>, <h4>, <h5>, <h6>. The attributes allowed are href on <a> and start on <ol>. A link keeps its address when it is an https: address, and it has rel="noopener noreferrer". Pictures, scripts, styles and comments are removed. The client inserts the HTML through a Trusted Types policy (decision record 0009).
              */
-            bodyEnMd: string;
-            /** Bodytlmd */
-            bodyTlMd: string | null;
+            bodyEnHtml: string;
+            /**
+             * Bodytlhtml
+             * @description The section in the course language, where there is one. HTML, rendered from the pack's Markdown with markdown-it-py and sanitised with nh3 by the pack builder when the pack is built (story E03-002), so the client has no Markdown parser. The elements allowed are <p>, <br>, <em>, <strong>, <code>, <pre>, <blockquote>, <ul>, <ol>, <li>, <a>, <hr>, <h3>, <h4>, <h5>, <h6>. The attributes allowed are href on <a> and start on <ol>. A link keeps its address when it is an https: address, and it has rel="noopener noreferrer". Pictures, scripts, styles and comments are removed. The client inserts the HTML through a Trusted Types policy (decision record 0009).
+             */
+            bodyTlHtml: string | null;
             /**
              * Depth
              * @enum {string}
@@ -3334,10 +3339,10 @@ export interface components {
              */
             type: "decision" | "formation" | "spelling" | "sound_spelling";
             /**
-             * Whyenmd
-             * @description Why the rule is as it is, in Markdown
+             * Whyenhtml
+             * @description Why the rule is as it is. HTML, rendered from the pack's Markdown with markdown-it-py and sanitised with nh3 by the pack builder when the pack is built (story E03-002), so the client has no Markdown parser. The elements allowed are <p>, <br>, <em>, <strong>, <code>, <pre>, <blockquote>, <ul>, <ol>, <li>, <a>, <hr>, <h3>, <h4>, <h5>, <h6>. The attributes allowed are href on <a> and start on <ol>. A link keeps its address when it is an https: address, and it has rel="noopener noreferrer". Pictures, scripts, styles and comments are removed. The client inserts the HTML through a Trusted Types policy (decision record 0009).
              */
-            whyEnMd: string | null;
+            whyEnHtml: string | null;
         };
         /**
          * RuleCard
@@ -3345,14 +3350,14 @@ export interface components {
          *       "defaultDepth": "full",
          *       "explanations": [
          *         {
-         *           "bodyEnMd": "Fixture explanation in **Markdown**.",
-         *           "bodyTlMd": null,
+         *           "bodyEnHtml": "<p>Fixture explanation with <strong>emphasis</strong>.</p>\n",
+         *           "bodyTlHtml": null,
          *           "depth": "short",
          *           "section": "concept"
          *         },
          *         {
-         *           "bodyEnMd": "Fixture list of common errors.",
-         *           "bodyTlMd": "Fixture list in the target language.",
+         *           "bodyEnHtml": "<ul>\n<li>Fixture common error.</li>\n</ul>\n",
+         *           "bodyTlHtml": "<p>Fixture list in the target language.</p>\n",
          *           "depth": "full",
          *           "section": "common_errors"
          *         }
@@ -3425,7 +3430,7 @@ export interface components {
          *             "tl": "Fixture rule"
          *           },
          *           "type": "decision",
-         *           "whyEnMd": "Fixture reason."
+         *           "whyEnHtml": "<p>Fixture reason.</p>\n"
          *         }
          *       ]
          *     }

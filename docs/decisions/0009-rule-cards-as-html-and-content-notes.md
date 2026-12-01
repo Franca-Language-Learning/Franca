@@ -1,0 +1,49 @@
+---
+status: accepted
+date: 2026-12-01
+decision-makers: lead session
+---
+
+# Rule cards as HTML, and content notes on pictures
+
+The lead session accepted this record on 1 December 2026.
+
+## Context and problem statement
+
+The M1 contract was frozen in decision record [0004](0004-m1-contracts.md). Under that record, `getRuleCard` sends the rule explanations as Markdown, and the client renders them to elements so that they work under Trusted Types. The acceptance criteria of story E03-002, the pack builder, say something else. In the backlog, the Markdown of a rule card is rendered to sanitised HTML with markdown-it-py and nh3 when the pack is built, so that the client has no Markdown parser. The pack builder in pull request #78 is written to the backlog.
+
+The pack builder also leaves pictures that show nudity out of a build until story E16-018 is done. It finds them by a field `content_note` in the media record, but the media schema had no such field, so a pack with one failed its schema check.
+
+Which of the two is right for the contract on rule cards, and how is the note on a picture written?
+
+## Decision outcome
+
+The contract is brought in line with the backlog. Record 0004 is being reviewed by the owner and is not changed. Where the two records differ, this record holds.
+
+### Rule cards
+
+- In `getRuleCard`, the fields `bodyEnMd` and `bodyTlMd` of `Explanation` are now `bodyEnHtml` and `bodyTlHtml`, and `whyEnMd` of `Rule` is now `whyEnHtml`. They have the HTML that the pack builder writes. There is no Markdown field left in the API.
+- The pack builder renders the Markdown as CommonMark with markdown-it-py, with raw HTML switched off, and then cleans the HTML with nh3. The elements allowed are `p`, `br`, `em`, `strong`, `code`, `pre`, `blockquote`, `ul`, `ol`, `li`, `a`, `hr` and `h3` to `h6`. The attributes allowed are `href` on `a` and `start` on `ol`. A link keeps its address when it is an `https:` address, and it has `rel="noopener noreferrer"`. Pictures are not allowed, because the media files of a pack are named by their SHA-256 and not by an address. Scripts, styles and comments are removed.
+- The descriptions of the three fields in `contracts/openapi.yaml` give these lists. A test in `server/tests/test_rule_card_contract.py` checks that the examples keep to them. Another test there compares them with the lists in `franca.catalogue.rule_cards`. It is skipped until pull request #78 is merged.
+- In the pack file, a Markdown field has the HTML beside it, in a field whose name ends in `_html` in place of `_md`. The pack file is described in `contracts/pack/README.md`, in the section "The pack file".
+- `RuleCardSection` in `contracts/ui/components.ts` takes `bodyEnHtml` and `bodyTlHtml` in place of `bodyEnMd` and `bodyTlMd`.
+
+The HTML is made on the server when the pack is built, where the sanitiser is tested, and not on the learner's device. The client is smaller without a Markdown parser, and there is one place where the rule-card text is cleaned.
+
+### Trusted Types
+
+Record 0004 sent Markdown so that the client would not insert an HTML string. The Content-Security-Policy in `infra/caddy/Caddyfile` has `require-trusted-types-for 'script'` and `trusted-types 'none'`, so the browser refuses an HTML string in `innerHTML` and in the parsers that take HTML. The rule card of story E15-004 therefore needs a named Trusted Types policy that is used for rule-card HTML from the API and for nothing else. In that story, `trusted-types 'none'` in the Caddyfile is changed to the policy's name. The check of the security headers in `infra/tests/security_headers.py` allows one named policy. Whether the policy cleans the HTML again in the browser is decided in story E15-004.
+
+### Content notes on pictures
+
+`contracts/pack/media.schema.json` has an optional field `content_note`, with one allowed value, `nudity`. Pictures with this note are left out of builds until story E16-018 is done. The places that use such a picture are left out with it, and the manifest of the pack file lists the media records that were left out. The design notes for M1 name no other value, and another value would be a change to the contract. The test is `test_a_picture_can_have_a_content_note_from_the_list` in `contracts/pack/tests/test_pack_schemas.py`.
+
+### The breaking change
+
+oasdiff reports the new field names as a breaking change, because required fields are taken out of an answer. Under record 0004, a breaking change needs a new API version. `getRuleCard` has answered 501 since the freeze and is marked `x-franca-stub`, so no client has read these fields. For that reason the API stays at `v1` for this change.
+
+### Consequences
+
+- The importer (story E03-004) reads the HTML from the pack file. The tables `catalogue_explanation_v` and `catalogue_rule_v` have no columns for the HTML. In that story, columns for the HTML are added with a migration, or the route reads the HTML from the pack file.
+- Story E15-004 adds the Trusted Types policy and the change to the Content-Security-Policy, with a browser test under the policy.
+- Pull request #78 can take out the note in `franca.catalogue.pack_build` that says the media schema has no `content_note` yet.
