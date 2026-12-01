@@ -1,4 +1,5 @@
-"""Routes for signing in with Google, the signed-in learner, signing out and invitations (story E02-001).
+"""Routes for signing in with Google, the signed-in learner, signing out and invitations (story E02-001). Withdrawing an
+invitation by its id is in the contract for story E02-008 and is not built yet.
 
 Sign-in with Google uses OpenID Connect with PKCE through Authlib. Authlib checks the state, the nonce and the ID
 token's signature and expiry. The issuer and the audience are checked with the claims options below. The state of a
@@ -6,11 +7,11 @@ sign-in in progress is kept in a short-lived signed cookie (franca_oauth). The s
 session cookie, of which only a hash is stored.
 """
 
-from typing import Any
+from typing import Annotated, Any
 
 import httpx2
 from authlib.integrations.starlette_client import OAuth, OAuthError
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Path, Request, Response, status
 from fastapi.responses import RedirectResponse
 from joserfc.errors import JoseError
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,11 +19,14 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from starlette.concurrency import run_in_threadpool
 
 from franca import identity
+from franca.api.course_types import STUB, not_built
 from franca.api.dependencies import (
     API_PREFIX,
     NOT_SIGNED_IN,
+    OWNER_SIGN_IN_AGAIN,
     Db,
     RecentlySignedIn,
+    RecentlySignedInOwner,
     SignedIn,
     engine_of,
     session_cookie_name,
@@ -60,6 +64,7 @@ class InvitationOut(BaseModel):
         json_schema_extra={
             "examples": [
                 {
+                    "id": 7,
                     "email": "partner@example.org",
                     "createdAt": "2026-12-01T09:00:00.000Z",
                     "expiresAt": "2026-12-15T09:00:00.000Z",
@@ -69,10 +74,13 @@ class InvitationOut(BaseModel):
         }
     )
 
+    id: int = Field(description="The invitation's id, by which the owner withdraws it")
     email: str
     createdAt: str  # noqa: N815
     expiresAt: str  # noqa: N815
-    status: str
+    status: identity.InvitationStatus = Field(
+        description="An invitation is open until it is accepted or withdrawn, and for 14 days at most"
+    )
 
 
 class InvitationList(BaseModel):
@@ -82,11 +90,19 @@ class InvitationList(BaseModel):
                 {
                     "invitations": [
                         {
+                            "id": 7,
                             "email": "partner@example.org",
                             "createdAt": "2026-12-01T09:00:00.000Z",
                             "expiresAt": "2026-12-15T09:00:00.000Z",
                             "status": "open",
-                        }
+                        },
+                        {
+                            "id": 5,
+                            "email": "friend@example.org",
+                            "createdAt": "2026-11-20T18:30:00.000Z",
+                            "expiresAt": "2026-12-04T18:30:00.000Z",
+                            "status": "accepted",
+                        },
                     ]
                 }
             ]
@@ -97,7 +113,13 @@ class InvitationList(BaseModel):
 
 
 def _invitation(invitation: identity.Invitation) -> InvitationOut:
-    return InvitationOut(email=invitation.email, createdAt=invitation.created_at, expiresAt=invitation.expires_at, status=invitation.status)
+    return InvitationOut(
+        id=invitation.invitation_id,
+        email=invitation.email,
+        createdAt=invitation.created_at,
+        expiresAt=invitation.expires_at,
+        status=invitation.status,
+    )
 
 
 def _session_id_of(request: Request, token: str) -> int | None:
@@ -234,6 +256,26 @@ def auth_router(settings: Settings, oauth: OAuth | None) -> APIRouter:
             return InvitationList(invitations=[_invitation(i) for i in identity.list_invitations(db, learner, utc_now())])
         except identity.NotAllowed as error:
             raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
+
+    @router.delete(
+        "/invitations/{invitationId}",
+        operation_id="withdrawInvitation",
+        openapi_extra=STUB,
+        summary="Withdraws an open invitation (owner only)",
+        status_code=status.HTTP_204_NO_CONTENT,
+        response_class=Response,
+        responses={**NOT_SIGNED_IN, **OWNER_SIGN_IN_AGAIN, 404: {"description": "There is no open invitation with this id"}},
+    )
+    def withdraw_invitation(
+        invitationId: Annotated[int, Path(ge=1, le=2**63 - 1, description="The invitation's id from listInvitations")],  # noqa: N803 - the name in the URL
+        db: Db,
+        learner: RecentlySignedInOwner,
+    ) -> Response:
+        """The owner withdraws an open invitation, so that it cannot be used. The invitation is named by its id, so that
+        the e-mail address is not in the path or in the logs. An invitation that is accepted, withdrawn or expired is
+        answered with 404. The step needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery
+        token. Story E02-008."""
+        not_built("E02-008")
 
     return router
 

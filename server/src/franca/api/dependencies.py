@@ -24,6 +24,10 @@ RECENT_SIGN_IN = timedelta(minutes=15)
 NOT_SIGNED_IN: dict[int | str, dict[str, Any]] = {401: {"description": "Not signed in"}}
 # The 403 answer in the API description of a route that needs RecentlySignedIn. The client looks for the detail sign-in-again.
 SIGN_IN_AGAIN: dict[int | str, dict[str, Any]] = {403: {"description": "The learner signed in more than 15 minutes ago (sign-in-again)"}}
+# The 403 answer of a route that needs RecentlySignedInOwner.
+OWNER_SIGN_IN_AGAIN: dict[int | str, dict[str, Any]] = {
+    403: {"description": "The learner signed in more than 15 minutes ago (sign-in-again), or is not the owner"}
+}
 
 
 def cookie_name(name: str, secure: bool) -> str:
@@ -116,6 +120,15 @@ def owner(learner: Annotated[identity.Learner, Depends(current_learner)]) -> ide
     return learner
 
 
+def recently_signed_in_owner(
+    learner: Annotated[identity.Learner, Depends(owner)], _recent: Annotated[identity.Learner, Depends(recently_signed_in)]
+) -> identity.Learner:
+    """The owner, if they signed in within the last RECENT_SIGN_IN. A learner who is not the owner is refused first, so
+    that they are not asked to sign in again for a step they cannot take."""
+    return learner
+
+
 SignedIn = Annotated[identity.Learner, Depends(current_learner)]
 OwnerOnly = Annotated[identity.Learner, Depends(owner)]
 RecentlySignedIn = Annotated[identity.Learner, Depends(recently_signed_in)]
+RecentlySignedInOwner = Annotated[identity.Learner, Depends(recently_signed_in_owner)]

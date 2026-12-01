@@ -1169,7 +1169,13 @@ components:
         - createdAt: '2026-12-01T09:00:00.000Z'
           email: partner@example.org
           expiresAt: '2026-12-15T09:00:00.000Z'
+          id: 7
           status: open
+        - createdAt: '2026-11-20T18:30:00.000Z'
+          email: friend@example.org
+          expiresAt: '2026-12-04T18:30:00.000Z'
+          id: 5
+          status: accepted
       properties:
         invitations:
           items:
@@ -1185,6 +1191,7 @@ components:
       - createdAt: '2026-12-01T09:00:00.000Z'
         email: partner@example.org
         expiresAt: '2026-12-15T09:00:00.000Z'
+        id: 7
         status: open
       properties:
         createdAt:
@@ -1196,10 +1203,22 @@ components:
         expiresAt:
           title: Expiresat
           type: string
+        id:
+          description: The invitation's id, by which the owner withdraws it
+          title: Id
+          type: integer
         status:
+          description: An invitation is open until it is accepted or withdrawn, and
+            for 14 days at most
+          enum:
+          - open
+          - accepted
+          - withdrawn
+          - expired
           title: Status
           type: string
       required:
+      - id
       - email
       - createdAt
       - expiresAt
@@ -1316,6 +1335,84 @@ components:
       required:
       - kind
       title: LaterContent
+      type: object
+    LearnerList:
+      examples:
+      - learners:
+        - createdAt: '2026-11-12T08:30:00.000Z'
+          displayName: Alex
+          email: owner@example.org
+          role: owner
+          status: active
+          uuid: 2f7e4c1a-9b3d-4e5f-8a6b-7c8d9e0f1a2b
+        - createdAt: '2026-11-20T19:05:00.000Z'
+          displayName: Sam
+          email: partner@example.org
+          role: learner
+          status: active
+          uuid: 7c6b5a49-3827-4165-9f0e-d1c2b3a49586
+        - createdAt: '2026-11-21T10:15:00.000Z'
+          displayName: Robin
+          email: null
+          role: learner
+          status: disabled
+          uuid: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+      properties:
+        learners:
+          description: The owner and the other learners, the owner first
+          items:
+            $ref: '#/components/schemas/LearnerOut'
+          title: Learners
+          type: array
+      required:
+      - learners
+      title: LearnerList
+      type: object
+    LearnerOut:
+      properties:
+        createdAt:
+          description: UTC time in ISO 8601 with milliseconds and Z, such as 2026-12-01T09:00:00.000Z
+          format: date-time
+          maxLength: 24
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$
+          title: Createdat
+          type: string
+        displayName:
+          title: Displayname
+          type: string
+        email:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The address of the learner's Google account, or null when they
+            have none
+          title: Email
+        role:
+          enum:
+          - owner
+          - learner
+          title: Role
+          type: string
+        status:
+          description: A disabled learner cannot sign in
+          enum:
+          - active
+          - disabled
+          title: Status
+          type: string
+        uuid:
+          description: The learner's UUID, by which the owner disables or enables
+            them
+          title: Uuid
+          type: string
+      required:
+      - uuid
+      - displayName
+      - email
+      - role
+      - status
+      - createdAt
+      title: LearnerOut
       type: object
     Lesson:
       examples:
@@ -4977,6 +5074,160 @@ paths:
       summary: Invites a learner by e-mail address (owner only)
       tags:
       - identity
+  /api/v1/invitations/{invitationId}:
+    delete:
+      description: 'The owner withdraws an open invitation, so that it cannot be used.
+        The invitation is named by its id, so that
+
+        the e-mail address is not in the path or in the logs. An invitation that is
+        accepted, withdrawn or expired is
+
+        answered with 404. The step needs a sign-in in the last 15 minutes (decision
+        record 0006) and the anti-forgery
+
+        token. Story E02-008.'
+      operationId: withdrawInvitation
+      parameters:
+      - description: The invitation's id from listInvitations
+        in: path
+        name: invitationId
+        required: true
+        schema:
+          description: The invitation's id from listInvitations
+          maximum: 9223372036854775807
+          minimum: 1
+          title: Invitationid
+          type: integer
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Not signed in
+        '403':
+          description: The learner signed in more than 15 minutes ago (sign-in-again),
+            or is not the owner
+        '404':
+          description: There is no open invitation with this id
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Withdraws an open invitation (owner only)
+      tags:
+      - identity
+      x-franca-stub: true
+  /api/v1/learners:
+    get:
+      description: The owner and the learners who accepted an invitation, with their
+        status. Story E02-008.
+      operationId: listLearners
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearnerList'
+          description: Successful Response
+        '401':
+          description: Not signed in
+        '403':
+          description: Only the owner can see the learners
+      summary: The learners of this installation (owner only)
+      tags:
+      - identity
+      x-franca-stub: true
+  /api/v1/learners/{learnerUuid}/disable:
+    post:
+      description: 'The owner disables a learner, who then cannot sign in. All of
+        the learner''s sessions are ended at once, on
+
+        every device. The request is idempotent: disabling a learner who is disabled
+        already is answered with 204. It
+
+        needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery
+        token. Story E02-008.'
+      operationId: disableLearner
+      parameters:
+      - description: The learner's UUID from listLearners
+        in: path
+        name: learnerUuid
+        required: true
+        schema:
+          description: The learner's UUID from listLearners
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          title: Learneruuid
+          type: string
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Not signed in
+        '403':
+          description: The learner signed in more than 15 minutes ago (sign-in-again),
+            or is not the owner
+        '404':
+          description: There is no learner with this UUID
+        '409':
+          description: The learner is the owner, whose account cannot be disabled
+            (owner-cannot-be-disabled)
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Disables a learner (owner only)
+      tags:
+      - identity
+      x-franca-stub: true
+  /api/v1/learners/{learnerUuid}/enable:
+    post:
+      description: 'The owner enables a learner again. The sessions that were ended
+        when the learner was disabled stay ended,
+
+        so the learner signs in again. The request is idempotent: enabling a learner
+        who is active is answered with
+
+        204. It needs a sign-in in the last 15 minutes (decision record 0006) and
+        the anti-forgery token. Story
+
+        E02-008.'
+      operationId: enableLearner
+      parameters:
+      - description: The learner's UUID from listLearners
+        in: path
+        name: learnerUuid
+        required: true
+        schema:
+          description: The learner's UUID from listLearners
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          title: Learneruuid
+          type: string
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Not signed in
+        '403':
+          description: The learner signed in more than 15 minutes ago (sign-in-again),
+            or is not the owner
+        '404':
+          description: There is no learner with this UUID
+        '409':
+          description: The learner is the owner, whose account cannot be disabled
+            (owner-cannot-be-disabled)
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Enables a learner who was disabled (owner only)
+      tags:
+      - identity
+      x-franca-stub: true
   /api/v1/lesson-runs/{runUuid}:
     get:
       description: The run with the state of each activity the learner has started.

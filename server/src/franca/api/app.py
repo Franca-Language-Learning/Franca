@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from franca.api import auth, catalogue, lessons, media, passkeys, preferences, recovery, reviews, sessions
+from franca.api import auth, catalogue, learners, lessons, media, passkeys, preferences, recovery, reviews, sessions
 from franca.api.anti_forgery import AntiForgeryMiddleware
 from franca.api.body_limit import BodyLimitMiddleware
 from franca.api.dependencies import API_PREFIX, cookie_name
@@ -141,5 +141,8 @@ def create_app(settings: Settings | None = None, *, google_transport: Any = None
     app.include_router(lessons.lesson_router(), prefix=API_PREFIX)
     app.include_router(reviews.review_router(), prefix=API_PREFIX)
     app.include_router(preferences.preferences_router(), prefix=API_PREFIX)
+    # Added to the M1 contract for the owner's screen for learners (decision record 0008). They answer 501 until story
+    # E02-008 is built.
+    app.include_router(learners.learner_router(), prefix=API_PREFIX)
     keep_nulls_in_examples(app)
     return app

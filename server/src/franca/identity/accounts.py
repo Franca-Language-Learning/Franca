@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Connection, text
 
@@ -45,12 +45,17 @@ class Learner:
     role: str
 
 
+# The status of an invitation is worked out from its row in identity_invitation, which has no status column.
+InvitationStatus = Literal["open", "accepted", "withdrawn", "expired"]
+
+
 @dataclass(frozen=True, slots=True)
 class Invitation:
+    invitation_id: int
     email: str
     created_at: str
     expires_at: str
-    status: str
+    status: InvitationStatus
 
 
 class SignInRefused(Exception):
@@ -446,7 +451,7 @@ def invite(connection: Connection, inviter: Learner, email: str, now: datetime) 
     record_event(
         connection, inviter.learner_id, "invitation_created", now, {"invitation": str(invitation_id), "domain": _email_domain(email)}
     )
-    return Invitation(email_norm, iso(now), iso(expires), "open")
+    return Invitation(int(invitation_id), email_norm, iso(now), iso(expires), "open")
 
 
 def _withdraw(connection: Connection, by: Learner, email_norm: str, now: datetime, *, reason: str) -> int:
@@ -511,14 +516,20 @@ def list_invitations(connection: Connection, viewer: Learner, now: datetime) -> 
     if viewer.role != "owner":
         raise NotAllowed("Only the owner can see invitations")
     rows = connection.execute(
-        text("SELECT email_norm, created_at, expires_at, accepted_at, revoked_at FROM identity_invitation ORDER BY created_at DESC")
+        text(
+            "SELECT invitation_id, email_norm, created_at, expires_at, accepted_at, revoked_at FROM identity_invitation "
+            "ORDER BY created_at DESC"
+        )
     ).all()
 
-    def status(accepted: str | None, revoked: str | None, expires: str) -> str:
+    def status(accepted: str | None, revoked: str | None, expires: str) -> InvitationStatus:
         if accepted:
             return "accepted"
         if revoked:
             return "withdrawn"
         return "expired" if expires <= iso(now) else "open"
 
-    return [Invitation(r.email_norm, r.created_at, r.expires_at, status(r.accepted_at, r.revoked_at, r.expires_at)) for r in rows]
+    return [
+        Invitation(r.invitation_id, r.email_norm, r.created_at, r.expires_at, status(r.accepted_at, r.revoked_at, r.expires_at))
+        for r in rows
+    ]
