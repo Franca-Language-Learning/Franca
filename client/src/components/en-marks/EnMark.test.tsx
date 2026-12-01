@@ -43,7 +43,7 @@ describe("EnMark", () => {
     await expectNoAxeViolations(container);
   });
 
-  it("leaves a label's English to the text it belongs to, which shows it in place of the label", async () => {
+  it("does not show a label's English itself, because ContentText puts it in place of the label", async () => {
     const user = userEvent.setup();
     render(<MarkBesideGaps kind="label" />);
     await user.click(screen.getByRole("button"));

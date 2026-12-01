@@ -29,9 +29,9 @@ function TargetText({ text, lang, tappableWords = [], onWordPress }: Pick<Conten
  * Course-language text from the pack with its EN mark (story E13-003). For a label, the English is shown in place of
  * the label; for a sentence, under it. The English is shown when the mark is pressed or the header switch is on.
  *
- * The mark is left out when the pack has no English for the text, when the learner's setting is "nowhere", and when
- * the setting is "content_only" and the text is interface text. The header switch shows the English in each case
- * where there is English.
+ * There is no mark when the pack has no English for the text. The learner's setting can also leave the mark out:
+ * "nowhere" has no marks, and "content_only" has none on interface text. The header switch shows the English wherever
+ * there is English.
  */
 export function ContentText({ text, kind, lang, role = "interface", enMark = "normal", tappableWords, onWordPress }: Components["ContentText"]) {
   const { enMarkSetting, showAllEnglish } = useEnglishLayer();

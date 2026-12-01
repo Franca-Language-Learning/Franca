@@ -13,8 +13,9 @@ export interface WordRange {
 
 /**
  * Cuts text into segments at the word ranges. The ranges count Unicode code points, not UTF-16 units, so a character
- * outside the Basic Multilingual Plane counts as one. A range that is empty, goes past the end of the text, or overlaps
- * a range that starts before it is left out, and its words are plain text. Joined together, the segments are the text.
+ * outside the Basic Multilingual Plane counts as one. A range is left out when it is empty or goes past the end of the
+ * text. A range that overlaps an earlier range is also left out. The words of a range that is left out are plain text.
+ * Joined together, the segments are the text.
  */
 export function splitAtWords(text: string, ranges: readonly WordRange[]): TextSegment[] {
   const codePoints = Array.from(text);

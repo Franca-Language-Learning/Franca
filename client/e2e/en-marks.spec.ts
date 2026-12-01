@@ -21,7 +21,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await mark(page, SENTENCE).click();
     await expectNoAccessibilityViolations(page);
 
-    // The switch's input is hidden under its track, as React Aria builds it, so the pointer presses the switch's name.
+    // The switch's input is hidden under its track, as React Aria builds it, so the test clicks the switch's name.
     await page.getByText("Fixture alles Engels").click();
     await expect(page.getByRole("switch", { name: "English for everything" })).toBeChecked();
     await expectNoAccessibilityViolations(page);
@@ -91,6 +91,16 @@ test("the marks are styled from the style sheet, with no style attribute", async
   expect(markStyle.width).toBeGreaterThanOrEqual(24);
   expect(markStyle.height).toBeGreaterThanOrEqual(24);
   expect(markStyle.border).toBe("solid");
+});
+
+test("the header switch's handle can be seen in forced colours while the switch is off", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto(COMPONENTS_PAGE);
+  const colours = await page.evaluate(() => ({
+    handle: getComputedStyle(document.querySelector(".english-switch__handle")!).backgroundColor,
+    page: getComputedStyle(document.documentElement).backgroundColor,
+  }));
+  expect(colours.handle).not.toBe(colours.page);
 });
 
 test("a long compound word wraps inside a narrow screen, so the page does not scroll sideways", async ({ page }) => {

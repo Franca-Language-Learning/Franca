@@ -70,7 +70,7 @@ describe("ContentText", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("follows the learner's EN mark setting: content-only marks leave interface text without a mark, and nowhere leaves none", () => {
+  it("has marks on lesson content alone with the setting content_only, and no marks with nowhere", () => {
     const both = (
       <>
         <ContentText {...LABEL} role="content" />
@@ -240,6 +240,52 @@ describe("EN marks with the keyboard", () => {
 
     await user.click(faded);
     expect(screen.getByText("Fixture menu in English")).toBeInTheDocument();
+  });
+
+  it("leaves the arrow keys with Alt, Ctrl, Meta or Shift to the browser, such as Alt+Left for Back", async () => {
+    const user = userEvent.setup();
+    render(<ThreeTexts />);
+    const first = mark("Fixture label");
+    first.focus();
+    const prevented: boolean[] = [];
+    const listener = (event: KeyboardEvent) => prevented.push(event.defaultPrevented);
+    window.addEventListener("keydown", listener);
+    try {
+      for (const modifier of ["Alt", "Control", "Meta", "Shift"]) {
+        await user.keyboard(`{${modifier}>}{ArrowRight}{End}{/${modifier}}`);
+        expect(first).toHaveFocus();
+      }
+    } finally {
+      window.removeEventListener("keydown", listener);
+    }
+    expect(prevented).not.toContain(true);
+  });
+
+  it("keeps the marks in page order when a mark appears above the others later", async () => {
+    const user = userEvent.setup();
+    function TextAppearsAbove() {
+      const [shown, setShown] = useState(false);
+      return (
+        <Screen>
+          <button type="button" onClick={() => setShown(true)}>
+            Show
+          </button>
+          {shown && <ContentText text={{ tl: "Fixture boven", en: "Fixture above in English" }} kind="label" lang={FIXTURE_LANG} role="content" />}
+          <ContentText {...LABEL} />
+          <ContentText {...SENTENCE} />
+        </Screen>
+      );
+    }
+    render(<TextAppearsAbove />);
+
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    screen.getByRole("button", { name: "Show" }).focus();
+    await user.tab();
+    expect(mark("Fixture boven")).toHaveFocus();
+    await user.keyboard("{End}{Home}");
+    expect(mark("Fixture boven")).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(mark("Fixture label")).toHaveFocus();
   });
 
   it("swaps the arrow keys for a language written right to left", async () => {

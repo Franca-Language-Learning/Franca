@@ -2,8 +2,8 @@ import { createContext, type ReactNode, useCallback, useContext, useMemo, useSta
 import type { EnMarkSetting } from "../../../../contracts/ui/components";
 
 /**
- * What the EN marks on a screen share (story E13-003): the learner's EN mark setting, the header switch that shows
- * the English of every element, and the one Tab stop of the marks.
+ * What the EN marks on a screen share (story E13-003). There is the learner's EN mark setting and the state of the
+ * header switch, which shows the English of every element. The marks also share one Tab stop.
  */
 export interface EnglishLayer {
   enMarkSetting: EnMarkSetting;
@@ -54,7 +54,7 @@ function inPageOrder(marks: readonly HTMLElement[]): HTMLElement[] {
   return [...marks].sort((first, second) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 }
 
-/** Gives the EN marks and the header switch inside it the learner's setting, the switch's state and one Tab stop. */
+/** The provider of the English layer for the EN marks and the header switch inside it. */
 export function EnglishLayerProvider({ enMarkSetting, showAllEnglish, onShowAllEnglishChange, children }: EnglishLayerProviderProps) {
   const [registered, setRegistered] = useState<readonly HTMLElement[]>([]);
   const [lastFocused, setLastFocused] = useState<HTMLElement | null>(null);

@@ -11,8 +11,10 @@ function isRightToLeft(element: Element): boolean {
   return element.closest("[dir]")?.getAttribute("dir") === "rtl";
 }
 
-function moveFor(key: string, element: Element) {
-  if (!Object.hasOwn(MOVES, key)) return undefined;
+/** The move for a key press, or undefined. With Alt, Ctrl, Meta or Shift the key is left to the browser (Alt+Left is Back). */
+function moveFor(event: Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">, element: Element) {
+  const { key } = event;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !Object.hasOwn(MOVES, key)) return undefined;
   const move = MOVES[key as keyof typeof MOVES];
   if (!isRightToLeft(element) || (key !== "ArrowLeft" && key !== "ArrowRight")) return move;
   return move === "previous" ? "next" : "previous";
@@ -42,7 +44,7 @@ export function EnMark({ english, kind, isPressed, onPressedChange, emphasis = "
   }, [element, register]);
 
   const onKeyDown: ToggleButtonProps["onKeyDown"] = (event) => {
-    const move = element && moveFor(event.key, element);
+    const move = element && moveFor(event, element);
     if (!roving || !element || !move) return;
     event.preventDefault();
     roving.move(element, move);

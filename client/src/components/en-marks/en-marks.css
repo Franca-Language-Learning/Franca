@@ -162,7 +162,12 @@
   }
 }
 
+/* In forced colours, background colours become Canvas, so the handle is given the text colour to be seen. */
 @media (forced-colors: active) {
+  .english-switch__handle {
+    background: CanvasText;
+  }
+
   .english-switch__control[data-selected] .english-switch__track {
     background: Highlight;
   }
