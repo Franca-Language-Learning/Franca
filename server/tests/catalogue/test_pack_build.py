@@ -429,6 +429,66 @@ def test_a_word_that_has_the_answer_inside_it_is_not_the_answer(pack: Path, tmp_
     build(pack, tmp_path / "out")
 
 
+# --- gaps, and other cards, that name a hidden word (story E04-008, decision record 0010)
+
+
+@pytest.mark.parametrize(
+    ("change", "place", "found"),
+    [
+        ({"id": "fill-zakje"}, "/id", "production target 1"),
+        ({"id": "zakjes-gap"}, "/id", "production target 1"),
+        ({"id": "fill-fixture-answer"}, "/id", "accepted answer"),
+        ({"prompt": {"en": "Fixture: fixture northern answer?"}}, "/prompt/en", "accepted answer"),
+        ({"prompt": {"tl": "Fixture instruction for Zakje."}}, "/prompt/tl", "production target 1"),
+    ],
+    ids=["lemma in the id", "form in the id", "accepted answer in the id", "accepted answer in the prompt", "lemma in the prompt"],
+)
+def test_a_gap_activity_whose_id_or_prompt_has_its_answer_is_a_problem(
+    pack: Path, tmp_path: Path, change: dict[str, Any], place: str, found: str
+) -> None:
+    # The cloze has fx:grammar:niet-geen and fx:lexeme:zakje as production targets, so the word is typed in its gap.
+    edit(pack, LESSON, lambda document: activity(document, "fill-gap").update(change))
+    card = change.get("id", "fill-gap")
+    assert lines_of(pack, tmp_path) == [f"{LESSON} [{LESSON_KEY}#{card}]: answer-in-gap-activity at /activities/2{place} ({found})"]
+
+
+@pytest.mark.parametrize(
+    ("activity_id", "index", "change", "place", "found"),
+    [
+        ("choose-sentence", 3, {"prompt": {"en": "Fixture: which sentence has zakjes?"}}, "/prompt/en", "fill-gap, production target 1"),
+        ("listen-fixture", 0, {"id": "listen-zakje"}, "/id", "fill-gap, production target 1"),
+        ("choose-sentence", 3, {"prompt": {"en": "Fixture word sentence."}}, "/prompt/en", "recall-word, accepted answer"),
+        ("recall-word", 4, {"prompt": {"en": "Fixture: not fixture northern answer."}}, None, None),
+    ],
+    ids=["form in another prompt", "lemma in another id", "recall answer in another prompt", "gap answer in another prompt"],
+)
+def test_an_activity_that_names_a_word_another_card_hides_is_a_problem(
+    pack: Path, tmp_path: Path, activity_id: str, index: int, change: dict[str, Any], place: str | None, found: str | None
+) -> None:
+    # The ids and prompts of a lesson are all in getLesson, so a word that one card hides is not named by another.
+    # The accepted answers of a gap are not looked for in other activities: the answer of a grammar gap, such as an
+    # article, is a word that an ordinary prompt has in it, and the item key of a grammar point is not hidden.
+    edit(pack, LESSON, lambda document: activity(document, activity_id).update(change))
+    if place is None:
+        build(pack, tmp_path / "out")
+        return
+    card = change.get("id", activity_id)
+    assert lines_of(pack, tmp_path) == [
+        f"{LESSON} [{LESSON_KEY}#{card}]: word-hidden-elsewhere at /activities/{index}{place} (hidden by {found})"
+    ]
+
+
+def recognition_card_for_the_gaps_word(document: Any) -> None:
+    """The fixture lesson with a recognition card in place of the recall card. The cloze still hides the word."""
+    activity(document, "recall-word").update(id="recognise-zakje", direction="recognise", prompt={"tl": "Fixture zakje?"})
+
+
+def test_a_recognition_card_may_name_the_word_it_shows(pack: Path, tmp_path: Path) -> None:
+    # A recognition card shows its word as the cue, so its id and prompt give away nothing that its content does not.
+    edit(pack, LESSON, recognition_card_for_the_gaps_word)
+    build(pack, tmp_path / "out")
+
+
 # --- the focus of a rule example (story E03-008)
 
 GRAMMAR = "grammar/niet-geen.yaml"

@@ -179,9 +179,9 @@ export interface paths {
         };
         /**
          * A lesson and its activities
-         * @description The lesson's content from the active pack version, step by step, without the accepted answers. On a recall
-         *     card the word is named by an opaque key, and the word is not in the lesson's lists of items (decision record
-         *     0010). Stories E04-002, E04-006 and E15-001.
+         * @description The lesson's content from the active pack version, step by step, without the accepted answers. The word of
+         *     a recall card, and a word or chunk typed in a gap, is named by an opaque key, and the word is not in the
+         *     lesson's lists of items (decision record 0010). Stories E04-002, E04-006, E04-008 and E15-001.
          */
         get: operations["getLesson"];
         put?: never;
@@ -944,7 +944,7 @@ export interface components {
             id: string;
             /**
              * Items
-             * @description The keys of the items the activity uses, sorted. An item that a recall card of the lesson asks for has its opaque key here, as on the card (decision record 0010)
+             * @description The keys of the items the activity uses, sorted. An item hidden on a card of the lesson has its opaque key here (decision record 0010). That is the word of a recall card, and a word or chunk that the learner types in a gap
              */
             items: string[];
             /**
@@ -954,7 +954,7 @@ export interface components {
             position: number;
             /**
              * Productiontargets
-             * @description The keys of the items the learner has to produce, sorted. An item that a recall card of the lesson asks for has its opaque key here, as on the card
+             * @description The keys of the items the learner has to produce, sorted. An item hidden on a card of the lesson has its opaque key here, as in items
              */
             productionTargets: string[];
             /** @description The instruction for the activity */
@@ -2079,7 +2079,8 @@ export interface components {
          *               ],
          *               "position": 2,
          *               "productionTargets": [
-         *                 "fx:grammar:niet-geen"
+         *                 "fx:grammar:niet-geen",
+         *                 "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi"
          *               ],
          *               "prompt": {
          *                 "en": "Fixture instruction in English.",
@@ -2258,7 +2259,7 @@ export interface components {
             steps: components["schemas"]["Step"][];
             /**
              * Teaches
-             * @description What the lesson teaches. An item that a recall card of the lesson asks for is left out of teaches, preteach, buildsOn and exposureOnly, so that the word is not named before the learner answers (decision record 0010). It is in newItems of the end-of-lesson summary
+             * @description What the lesson teaches. An item hidden on a card of the lesson, which is the word of a recall card or a word or chunk typed in a gap, is left out of teaches, preteach, buildsOn and exposureOnly, so that the word is not named before the learner answers (decision record 0010). It is in newItems of the end-of-lesson summary
              */
             teaches: components["schemas"]["ItemRef"][];
             title: components["schemas"]["Bilingual"];
@@ -2940,7 +2941,7 @@ export interface components {
             direction: "recall" | "recognise";
             /**
              * Itemkey
-             * @description For a recognition card, the item key of the word. For a recall card, an opaque key in its place, of the form <language>:recall:<26 letters and digits>, which stays the same when the learner opens the lesson again. A recognition card for the word of a recall card in the same lesson has the opaque key too. No item has an opaque key as its item key
+             * @description For a recognition card, the item key of the word. For a recall card, an opaque key in its place, of the form <language>:recall:<26 letters and digits>, which stays the same when the learner opens the lesson again. A recognition card for a word hidden on another card of the same lesson, such as the word of a recall card or a word typed in a gap, has the opaque key too. No item has an opaque key as its item key
              */
             itemKey: string;
             /**
@@ -3034,7 +3035,7 @@ export interface components {
             exerciseKey: string;
             /**
              * Itemkey
-             * @description The item key. For a card whose exercise is a recall card (a retrieval card with direction recall), the opaque key of the item in the lesson the exercise comes from, as in the lesson's content (decision record 0010)
+             * @description The item key. For an item hidden in the lesson of the exercise, the opaque key of the item in that lesson, as in the lesson's content (decision record 0010). That is the word of a recall card, and a word or chunk typed in a gap, so a card whose exercise is a cloze has the opaque key when its item is the gap's answer. A grammar card keeps the key of its grammar point
              */
             itemKey: string;
             /**
@@ -3606,7 +3607,7 @@ export interface components {
             gradeSource: "auto" | "step_by_step";
             /**
              * Itemkey
-             * @description The item key. In a lesson run, an item that a recall card of the lesson asks for has its opaque key here, as in the lesson's content, whichever activity was answered. The result of a cloze before the recall card then does not name the word (decision record 0010). The item is in newItems of the end-of-lesson summary
+             * @description The item key. In a lesson run, an item hidden on a card of the lesson, which is the word of a recall card or a word or chunk typed in a gap, has its opaque key here, as in the lesson's content, whichever activity was answered. The result of one card then does not name the word that another card asks for (decision record 0010). The item is in newItems of the end-of-lesson summary
              */
             itemKey: string;
             /**

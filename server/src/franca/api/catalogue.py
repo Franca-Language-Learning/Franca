@@ -381,12 +381,12 @@ class Activity(BaseModel):
     position: int = Field(description="The activity's place in the lesson, from 0")
     prompt: Prompt | None = Field(description="The instruction for the activity")
     items: list[str] = Field(
-        description="The keys of the items the activity uses, sorted. An item that a recall card of the lesson asks for has its opaque "
-        "key here, as on the card (decision record 0010)"
+        description="The keys of the items the activity uses, sorted. An item hidden on a card of the lesson has its opaque key here "
+        "(decision record 0010). That is the word of a recall card, and a word or chunk that the learner types in a gap"
     )
     productionTargets: list[str] = Field(
-        description="The keys of the items the learner has to produce, sorted. An item that a recall card of the lesson asks for has its "
-        "opaque key here, as on the card"
+        description="The keys of the items the learner has to produce, sorted. An item hidden on a card of the lesson has its opaque "
+        "key here, as in items"
     )
     content: ActivityContent
 
@@ -486,7 +486,7 @@ class Lesson(BaseModel):
                                     "position": 2,
                                     "prompt": {"tl": "Fixture instruction.", "en": "Fixture instruction in English."},
                                     "items": ["fx:grammar:niet-geen", examples.RECALL_KEY],
-                                    "productionTargets": ["fx:grammar:niet-geen"],
+                                    "productionTargets": ["fx:grammar:niet-geen", examples.RECALL_KEY],
                                     "content": examples.TYPED,
                                 },
                                 {
@@ -536,9 +536,9 @@ class Lesson(BaseModel):
     role: LessonRole
     estimatedMinutes: int | None
     teaches: list[ItemRef] = Field(
-        description="What the lesson teaches. An item that a recall card of the lesson asks for is left out of teaches, preteach, buildsOn "
-        "and exposureOnly, so that the word is not named before the learner answers (decision record 0010). It is in newItems of the "
-        "end-of-lesson summary"
+        description="What the lesson teaches. An item hidden on a card of the lesson, which is the word of a recall card or a word or "
+        "chunk typed in a gap, is left out of teaches, preteach, buildsOn and exposureOnly, so that the word is not named before the "
+        "learner answers (decision record 0010). It is in newItems of the end-of-lesson summary"
     )
     preteach: list[ItemRef] = Field(description="Words taught just before the input")
     buildsOn: list[BuildsOn]
@@ -1303,13 +1303,25 @@ def recalled_items(steps: Iterable[Step]) -> set[str]:
     }
 
 
-def without_recall_answers(lesson: Lesson, opaque_key: Callable[[str], str]) -> Lesson:
-    """The lesson with no item key or label of an item that a recall card asks for (decision record 0010). In the
-    activities, such an item is named by its opaque key, a recognition card for it included, and the lists of keys are
-    sorted again, so that the place of the opaque key does not show where the word comes in the alphabet. The item is
-    left out of the lists of items that the lesson teaches, preteaches, builds on or uses before it is taught. The
-    transcripts are not changed, because a word in the input is there to be read."""
-    hidden = recalled_items(lesson.steps)
+def gap_targets(steps: Iterable[Step]) -> set[str]:
+    """The production targets of the activities with gaps, such as a cloze. A word or chunk that the learner has to
+    produce in such an activity is typed in a gap, so it is the answer of a gap (story E04-008)."""
+    return {
+        target
+        for step in steps
+        for activity in step.activities
+        if isinstance(activity.content, TypedContent) and any(segment.slot is not None for segment in activity.content.segments)
+        for target in activity.productionTargets
+    }
+
+
+def without_hidden_answers(lesson: Lesson, hidden: set[str], opaque_key: Callable[[str], str]) -> Lesson:
+    """The lesson with no item key or label of an item hidden on a card of the lesson (decision record 0010): the word
+    of a recall card, or a word or chunk typed in a gap. In the activities, such an item is named by its opaque key, a
+    recognition card for it included, and the lists of keys are sorted again, so that the place of the opaque key does
+    not show where the word comes in the alphabet. The item is left out of the lists of items that the lesson teaches,
+    preteaches, builds on or uses before it is taught. The transcripts are not changed, because a word in the input is
+    there to be read."""
     if not hidden:
         return lesson
 
@@ -1363,7 +1375,10 @@ def lesson_content(
         returnsIn=links.returns_in(course.lesson_returns([node.item_id])),
         steps=reader.activities(course.activities(node.item_id)),
     )
-    return without_recall_answers(content, opaque_key)
+    # A grammar point that is a production target of a gap keeps its key: the key names the rule, which the rule card
+    # of the lesson shows, and the rule card is opened by it.
+    hidden = recalled_items(content.steps) | course.word_keys(gap_targets(content.steps))
+    return without_hidden_answers(content, hidden, opaque_key)
 
 
 # --- the rule card (story E15-004)
@@ -1558,9 +1573,9 @@ def catalogue_router() -> APIRouter:
         signer: Annotated[MediaLinks, Depends(media_links)],
         keys: Annotated[RecallKeys, Depends(recall_keys)],
     ) -> Lesson:
-        """The lesson's content from the active pack version, step by step, without the accepted answers. On a recall
-        card the word is named by an opaque key, and the word is not in the lesson's lists of items (decision record
-        0010). Stories E04-002, E04-006 and E15-001."""
+        """The lesson's content from the active pack version, step by step, without the accepted answers. The word of
+        a recall card, and a word or chunk typed in a gap, is named by an opaque key, and the word is not in the
+        lesson's lists of items (decision record 0010). Stories E04-002, E04-006, E04-008 and E15-001."""
         # The right options of a choice, the feedback on them and the help are left out as well. Media files have
         # signed links. No lesson is locked, so a signed-in learner can open any lesson of the course. A key that is not
         # a lesson of the active version is answered with 404.

@@ -70,7 +70,8 @@ class RetrievalContent(BaseModel):
     itemKey: str = Field(
         description="For a recognition card, the item key of the word. For a recall card, an opaque key in its place, of the form "
         "<language>:recall:<26 letters and digits>, which stays the same when the learner opens the lesson again. A recognition card "
-        "for the word of a recall card in the same lesson has the opaque key too. No item has an opaque key as its item key"
+        "for a word hidden on another card of the same lesson, such as the word of a recall card or a word typed in a gap, has the "
+        "opaque key too. No item has an opaque key as its item key"
     )
     direction: Literal["recall", "recognise"]
     cue: Prompt

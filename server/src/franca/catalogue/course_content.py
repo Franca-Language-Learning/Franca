@@ -57,6 +57,9 @@ from franca.catalogue.models import (
     Variety,
 )
 
+# The item kinds that are written as words of the course language.
+WORD_KINDS = ("lexeme", "sense", "chunk")
+
 
 @dataclass(frozen=True, slots=True)
 class ItemLabel:
@@ -140,6 +143,15 @@ class Course:
     def item_id(self, key: str) -> int | None:
         """The id of the pack's item with this key, or None when the pack has no such item."""
         return self.session.scalar(select(Item.item_id).where(Item.pack_id == self.pack.pack_id, Item.item_key == key))
+
+    def word_keys(self, keys: Collection[str]) -> set[str]:
+        """The keys, out of these, of the pack's words, senses and chunks."""
+        if not keys:
+            return set()
+        rows = self.session.scalars(
+            select(Item.item_key).where(Item.pack_id == self.pack.pack_id, Item.item_key.in_(keys), Item.kind.in_(WORD_KINDS))
+        )
+        return set(rows)
 
     def labels(self, item_ids: Iterable[int]) -> dict[int, ItemLabel]:
         """The label of each item that the version describes. Items it does not describe are left out."""

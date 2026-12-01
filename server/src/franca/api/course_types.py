@@ -274,9 +274,10 @@ class ScheduledCard(BaseModel):
     """A review card of an answer, with its grade and whether the answer moved its schedule."""
 
     itemKey: str = Field(
-        description="The item key. In a lesson run, an item that a recall card of the lesson asks for has its opaque key here, as in the "
-        "lesson's content, whichever activity was answered. The result of a cloze before the recall card then does not name the word "
-        "(decision record 0010). The item is in newItems of the end-of-lesson summary"
+        description="The item key. In a lesson run, an item hidden on a card of the lesson, which is the word of a recall card or a word "
+        "or chunk typed in a gap, has its opaque key here, as in the lesson's content, whichever activity was answered. The result of "
+        "one card then does not name the word that another card asks for (decision record 0010). The item is in newItems of the "
+        "end-of-lesson summary"
     )
     direction: Direction
     grade: int = Field(
