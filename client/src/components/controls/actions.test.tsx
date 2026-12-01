@@ -77,7 +77,7 @@ describe("Link", () => {
 
   it("opens an address outside the app in a new tab, says so to screen readers, and sends no referrer", async () => {
     const { container } = render(<Link label={text("fx.source")} to="https://example.org/fx" isExternal />, { wrapper: Screen });
-    const link = screen.getByRole("link", { name: "Fixture bron (opens in a new tab)" });
+    const link = screen.getByRole("link", { name: "Fixture bron (in a new tab)" });
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     await expectNoAxeViolations(container);

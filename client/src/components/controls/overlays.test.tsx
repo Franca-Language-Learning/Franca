@@ -5,6 +5,7 @@ import { Button as AriaButton } from "react-aria-components";
 import { describe, expect, it, vi } from "vitest";
 import type { DialogProps } from "../../../../contracts/ui/components";
 import { expectNoAxeViolations } from "../../testing/axe";
+import { FIXTURE_LANG } from "../../testing/fixture-language";
 import { Dialog, Popover, Tabs } from "./index";
 import { Screen, text } from "../stories/fixture-screen";
 
@@ -31,7 +32,8 @@ describe("Tabs", () => {
     const onSelect = vi.fn();
     const user = userEvent.setup();
     const { container } = render(<Parts onSelect={onSelect} />, { wrapper: Screen });
-    expect(screen.getByRole("tablist", { name: "Fixture delen" })).toBeInTheDocument();
+    const tablist = screen.getByRole("tablist", { name: "Fixture delen" });
+    expect(document.getElementById(tablist.getAttribute("aria-labelledby")!)).toHaveAttribute("lang", FIXTURE_LANG);
     expect(screen.getByRole("tab", { name: "Fixture tekst" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Fixture panel one");
     await expectNoAxeViolations(container);
@@ -54,7 +56,8 @@ describe("Tabs", () => {
         <Parts />
       </Screen>,
     );
-    expect(screen.getByRole("tablist", { name: "Parts" })).toBeInTheDocument();
+    const tablist = screen.getByRole("tablist", { name: "Parts" });
+    expect(document.getElementById(tablist.getAttribute("aria-labelledby")!)).toHaveAttribute("lang", "en");
     expect(screen.getByRole("tab", { name: "Words" })).toBeInTheDocument();
   });
 });
@@ -91,6 +94,17 @@ describe("Dialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("closes with a click outside it, and as an alert dialog, stays open after a click outside it", async () => {
+    const user = userEvent.setup();
+    for (const [role, closes] of [["dialog", true], ["alertdialog", false]] as const) {
+      const onClose = vi.fn();
+      const { unmount } = render(<Open role={role} onClose={onClose} />, { wrapper: Screen });
+      await user.click(document.querySelector(".dialog-overlay")!);
+      expect(onClose, role).toHaveBeenCalledTimes(closes ? 1 : 0);
+      unmount();
+    }
+  });
+
   it("is not shown while isOpen is false", () => {
     render(
       <Dialog title={text("fx.stop_title")} isOpen={false} onClose={() => {}}>
@@ -113,7 +127,9 @@ describe("Popover", () => {
     );
     await expectNoAxeViolations(container);
     await user.click(screen.getByRole("button", { name: "fixtuurwoord" }));
-    expect(screen.getByRole("dialog", { name: "Fixture woordkaart" })).toHaveTextContent("Fixture card");
+    const card = screen.getByRole("dialog", { name: "Fixture woordkaart" });
+    expect(card).toHaveTextContent("Fixture card");
+    expect(document.getElementById(card.getAttribute("aria-labelledby")!)).toHaveAttribute("lang", FIXTURE_LANG);
     await expectNoAxeViolations(document.body);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();

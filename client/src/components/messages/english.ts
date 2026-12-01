@@ -4,5 +4,5 @@
 
 export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   // Added to the accessible name of a link that opens in a new tab, in brackets after the link's text.
-  "control.opens_in_new_tab": "opens in a new tab",
+  "control.opens_in_new_tab": "in a new tab",
 };

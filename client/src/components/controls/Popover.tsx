@@ -1,7 +1,9 @@
+import { useId } from "react";
 import { Dialog, DialogTrigger, Popover as AriaPopover, useLocale } from "react-aria-components";
 import type { Components } from "../../../../contracts/ui/components";
 import { useEnglishLayer } from "../en-marks";
-import { shownText, useMessage } from "../messages";
+import { useMessage } from "../messages";
+import { HiddenName } from "./useControlLabel";
 import "./controls.css";
 
 /**
@@ -12,13 +14,15 @@ import "./controls.css";
  */
 export function Popover({ trigger, label, children }: Components["Popover"]) {
   const { showAllEnglish } = useEnglishLayer();
-  const name = shownText(useMessage(label), showAllEnglish);
+  const name = useMessage(label);
+  const nameId = useId();
   const { direction } = useLocale();
   return (
     <DialogTrigger>
       {trigger}
       <AriaPopover className="popover" dir={direction}>
-        <Dialog className="popover__dialog" aria-label={name.text}>
+        <Dialog className="popover__dialog" aria-labelledby={nameId}>
+          <HiddenName id={nameId} message={name} inEnglish={showAllEnglish} />
           {children}
         </Dialog>
       </AriaPopover>

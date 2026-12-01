@@ -38,7 +38,7 @@ describe("useMessage", () => {
 
   it("has the component library's own English outside a provider", () => {
     const { result } = renderHook(() => useMessage({ messageKey: key("control.opens_in_new_tab") }));
-    expect(result.current).toEqual({ tl: null, en: "opens in a new tab", lang: "en" });
+    expect(result.current).toEqual({ tl: null, en: "in a new tab", lang: "en" });
   });
 });
 

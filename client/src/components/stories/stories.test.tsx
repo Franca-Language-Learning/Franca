@@ -34,14 +34,15 @@ const LIBRARY: readonly (keyof Components)[] = [
   "Panel",
 ];
 
-/** The story names for the four languages, as the story files export them. */
-const STORY_NAMES = Object.values(STORY_LANGUAGES).map(({ storyName }) => storyName);
-
 describe("the component library in Storybook", () => {
   it.each(LIBRARY)("has a story file for %s with a story in each of the four languages", (component) => {
     const path = Object.keys(modules).find((file) => file.endsWith(`/${component}.stories.tsx`));
     expect(path, `${component}.stories.tsx`).toBeDefined();
-    expect(Object.keys(composeStories(modules[path!]!))).toEqual(expect.arrayContaining(STORY_NAMES));
+    const stories = composeStories(modules[path!]!) as Record<string, { parameters: { language?: unknown } }>;
+    for (const [language, { storyName }] of Object.entries(STORY_LANGUAGES)) {
+      expect(stories[storyName], `${component} ${storyName}`).toBeDefined();
+      expect(stories[storyName]!.parameters.language, `the language of ${component} ${storyName}`).toBe(language);
+    }
   });
 });
 

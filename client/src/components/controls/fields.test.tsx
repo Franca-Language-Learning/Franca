@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { I18nProvider } from "react-aria-components";
 import { describe, expect, it, vi } from "vitest";
 import type { TextFieldProps } from "../../../../contracts/ui/components";
 import { expectNoAxeViolations } from "../../testing/axe";
@@ -149,6 +150,18 @@ describe("Select", () => {
     await expectNoAxeViolations(document.body);
     await user.click(within(list).getByRole("option", { name: /Fixture lang/ }));
     expect(onChange).toHaveBeenCalledWith("full");
+  });
+
+  it("shows no placeholder text of React Aria's own while nothing is chosen, so the button is named by the label", () => {
+    render(
+      <I18nProvider locale="de-DE">
+        <Screen>
+          <Choose />
+        </Screen>
+      </I18nProvider>,
+    );
+    expect(document.querySelector(".select__value")).toBeEmptyDOMElement();
+    expect(screen.getByRole("button", { name: /^(?!EN,)/ })).toHaveAccessibleName("Fixture uitleg");
   });
 
   it("shows the options in English while the header switch is on", async () => {

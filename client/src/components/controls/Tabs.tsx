@@ -1,8 +1,9 @@
+import { useId } from "react";
 import { Tab as AriaTab, TabList, TabPanel, Tabs as AriaTabs } from "react-aria-components";
 import type { Tab, TabsProps } from "../../../../contracts/ui/components";
 import { useEnglishLayer } from "../en-marks";
-import { shownText, useMessage } from "../messages";
-import { BelongingText } from "./useControlLabel";
+import { useMessage } from "../messages";
+import { BelongingText, HiddenName } from "./useControlLabel";
 import "./controls.css";
 
 /** The name of a tab. A tab cannot hold a button, so it has no EN mark; it is in English while the header switch is on. */
@@ -20,10 +21,11 @@ function TabName<Id extends string>({ tab, inEnglish }: { tab: Tab<Id>; inEnglis
  */
 export function Tabs<Id extends string>({ label, tabs, selected, onSelect }: TabsProps<Id>) {
   const { showAllEnglish } = useEnglishLayer();
-  const name = shownText(useMessage(label), showAllEnglish);
+  const nameId = useId();
   return (
     <AriaTabs className="tabs" selectedKey={selected} onSelectionChange={(id) => onSelect(String(id) as Id)}>
-      <TabList className="tabs__list" aria-label={name.text}>
+      <HiddenName id={nameId} message={useMessage(label)} inEnglish={showAllEnglish} />
+      <TabList className="tabs__list" aria-labelledby={nameId}>
         {tabs.map((tab) => (
           <TabName key={tab.id} tab={tab} inEnglish={showAllEnglish} />
         ))}

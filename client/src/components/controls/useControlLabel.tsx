@@ -53,3 +53,16 @@ export function BelongingText({ message, inEnglish }: { message: Message; inEngl
   const shown = shownText(message, inEnglish);
   return <span lang={shown.lang}>{shown.text}</span>;
 }
+
+/**
+ * The name of an element that has no visible label, such as a tab list or the panel of a popover, for aria-labelledby.
+ * It is hidden, and it has the lang of the language it is shown in, which an aria-label cannot have.
+ */
+export function HiddenName({ id, message, inEnglish }: { id: string; message: Message; inEnglish: boolean }) {
+  const shown = shownText(message, inEnglish);
+  return (
+    <span id={id} lang={shown.lang} hidden>
+      {shown.text}
+    </span>
+  );
+}

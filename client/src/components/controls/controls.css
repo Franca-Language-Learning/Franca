@@ -104,12 +104,16 @@
   cursor: pointer;
 }
 
-/* The arrow after a link that opens in a new tab. The empty text after the slash keeps it out of the accessible name. */
+/*
+ * The arrow after a link that opens in a new tab. The empty text after the slash keeps it out of the accessible name.
+ * The arrow points left from right to left. The selector is the dir attribute and not :dir(rtl), because the build
+ * turns :dir(rtl) into a list of :lang() selectors, and the direction of a page is given by dir, not by its lang.
+ */
 .link--external::after {
   content: "\2009\2197" / "";
 }
 
-.link--external:dir(rtl)::after {
+[dir="rtl"] .link--external::after {
   content: "\2009\2196" / "";
 }
 
@@ -282,12 +286,13 @@
   border-radius: 0.625rem;
 }
 
+/* The handle moves along the track with a logical margin, so that it moves the other way from right to left. */
 .switch__handle {
   inline-size: 0.875rem;
   block-size: 0.875rem;
   border-radius: 50%;
   background: var(--color-ink);
-  transition: transform 120ms ease-out;
+  transition: margin-inline-start 120ms ease-out;
 }
 
 .switch[data-selected] .switch__track {
@@ -296,12 +301,8 @@
 }
 
 .switch[data-selected] .switch__handle {
+  margin-inline-start: 1rem;
   background: var(--color-on-ink);
-  transform: translateX(1rem);
-}
-
-.switch[data-selected] .switch__handle:dir(rtl) {
-  transform: translateX(-1rem);
 }
 
 /* --- Select */

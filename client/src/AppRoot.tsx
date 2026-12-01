@@ -9,8 +9,10 @@ import {
   Link,
   Outlet,
   RouterProvider,
+  useRouter,
 } from "@tanstack/react-router";
 import { useState } from "react";
+import { RouterProvider as AriaRouterProvider } from "react-aria-components";
 import { DevicesPage } from "./features/devices";
 import { HomePage } from "./features/home";
 import { PasskeysPage } from "./features/passkeys";
@@ -29,7 +31,21 @@ function NotFound() {
   );
 }
 
-const rootRoute = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
+/**
+ * The frame of the routes. Links from React Aria Components, such as the Link of the component library, open a path in
+ * the app through the app's router, so the page is not loaded again. A link to another site, or one that opens in a
+ * new tab, is followed by the browser.
+ */
+export function RouteFrame() {
+  const router = useRouter();
+  return (
+    <AriaRouterProvider navigate={(to) => router.navigate({ to })} useHref={(to) => router.buildLocation({ to }).href}>
+      <Outlet />
+    </AriaRouterProvider>
+  );
+}
+
+const rootRoute = createRootRoute({ component: RouteFrame, notFoundComponent: NotFound });
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: HomePage });
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,

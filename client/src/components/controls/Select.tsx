@@ -29,12 +29,13 @@ function Option<Value extends string>({ option, inEnglish }: { option: Choice<Va
 /**
  * A single choice from many options, from React Aria Components (story E13-004). The EN mark of the label is beside
  * the label. The options are shown in English while the label is. The list opens in the direction of the locale.
+ * While nothing is chosen, the button is empty: React Aria's placeholder text is not from the catalogue.
  */
 export function Select<Value extends string>({ label, options, value, onChange }: SelectProps<Value>) {
   const { label: text, mark, inEnglish } = useControlLabel(label);
   const { direction } = useLocale();
   return (
-    <AriaSelect className="select" value={value} onChange={(chosen) => chosen !== null && onChange(String(chosen) as Value)}>
+    <AriaSelect className="select" placeholder="" value={value} onChange={(chosen) => chosen !== null && onChange(String(chosen) as Value)}>
       <span className="field__label-row">
         <Label className="field__label">{text}</Label>
         {mark}

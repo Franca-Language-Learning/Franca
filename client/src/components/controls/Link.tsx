@@ -9,9 +9,7 @@ const OPENS_IN_A_NEW_TAB = { messageKey: "control.opens_in_new_tab" as MessageKe
 /**
  * A link from React Aria Components (story E13-004), with its EN mark beside it. An address outside the app opens in a
  * new tab, with no referrer. Its accessible name says that it opens in a new tab, and an arrow after the text shows it.
- *
- * The link is an ordinary <a href>, so a path in the app loads the page again until the app wraps its routes in React
- * Aria's RouterProvider.
+ * A path in the app is opened by the app's router (RouteFrame in AppRoot.tsx), so the page is not loaded again.
  */
 export function Link({ label, to, isExternal = false }: Components["Link"]) {
   const { label: text, mark, inEnglish } = useControlLabel(label);

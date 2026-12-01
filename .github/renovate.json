@@ -104,6 +104,17 @@
       "allowedVersions": "<7.0.0 || >=7.1.0"
     },
     {
+      "description": "The Storybook packages have to be on the same version, so they are updated in one pull request. pnpm-workspace.yaml overrides glob under Storybook's docgen plugin. The test in client/src/components/stories/storybook-packages.test.ts fails when the plugin no longer needs the override, and the override is then removed in the same pull request (docs/package-updates.md).",
+      "matchPackageNames": [
+        "storybook",
+        "@storybook/**"
+      ],
+      "groupName": "Storybook",
+      "prBodyNotes": [
+        "If the Client check fails in `storybook-packages.test.ts`, remove the glob override for `@joshwooding/vite-plugin-react-docgen-typescript` from `pnpm-workspace.yaml` and run `pnpm install` (docs/package-updates.md)."
+      ]
+    },
+    {
       "description": "Container images are pinned by digest. The tag is kept next to the digest so that people can see the version.",
       "matchDatasources": [
         "docker"
