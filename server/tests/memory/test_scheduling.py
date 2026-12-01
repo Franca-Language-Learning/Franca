@@ -379,7 +379,7 @@ ANSWERS = st.lists(
 
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(answers=ANSWERS, retention=st.sampled_from([0.75, 0.90, 0.97]))
-def test_the_stored_card_is_always_the_replay_of_its_review_log(
+def test_the_stored_card_is_the_replay_of_its_review_log(
     savepoints: Connection, answers: list[tuple[str, int, memory.GradeSource, memory.ReviewContext, int]], retention: float
 ) -> None:
     transaction = savepoints.begin()
