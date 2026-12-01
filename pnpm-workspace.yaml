@@ -26,3 +26,9 @@ allowBuilds:
 #   Trusted Types refuse (story E02-004, infra/caddy/Caddyfile).
 patchedDependencies:
   react-aria@3.53.1: patches/react-aria@3.53.1.patch
+# Versions of packages that are not direct dependencies.
+# - glob, under Storybook's docgen plugin (story E13-004): 13.0.7 has advisories GHSA-qxr8-q827-836c (glob) and
+#   GHSA-g3hv-75wg-m249 (its minimatch). 14.0.6 has both fixes and the same API for the plugin. Remove the entry when
+#   the plugin asks for glob 14.0.6 or later.
+overrides:
+  "@joshwooding/vite-plugin-react-docgen-typescript>glob": 14.0.6
