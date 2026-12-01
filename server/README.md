@@ -19,3 +19,29 @@ PYTHONPATH=src uv run python -m franca.catalogue ../packs/fixture <output folder
 ```
 
 The checks, the form of the problem lines and the contents of the pack file are described at the top of `src/franca/catalogue/pack_build.py`.
+
+## How answers are graded
+
+The learner does not rate a card (story E05-003). The grade depends on whether the answer is right and on the help the learner opened before answering. The time the learner took is used when a right answer was given with no help. The code and the list of decisions are in `src/franca/memory/grading.py`.
+
+These rows are from the design note `backend-and-technology-decisions.md`. The design notes are kept outside this repository.
+
+| What happened | Grade |
+|---|---|
+| Wrong, or right only after the model answer | Again |
+| Right after a prompt or a hint | Hard |
+| Right first time, slower than 1.5 times the learner's usual time for that kind of card | Good |
+| Right first time and quick | Easy |
+
+The owner decided on 11 November that a right answer reached with step by step (Stap voor stap) is Hard and cannot be changed, and that time is used to choose between Good and Easy and for nothing else.
+
+The lead session decided these points on 1 December 2026, where the design is silent:
+
+- A right answer with no help is Easy when its time is 1.5 times the usual time or less, and Good when it is slower. With no time it is Good.
+- A right answer after the hint is Hard. After the model answer was shown, the answer is Again.
+- After step by step, a right answer is Hard and a wrong one is Again, and neither grade can be changed. This is the case in any input mode, because decision record 0004 says that the help ladder is the same in every exercise, choices included.
+- The grade is based on the checker's verdict. Whether an answer the checker calls almost right counts as right is up to the checker.
+- Other answers that were not typed are not graded here. For those answers the result says that the learner has to choose a grade (story E05-011).
+- The usual time is the median time of the learner's latest 50 answers of the same kind that were right with no help. A kind of card is its direction and the way the answer was given, for example a recall card answered by typing. Until there are 10 such answers, the usual time is 15 seconds.
+
+The factor of 1.5 and the numbers 50, 10 and 15 seconds are named constants at the top of `grading.py`. The design says the factor is a starting value, to be tuned on the review data.
