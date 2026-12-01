@@ -24,7 +24,7 @@ def test_a_recall_key_has_the_language_and_no_part_of_the_item_key() -> None:
     assert re.fullmatch(ITEM_KEY_PATTERN, key)
 
 
-def test_a_recall_key_is_the_same_each_time_for_the_same_learner_lesson_and_item() -> None:
+def test_a_recall_key_does_not_change_for_the_same_learner_lesson_and_item() -> None:
     assert recall_keys().key_for(7, LESSON, ZAKJE) == recall_keys().key_for(7, LESSON, ZAKJE)
 
 
@@ -59,3 +59,10 @@ def test_a_recall_key_of_another_learner_or_lesson_is_not_found() -> None:
     assert keys.item_for(8, LESSON, keys.key_for(7, LESSON, ZAKJE), [ZAKJE]) is None
     assert keys.item_for(7, OTHER_LESSON, keys.key_for(7, LESSON, ZAKJE), [ZAKJE]) is None
     assert keys.item_for(7, LESSON, "fx:recall:" + "a" * 26, [ZAKJE]) is None
+
+
+def test_a_key_that_is_not_a_recall_key_is_not_found() -> None:
+    # A route that is given a key from the learner's device answers None with 404, so no key may raise an error here.
+    keys = recall_keys()
+    for given in ["", ZAKJE, "fx:recall:" + "é" * 26, "fx:recall:" + "a" * 1000]:
+        assert keys.item_for(7, LESSON, given, [ZAKJE, HALLO]) is None

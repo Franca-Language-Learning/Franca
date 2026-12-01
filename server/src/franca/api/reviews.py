@@ -42,8 +42,8 @@ CardId = Annotated[int, Path(ge=1, le=2**63 - 1, description="The review card's 
 class ReviewCard(BaseModel):
     cardId: int
     itemKey: str = Field(
-        description="The item key. For a recall card, the opaque key of the item in the lesson the exercise comes from, as in the "
-        "lesson's content (decision record 0010)"
+        description="The item key. For a card whose exercise is a recall card (a retrieval card with direction recall), the opaque key "
+        "of the item in the lesson the exercise comes from, as in the lesson's content (decision record 0010)"
     )
     kind: ItemKind
     direction: Direction

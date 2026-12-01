@@ -1,21 +1,23 @@
 """Opaque keys for the items of recall cards (story E04-006, decision record 0010).
 
-A recall card asks the learner for a word. Its item key, such as fx:lexeme:zakje, has the word in it, so the lesson
-names the item by an opaque key in its place:
+On a recall card the learner types a word. The word's item key, such as fx:lexeme:zakje, has the word in it, so in
+the lesson the item is named by an opaque key in its place:
 
     <language>:recall:<26 letters and digits>
 
 The letters and digits are the first 128 bits of an HMAC-SHA256 of the learner's id, the lesson key and the item key,
-written in lower-case base32 without padding. The key of the HMAC is derived from the session secret with
-franca.platform.derive_key under its own label. Without the secret, the key cannot be worked out from the item key,
-and the same word has another key for another learner or in another lesson.
+written in lower-case base32 without padding. 128 bits is enough, because a guess is right once in 2**128 tries, and two
+items of a lesson are very unlikely to get the same key. The key of the HMAC is derived from the session secret with
+franca.platform.derive_key under its own label, so it is not the key of the media links. Without the secret, the opaque
+key cannot be worked out from the item key, and the same word has another key for another learner or in another lesson.
 
-The key is the same each time the learner opens the lesson, also after a restart and after a new pack version that
-keeps the item key, so that an answer saved on the device and sent later (story E05-004) can be matched with it.
-Without a session secret, as in development, a random key is made when the service starts, as for the media links.
+The opaque key stays the same when the learner opens the lesson again, after a restart or a new pack version that
+keeps the item key, so a lesson saved on the device for offline use (story E05-004) keeps its keys. When the session
+secret is changed, the keys change, and the device has to fetch the lesson again. Without a session secret, as in
+development, a random key is made when the service starts, as for the media links.
 
-The answer routes do not need the opaque key: submitAttempt names the activity, and answerReview names the card. The
-server finds the item from those. item_for() maps an opaque key back to its item for a route that is given one.
+The answer routes do not need the opaque key, because the request of submitAttempt names the activity and the
+request of answerReview names the card. item_for() maps an opaque key back to its item for a route that is given one.
 """
 
 import base64
@@ -55,7 +57,9 @@ class RecallKeys:
         return f"{language}:recall:{base64.b32encode(digest).decode('ascii').rstrip('=').lower()}"
 
     def item_for(self, learner_id: int, lesson_key: str, opaque_key: str, item_keys: Iterable[str]) -> str | None:
-        """The item, out of item_keys, whose opaque key in the learner's lesson is opaque_key, or None."""
+        """The item, out of item_keys, whose opaque key in the learner's lesson is opaque_key, or None. The caller
+        passes the items of the lesson in the active pack version and answers None with 404. The learner's id is part
+        of the key, so a key made for another learner gives None. The keys are compared in constant time."""
         given = opaque_key.encode("utf-8")
         for item_key in item_keys:
             if hmac.compare_digest(self.key_for(learner_id, lesson_key, item_key).encode("ascii"), given):

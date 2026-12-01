@@ -537,8 +537,8 @@ class Lesson(BaseModel):
     estimatedMinutes: int | None
     teaches: list[ItemRef] = Field(
         description="What the lesson teaches. An item that a recall card of the lesson asks for is left out of teaches, preteach, buildsOn "
-        "and exposureOnly, so that the word is not named before the learner answers (decision record 0010). The end-of-lesson summary "
-        "names it"
+        "and exposureOnly, so that the word is not named before the learner answers (decision record 0010). It is in newItems of the "
+        "end-of-lesson summary"
     )
     preteach: list[ItemRef] = Field(description="Words taught just before the input")
     buildsOn: list[BuildsOn]
@@ -1303,10 +1303,10 @@ def recalled_items(steps: Iterable[Step]) -> set[str]:
 
 def without_recall_answers(lesson: Lesson, opaque_key: Callable[[str], str]) -> Lesson:
     """The lesson with no item key or label of an item that a recall card asks for (decision record 0010). In the
-    activities, such an item is named by its opaque key, and each list of keys is sorted again, so that the place of
-    the opaque key does not tell where the word comes in the alphabet. The item is left out of the lists of items that
-    the lesson teaches, preteaches, builds on or uses before it is taught. The transcripts are not changed: a word in
-    the input is there to be read."""
+    activities, such an item is named by its opaque key, a recognition card for it included, and the lists of keys are
+    sorted again, so that the place of the opaque key does not show where the word comes in the alphabet. The item is
+    left out of the lists of items that the lesson teaches, preteaches, builds on or uses before it is taught. The
+    transcripts are not changed, because a word in the input is there to be read."""
     hidden = recalled_items(lesson.steps)
     if not hidden:
         return lesson
@@ -1550,8 +1550,8 @@ def catalogue_router() -> APIRouter:
         signer: Annotated[MediaLinks, Depends(media_links)],
         keys: Annotated[RecallKeys, Depends(recall_keys)],
     ) -> Lesson:
-        """The lesson's content from the active pack version, step by step, without the accepted answers. A recall
-        card names its word by an opaque key, and the lesson's lists of items do not name the word (decision record
+        """The lesson's content from the active pack version, step by step, without the accepted answers. On a recall
+        card the word is named by an opaque key, and the word is not in the lesson's lists of items (decision record
         0010). Stories E04-002, E04-006 and E15-001."""
         # The right options of a choice, the feedback on them and the help are left out as well. Media files have
         # signed links. No lesson is locked, so a signed-in learner can open any lesson of the course. A key that is not

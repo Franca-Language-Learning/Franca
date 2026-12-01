@@ -96,8 +96,9 @@ def recall_key(learner_id: int, item_key: str = ZAKJE) -> str:
 
 
 def recall_answers(pack: Path = FIXTURE) -> dict[str, set[str]]:
-    """For each recall card of the fixture lesson, the text that answers it, read from the pack files and not from the
-    server: the item keys of its production targets, their lemma or text, their forms, and the accepted answers."""
+    """For each recall card of the fixture lesson, the text that gives its answer away, read from the pack files and not
+    from the server. That is the accepted answers, and for each production target its item key, lemma or text, forms,
+    picture descriptions in the course language and the content hashes of its recordings."""
     entries = {}
     for path in [*pack.glob("lexicon/*.yaml"), *pack.glob("chunks/*.yaml")]:
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -112,6 +113,9 @@ def recall_answers(pack: Path = FIXTURE) -> dict[str, set[str]]:
             entry = entries.get(target, {})
             words |= {target, *(entry[name] for name in ("lemma", "text_tl") if name in entry)}
             words |= {form["form"] for form in entry.get("forms", [])}
+            pictures = [picture for sense in entry.get("senses", []) for picture in sense.get("pictures", [])]
+            words |= {picture["alt"]["tl"] for picture in pictures if picture.get("alt", {}).get("tl")}
+            words |= {recording["media"] for recording in entry.get("pronunciations", []) if "media" in recording}
         answers[card["id"]] = words
     return answers
 
@@ -420,26 +424,27 @@ def test_a_retrieval_card_gives_the_cue_and_not_the_word(client: TestClient) -> 
 
 def test_no_recall_card_has_its_answer_in_the_lesson(client: TestClient) -> None:
     answers = recall_answers()
-    assert answers == {"recall-word": {ZAKJE, "zakje", "zakjes", "fixture word"}}
+    assert answers == {"recall-word": {ZAKJE, "zakje", "zakjes", "fixture word", "Fixture alt text", BAG_WORD}}
     body = json.dumps(client.get(LESSON).json(), ensure_ascii=False).casefold()
     for card, words in answers.items():
         for word in words:
             assert word.casefold() not in body, f"{card}: {word}"
 
 
-def test_a_recall_card_names_its_word_by_an_opaque_key(database_path: Path, course: Loaded) -> None:
+def test_a_recall_card_has_an_opaque_key_for_its_word(database_path: Path, course: Loaded) -> None:
     client = client_for(database_path)
     learner = sign_in(client, database_path)
     lesson = client.get(LESSON).json()
     opaque = recall_key(learner.learner_id)
     recall = activity(lesson, "recall-word")
     assert (recall["content"]["itemKey"], recall["items"], recall["productionTargets"]) == (opaque, [opaque], [opaque])
-    # The cloze practises the word too. It names the word by the same key, and the list is sorted again, so that the
-    # place of the key in the list does not tell where the word comes in the alphabet.
+    # The word is practised in the cloze too, under the same key. The list is sorted again, so that the place of the key
+    # in the list does not show where the word comes in the alphabet.
     fill_gap = activity(lesson, "fill-gap")
     assert fill_gap["productionTargets"] == sorted(["fx:grammar:niet-geen", opaque])
     assert opaque in fill_gap["items"] and fill_gap["items"] == sorted(fill_gap["items"])
-    # The key is the same each time the learner opens the lesson, so that an answer saved offline can be matched.
+    # The key stays the same when the learner opens the lesson again, so a lesson saved on the device for offline use
+    # keeps its keys.
     assert client.get(LESSON).json() == lesson
 
 
@@ -472,6 +477,26 @@ def test_a_recognition_card_shows_the_word_and_keeps_its_item_key(engine: Engine
     assert (card["items"], card["productionTargets"]) == ([ZAKJE], [ZAKJE])
     assert ZAKJE in keys(lesson["teaches"])
     assert activity(lesson, "fill-gap")["productionTargets"] == ["fx:grammar:niet-geen", ZAKJE]
+
+
+def recognise_and_recall(document: Any) -> Any:
+    """The fixture lesson with a recognition card for the word of its recall card, before the recall card."""
+    card = next(a for a in document["activities"] if a["id"] == "recall-word")
+    document["activities"].insert(document["activities"].index(card), card | {"id": "recognise-word", "direction": "recognise"})
+    return document
+
+
+def test_a_recognition_card_for_the_word_of_a_recall_card_has_the_opaque_key(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+    # The recognition card shows the word, so its cue gives the answer of the recall card. It has the same opaque key,
+    # so the client can see that the two cards are for the same word. Which card comes first is up to the pack author.
+    load_built(engine, edited_pack(tmp_path, "course/u05-l03.lesson.yaml", recognise_and_recall))
+    client = client_for(database_path)
+    learner = sign_in(client, database_path)
+    lesson = client.get(LESSON).json()
+    opaque = recall_key(learner.learner_id)
+    recognition = activity(lesson, "recognise-word")["content"]
+    assert (recognition["itemKey"], recognition["direction"], recognition["cue"]) == (opaque, "recognise", {"tl": "zakje", "en": None})
+    assert activity(lesson, "recall-word")["content"]["itemKey"] == opaque
 
 
 def grammar_target_first(document: Any) -> Any:

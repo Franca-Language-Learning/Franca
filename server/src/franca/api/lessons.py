@@ -130,7 +130,8 @@ class AttemptResult(ResultFields):
             "examples": [
                 {"attemptUuid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", **examples.WRONG_ANSWER, "scheduled": [examples.SCHEDULED]},
                 # A redo in the evening: the card is not due, and the morning's answer changed it already, so the answer is
-                # saved and the card's schedule is not changed.
+                # saved and the card's schedule is not changed. The card is for the word of the lesson's recall card, so it
+                # has the opaque key (decision record 0010).
                 {
                     "attemptUuid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
                     "verdict": "correct",
@@ -141,7 +142,7 @@ class AttemptResult(ResultFields):
                     "ladder": {"rung": 0, "next": None},
                     "scheduled": [
                         examples.SCHEDULED
-                        | {"itemKey": "fx:lexeme:zakje", "grade": 3, "scheduleUpdated": False, "nextDueAt": "2026-12-04T09:00:00.000Z"}
+                        | {"itemKey": examples.RECALL_KEY, "grade": 3, "scheduleUpdated": False, "nextDueAt": "2026-12-04T09:00:00.000Z"}
                     ],
                 },
             ]

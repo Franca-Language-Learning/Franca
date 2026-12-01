@@ -274,8 +274,9 @@ class ScheduledCard(BaseModel):
     """A review card of an answer, with its grade and whether the answer moved its schedule."""
 
     itemKey: str = Field(
-        description="The item key. For a recall card answered wrong before the answer rung, the opaque key of the lesson's content in "
-        "its place, so that the result does not give the word before the learner can try again (decision record 0010)"
+        description="The item key. In a lesson run, an item that a recall card of the lesson asks for has its opaque key here, as in the "
+        "lesson's content, whichever activity was answered. The result of a cloze before the recall card then does not name the word "
+        "(decision record 0010). The item is in newItems of the end-of-lesson summary"
     )
     direction: Direction
     grade: int = Field(

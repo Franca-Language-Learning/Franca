@@ -62,22 +62,22 @@ class ChoiceContent(BaseModel):
 
 
 class RetrievalContent(BaseModel):
-    """A retrieval card for a word: the learner recalls the word, types it, then sees it. A recall card does not name
-    the word before the learner answers (decision record 0010). The word and its recording come with the result of the
+    """A retrieval card for a word: the learner recalls the word, types it, then sees it. On a recall card the word is
+    not named before the learner answers (decision record 0010). The word and its recording are in the result of the
     answer, in expected and expectedAudio."""
 
     kind: Literal["retrieval"]
     itemKey: str = Field(
         description="For a recognition card, the item key of the word. For a recall card, an opaque key in its place, of the form "
-        "<language>:recall:<26 letters and digits>, which is the same each time the learner opens the lesson. The other routes do not "
-        "know it as an item key"
+        "<language>:recall:<26 letters and digits>, which stays the same when the learner opens the lesson again. A recognition card "
+        "for the word of a recall card in the same lesson has the opaque key too. No item has an opaque key as its item key"
     )
     direction: Literal["recall", "recognise"]
     cue: Prompt
     picture: MediaRef | None = Field(description="On a recall card, the description of the picture is in English alone (alt.tl is null)")
     audio: MediaRef | None = Field(
-        description="The recording of the word, played after the answer. Null on a recall card, where the recording comes with the "
-        "result of the answer in expectedAudio"
+        description="The recording of the word, played after the answer. Null on a recall card. There the recording is in "
+        "expectedAudio of the result of the answer"
     )
     slots: list[AnswerSlot]
 

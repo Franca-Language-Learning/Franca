@@ -179,8 +179,8 @@ export interface paths {
         };
         /**
          * A lesson and its activities
-         * @description The lesson's content from the active pack version, step by step, without the accepted answers. A recall
-         *     card names its word by an opaque key, and the lesson's lists of items do not name the word (decision record
+         * @description The lesson's content from the active pack version, step by step, without the accepted answers. On a recall
+         *     card the word is named by an opaque key, and the word is not in the lesson's lists of items (decision record
          *     0010). Stories E04-002, E04-006 and E15-001.
          */
         get: operations["getLesson"];
@@ -1159,7 +1159,7 @@ export interface components {
          *           "grade": 3,
          *           "gradeChangeable": true,
          *           "gradeSource": "auto",
-         *           "itemKey": "fx:lexeme:zakje",
+         *           "itemKey": "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi",
          *           "nextDueAt": "2026-12-04T09:00:00.000Z",
          *           "scheduleUpdated": false
          *         }
@@ -2258,7 +2258,7 @@ export interface components {
             steps: components["schemas"]["Step"][];
             /**
              * Teaches
-             * @description What the lesson teaches. An item that a recall card of the lesson asks for is left out of teaches, preteach, buildsOn and exposureOnly, so that the word is not named before the learner answers (decision record 0010). The end-of-lesson summary names it
+             * @description What the lesson teaches. An item that a recall card of the lesson asks for is left out of teaches, preteach, buildsOn and exposureOnly, so that the word is not named before the learner answers (decision record 0010). It is in newItems of the end-of-lesson summary
              */
             teaches: components["schemas"]["ItemRef"][];
             title: components["schemas"]["Bilingual"];
@@ -2925,12 +2925,12 @@ export interface components {
         };
         /**
          * RetrievalContent
-         * @description A retrieval card for a word: the learner recalls the word, types it, then sees it. A recall card does not name
-         *     the word before the learner answers (decision record 0010). The word and its recording come with the result of the
+         * @description A retrieval card for a word: the learner recalls the word, types it, then sees it. On a recall card the word is
+         *     not named before the learner answers (decision record 0010). The word and its recording are in the result of the
          *     answer, in expected and expectedAudio.
          */
         RetrievalContent: {
-            /** @description The recording of the word, played after the answer. Null on a recall card, where the recording comes with the result of the answer in expectedAudio */
+            /** @description The recording of the word, played after the answer. Null on a recall card. There the recording is in expectedAudio of the result of the answer */
             audio: components["schemas"]["MediaRef"] | null;
             cue: components["schemas"]["Prompt"];
             /**
@@ -2940,7 +2940,7 @@ export interface components {
             direction: "recall" | "recognise";
             /**
              * Itemkey
-             * @description For a recognition card, the item key of the word. For a recall card, an opaque key in its place, of the form <language>:recall:<26 letters and digits>, which is the same each time the learner opens the lesson. The other routes do not know it as an item key
+             * @description For a recognition card, the item key of the word. For a recall card, an opaque key in its place, of the form <language>:recall:<26 letters and digits>, which stays the same when the learner opens the lesson again. A recognition card for the word of a recall card in the same lesson has the opaque key too. No item has an opaque key as its item key
              */
             itemKey: string;
             /**
@@ -3034,7 +3034,7 @@ export interface components {
             exerciseKey: string;
             /**
              * Itemkey
-             * @description The item key. For a recall card, the opaque key of the item in the lesson the exercise comes from, as in the lesson's content (decision record 0010)
+             * @description The item key. For a card whose exercise is a recall card (a retrieval card with direction recall), the opaque key of the item in the lesson the exercise comes from, as in the lesson's content (decision record 0010)
              */
             itemKey: string;
             /**
@@ -3606,7 +3606,7 @@ export interface components {
             gradeSource: "auto" | "step_by_step";
             /**
              * Itemkey
-             * @description The item key. For a recall card answered wrong before the answer rung, the opaque key of the lesson's content in its place, so that the result does not give the word before the learner can try again (decision record 0010)
+             * @description The item key. In a lesson run, an item that a recall card of the lesson asks for has its opaque key here, as in the lesson's content, whichever activity was answered. The result of a cloze before the recall card then does not name the word (decision record 0010). The item is in newItems of the end-of-lesson summary
              */
             itemKey: string;
             /**

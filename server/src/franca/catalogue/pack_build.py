@@ -34,10 +34,11 @@ listed.
      comparison with NaN is true. JSON has no NaN and no infinity, so they cannot be written to the pack file.
    - answer-in-recall-card: a recall card (a retrieval_card with direction recall) whose id or prompt has its answer
      in it. The answer is an accepted answer, or for a production target in lexicon/ or chunks/ the last part of its
-     item key, its lemma or text, or one of its forms. The answer has to be there as whole words: zakje is in
-     recall-zakje, but not in recall-zakjeswinkel. The id is in the lesson that the server gives the learner's device,
-     and in the paths of the lesson run, so the learner could read the answer there before answering (decision
-     record 0010).
+     item key, its lemma or text, or one of its forms. The answer has to be there as whole words, so zakje is found in
+     recall-zakje and not in recall-zakjeswinkel. An apostrophe inside a word is part of the word, so 't is not found
+     in don't. The id is in the lesson that the server gives the learner's device, and in the paths of the lesson run,
+     so the learner could read the answer there before answering (decision record 0010). The detail is "accepted
+     answer" or "production target <n>", the number of the target in the card's list, from 0.
 
 Between the stages, each file is read again with the limits of tools/validate_pack.py and checked against its schema
 again, so that the pack file has the documents that were checked. A file that is now a symlink, is over the size limit,
@@ -50,7 +51,8 @@ the help path through a rule and the media store) are not made yet.
 
 A problem is printed as one line: `<path> [<item>]: <rule> at <place> (<detail>)`. The path is relative to the pack
 folder, the item is the key of the file or of the activity (`<lesson key>#<activity id>`), and the place is a JSON
-pointer. The item is printed only when it has the form of a key, and the detail has verdicts and error types only.
+pointer. The item is printed only when it has the form of a key. The detail has verdicts and error types, and for
+answer-in-recall-card it says where the answer comes from.
 There is no text from the pack in the output, for the reason given in tools/validate_pack.py: the log of the content
 repository's pipeline can then be shared without sharing course text.
 
@@ -432,9 +434,15 @@ def run_answer_tests(path: str, document: dict[str, Any], varieties: set[str], c
                 results.problems.append(Problem(path, "answer-test-failed", item, place, detail))
 
 
+# A word is a run of letters and digits. An apostrophe between two of them is part of the word, as in don't or
+# auto's, and an apostrophe at the start or the end is not, so the Dutch short form 't is the word t.
+WORD = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
+
+
 def words(text: str) -> tuple[str, ...]:
-    """The words of a text or an id, in lower case. A hyphen, a space or a mark separates two words."""
-    return tuple(re.findall(r"[^\W_]+", text.casefold()))
+    """The words of a text or an id, in lower case. Anything that is not a letter, a digit or an apostrophe inside a
+    word is a break between words."""
+    return tuple(WORD.findall(text.casefold()))
 
 
 def has_words(text: str, phrase: tuple[str, ...]) -> bool:
@@ -459,14 +467,22 @@ def recall_answer_problems(path: str, document: dict[str, Any], written: dict[st
     for index, activity in enumerate(document["activities"]):
         if activity.get("type") != "retrieval_card" or activity.get("direction") != "recall":
             continue
-        answers = [words(accepted["text"]) for answer in activity.get("answers", []) for accepted in answer["accepted"]]
-        answers += [phrase for target in activity.get("production_targets", []) for phrase in written.get(target, [])]
+        # Each way of writing the answer, with where it comes from. The pack's text is not put in the problem.
+        answers = [
+            ("accepted answer", words(accepted["text"])) for answer in activity.get("answers", []) for accepted in answer["accepted"]
+        ]
+        answers += [
+            (f"production target {number}", phrase)
+            for number, target in enumerate(activity.get("production_targets", []))
+            for phrase in written.get(target, [])
+        ]
         prompt = activity.get("prompt", {})
         fields: list[tuple[tuple[str | int, ...], str]] = [(("activities", index, "id"), activity["id"])]
         fields += [(("activities", index, "prompt", language), prompt[language]) for language in ("tl", "en") if language in prompt]
         for segments, text in fields:
-            if any(has_words(text, answer) for answer in answers):
-                yield Problem(path, "answer-in-recall-card", item_at(document, path, segments), pointer(segments))
+            found = next((source for source, answer in answers if has_words(text, answer)), None)
+            if found is not None:
+                yield Problem(path, "answer-in-recall-card", item_at(document, path, segments), pointer(segments), found)
 
 
 def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> AnswerTestResults:
