@@ -284,5 +284,11 @@ test("a PDF file is sent as a download", async ({ page }) => {
   ]);
 
   expect(await download.failure()).toBeNull();
-  expect(readFileSync(await download.path(), "utf-8")).toBe(PDF);
+  // The pipeline drives the browsers in Playwright's container from outside, so the file is saved with saveAs().
+  const saved = join(
+    mkdtempSync(join(tmpdir(), "franca-download-")),
+    "page.pdf",
+  );
+  await download.saveAs(saved);
+  expect(readFileSync(saved, "utf-8")).toBe(PDF);
 });
