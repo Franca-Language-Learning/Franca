@@ -612,9 +612,12 @@ class RuleException(BaseModel):
     exampleTl: str | None
 
 
+RuleType = Literal["decision", "formation", "spelling", "sound_spelling"]
+
+
 class Rule(BaseModel):
     key: str
-    type: Literal["decision", "formation", "spelling", "sound_spelling"]
+    type: RuleType
     title: Bilingual
     whyEnMd: str | None = Field(deprecated=True, description=markdown_source("whyEnHtml"))
     whyEnHtml: str | None = Field(description="Why the rule is as it is. " + RULE_CARD_HTML)
@@ -623,9 +626,13 @@ class Rule(BaseModel):
     exceptions: list[RuleException]
 
 
+# The sections of an explanation, in the order of the explanation template.
+ExplanationSection = Literal["concept", "elements", "how_it_works", "variations", "exceptions", "common_errors", "contrast_and_varieties"]
+
+
 class Explanation(BaseModel):
     depth: Literal["short", "full", "technical"]
-    section: Literal["concept", "elements", "how_it_works", "variations", "exceptions", "common_errors", "contrast_and_varieties"]
+    section: ExplanationSection
     bodyEnMd: str = Field(deprecated=True, description=markdown_source("bodyEnHtml"))
     bodyTlMd: str | None = Field(deprecated=True, description=markdown_source("bodyTlHtml"))
     bodyEnHtml: str = Field(description="The section in English. " + RULE_CARD_HTML)
@@ -1357,6 +1364,95 @@ def lesson_content(
     return without_recall_answers(content, opaque_key)
 
 
+# --- the rule card (story E15-004)
+
+DEPTH_ORDER: tuple[str, ...] = get_args(RuleDepth)
+SECTION_ORDER: tuple[str, ...] = get_args(ExplanationSection)
+
+
+def explanation_order(row: catalogue.Explanation) -> tuple[int, int]:
+    return DEPTH_ORDER.index(row.depth), SECTION_ORDER.index(row.section)
+
+
+def rule_card_content(rows: catalogue.RuleCardRows, default_depth: RuleDepth) -> RuleCard:
+    """The rule card from the rows of the active pack version. The HTML fields are sent as the pack builder stored
+    them (decision record 0009). They are not rendered or cleaned again. No HTML is made from other text."""
+    keys = rows.keys
+    outcomes_of: dict[int, list[RuleOutcome]] = defaultdict(list)
+    for outcome in rows.outcomes:
+        outcomes_of[outcome.step_item_id].append(
+            RuleOutcome(
+                no=outcome.outcome_no,
+                answer=EnglishFirst(en=outcome.answer_en, tl=outcome.answer_tl),
+                actionEn=outcome.action_en,
+                nextStepKey=keys[outcome.next_step_item_id] if outcome.next_step_item_id is not None else None,
+            )
+        )
+    steps_of: dict[int, list[RuleStep]] = defaultdict(list)
+    for step in rows.steps:
+        steps_of[step.rule_item_id].append(
+            RuleStep(
+                key=keys[step.item_id],
+                position=step.position,
+                question=EnglishFirst(en=step.question_en, tl=step.question_tl),
+                outcomes=outcomes_of[step.item_id],
+            )
+        )
+    examples_of: dict[int, list[RuleExample]] = defaultdict(list)
+    for example in rows.examples:
+        # The pack format has no field for the focus of an example, so there is none to send.
+        examples_of[example.rule_item_id].append(
+            RuleExample(
+                no=example.example_no,
+                tl=example.text_tl,
+                en=example.text_en,
+                stepKey=keys[example.step_item_id] if example.step_item_id is not None else None,
+                worked=example.worked,
+                focus=None,
+            )
+        )
+    exceptions_of: dict[int, list[RuleException]] = defaultdict(list)
+    for exception in rows.exceptions:
+        exceptions_of[exception.rule_item_id].append(
+            RuleException(
+                no=exception.exception_no,
+                lexemeKey=keys[exception.lexeme_item_id] if exception.lexeme_item_id is not None else None,
+                noteEn=exception.note_en,
+                exampleTl=exception.example_tl,
+            )
+        )
+    point = rows.point
+    return RuleCard(
+        grammar=ItemRef(key=keys[point.item_id], kind="grammar_point", label=Bilingual(tl=point.title_tl, en=point.title_en)),
+        level=cast(Level | None, point.level),
+        defaultDepth=default_depth,
+        explanations=[
+            Explanation(
+                depth=cast(RuleDepth, row.depth),
+                section=cast(ExplanationSection, row.section),
+                bodyEnMd=row.body_en_md,
+                bodyTlMd=row.body_tl_md,
+                bodyEnHtml=row.body_en_html,
+                bodyTlHtml=row.body_tl_html,
+            )
+            for row in sorted(rows.explanations, key=explanation_order)
+        ],
+        rules=[
+            Rule(
+                key=keys[rule.item_id],
+                type=cast(RuleType, rule.rule_type),
+                title=Bilingual(tl=rule.title_tl, en=rule.title_en),
+                whyEnMd=rule.why_en_md,
+                whyEnHtml=rule.why_en_html,
+                steps=steps_of[rule.item_id],
+                examples=examples_of[rule.item_id],
+                exceptions=exceptions_of[rule.item_id],
+            )
+            for rule in rows.rules
+        ],
+    )
+
+
 def catalogue_router() -> APIRouter:
     router = APIRouter(tags=["catalogue"])
 
@@ -1470,18 +1566,25 @@ def catalogue_router() -> APIRouter:
     @router.get(
         "/courses/{language}/rule-cards/{grammarKey}",
         operation_id="getRuleCard",
-        openapi_extra=STUB,
         summary="The rule card of a grammar point at its three depths",
         response_model=RuleCard,
         responses=ANSWERS,
     )
-    def rule_card(language: Language, grammarKey: ItemKey, learner: SignedIn) -> RuleCard:  # noqa: N803 - the name in the URL
+    def rule_card(language: Language, grammarKey: ItemKey, learner: SignedIn, db: Db) -> RuleCard:  # noqa: N803 - the name in the URL
         """The grammar point's explanation at the short, full and technical depths, and its rules with their steps,
         examples and exceptions. The explanation and the reason for each rule are sanitised HTML, which the pack
         builder rendered from Markdown and cleaned with nh3 when the pack was built (decision record 0009). The client
         uses the HTML fields. The Markdown fields are deprecated and kept until the API next changes version. Story
         E15-004."""
-        not_built("E15-004")
+        # The explanations come in depth order and then in the order of the explanation template, and the rules in key
+        # order. defaultDepth is full for a learner who is not enrolled in the course. A key that is not a grammar
+        # point of the active version, such as a word or a rule, is answered with 404.
+        with Session(bind=db) as session:
+            course = open_course_or_404(session, language)
+            rows = course.rule_card(grammarKey)
+            if rows is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "The course has no such grammar point")
+            return rule_card_content(rows, study.explanation_depth(db, learner.learner_id, course.pack.pack_id))
 
     @router.get(
         "/courses/{language}/words/{itemKey}",
