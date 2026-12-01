@@ -4,6 +4,9 @@ Install-Franca.ps1 on Windows, and can be run again: secrets that were made befo
 The steps:
 1. Docker Engine and its compose plugin are installed from Docker's own package source, if they are not there yet,
    and Docker is given log rotation, live restore and no-new-privileges for each container (configure_docker).
+   unattended-upgrades is installed, and two systemd timers are added: one installs Debian's security updates and
+   Docker's updates each night at 05:00 UTC, and the other reports the result to health monitoring every hour
+   (configure_system_updates and SystemUpdates, story E01-018).
 2. cosign is downloaded and checked against its published checksum.
 3. The latest release is read from GitHub, and the signature of each image is checked with cosign, as the updater
    does each night (franca_updater.py, which is installed beside this file).
@@ -20,6 +23,8 @@ The steps:
 8. A test alert is sent to the ntfy topic.
 
 The answers come as JSON on standard input, so that no secret appears in a command line.
+
+The systemd timers run this file again with --system-updates run or --system-updates report. Then no answers are read.
 """
 
 from __future__ import annotations
@@ -34,9 +39,11 @@ import shutil
 import string
 import subprocess
 import sys
+import time
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import franca_updater as fu
@@ -511,6 +518,219 @@ def configure_docker(path: Path = DOCKER_DAEMON_CONFIG, run: Run = run_command) 
     )
 
 
+# --- security updates of the Franca system (story E01-018)
+
+# unattended-upgrades installs Debian's security updates, the fixes of Debian's point releases (as Debian's own
+# settings do) and the updates from Docker's package source, which ensure_docker adds. Docker's Release file names its
+# origin "Docker" and its label "Docker CE". The updates run at Franca's time, from franca-system-updates.timer, so
+# apt's own timers are switched off here. A later file in apt.conf.d would override these settings, so the name starts
+# with 52, after Debian's 50unattended-upgrades.
+UNATTENDED_UPGRADES_CONFIG = Path("/etc/apt/apt.conf.d/52franca-unattended-upgrades")
+UNATTENDED_UPGRADES_SETTINGS = """\
+// Franca's settings for unattended-upgrades (story E01-018), written by Franca's installer.
+// The updates are installed each night by franca-system-updates.timer, so apt's own timers do nothing.
+#clear Unattended-Upgrade::Origins-Pattern;
+#clear Unattended-Upgrade::Allowed-Origins;
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+    "origin=Debian,codename=${distro_codename},label=Debian";
+    "origin=Docker,label=Docker CE";
+};
+Unattended-Upgrade::OnlyOnACPower "false";
+Unattended-Upgrade::Automatic-Reboot "false";
+APT::Periodic::Update-Package-Lists "0";
+APT::Periodic::Unattended-Upgrade "0";
+"""
+SYSTEMD_UNITS = Path("/etc/systemd/system")
+# The timers run this file from the folder that the Windows part copied it to (/opt/franca-installer).
+THIS_FILE = Path(__file__).resolve()
+# The nightly update is at 02:30 UTC and the backup at 03:30 UTC (FRANCA_UPDATE_AT_UTC and FRANCA_BACKUP_AT_UTC). A
+# restart of Docker stops neither the containers nor the tailnet connections (live restore), but a backup or an update
+# that is running then could fail, so the system updates are at 05:00 UTC.
+SYSTEM_UPDATES_AT_UTC = "05:00"
+# Docker is restarted by the scripts of its packages when Docker Engine or containerd is upgraded, during
+# unattended-upgrade. So unattended-upgrade is not started while one of these programs runs in the Franca system, where
+# the processes of the containers can be seen too. restic runs in the backup's container, and cosign and Docker Compose
+# run in the updater and in the hand-over container. The programs are looked for every minute for up to 30 minutes. If
+# one is still running then, the updates are put off to the next night.
+BUSY_PROGRAMS = ("restic", "cosign", "docker-compose")
+BUSY_CHECKS = 30
+BUSY_PAUSE = 60  # seconds
+SYSTEM_UPDATES_STATE = Path("/var/lib/franca/system-updates.json")
+# The external endpoint "System updates" in the group "Nightly" of the status container (infra/status/gatus.yaml).
+SYSTEM_UPDATES_KEY = "nightly_system-updates"
+# The state is reported every hour. Without a successful night for this long, two nights in a row were missed.
+SYSTEM_UPDATES_STALE_AFTER = timedelta(hours=50)
+# When one of these packages changed, Docker has to be running after the update. The command-line programs are not
+# looked at.
+DOCKER_DAEMON_PACKAGES = ("docker-ce", "containerd.io")
+DEFAULT_STATUS_PORT = "8081"
+
+
+def system_update_units(installer: Path, bundle: Path) -> dict[str, str]:
+    """The systemd units of the system updates, by file name."""
+    command = f"/usr/bin/python3 {installer} --bundle-dir {bundle} --system-updates"
+    return {
+        "franca-system-updates.service": f"""\
+[Unit]
+Description=Franca: Debian's security updates and Docker's updates (story E01-018)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=DEBIAN_FRONTEND=noninteractive
+ExecStart={command} run
+TimeoutStartSec=90min
+""",
+        "franca-system-updates.timer": f"""\
+[Unit]
+Description=Franca: Debian's security updates and Docker's updates each night
+
+[Timer]
+OnCalendar=*-*-* {SYSTEM_UPDATES_AT_UTC}:00 UTC
+
+[Install]
+WantedBy=timers.target
+""",
+        "franca-system-updates-report.service": f"""\
+[Unit]
+Description=Franca: the state of the system updates, for health monitoring (story E01-018)
+
+[Service]
+Type=oneshot
+ExecStart={command} report
+""",
+        "franca-system-updates-report.timer": """\
+[Unit]
+Description=Franca: the state of the system updates, every hour
+
+[Timer]
+OnCalendar=hourly
+
+[Install]
+WantedBy=timers.target
+""",
+    }
+
+
+def configure_system_updates(
+    run: Run = run_command,
+    apt_config: Path = UNATTENDED_UPGRADES_CONFIG,
+    units_dir: Path = SYSTEMD_UNITS,
+    installer: Path = THIS_FILE,
+    bundle: Path = BUNDLE_DIR,
+) -> None:
+    """Installs unattended-upgrades with Franca's settings, and adds and starts the timers of the system updates. The
+    timers run this file from where the installer copied it, so running the installer again updates them too."""
+    _check(run(["apt-get", "update"]), "Reading the package lists")
+    # pgrep, in procps, is used to see whether a backup or an update is running (SystemUpdates).
+    _check(run(["apt-get", "install", "-y", "unattended-upgrades", "procps"]), "Installing unattended-upgrades")
+    apt_config.parent.mkdir(parents=True, exist_ok=True)
+    _replace_file(apt_config, UNATTENDED_UPGRADES_SETTINGS)
+    units_dir.mkdir(parents=True, exist_ok=True)
+    for name, text in system_update_units(installer, bundle).items():
+        _replace_file(units_dir / name, text)
+    _check(run(["systemctl", "daemon-reload"]), "Reading the timers of the system updates")
+    _check(
+        run(["systemctl", "enable", "--now", "franca-system-updates.timer", "franca-system-updates-report.timer"]),
+        "Starting the timers of the system updates",
+    )
+
+
+@dataclass(slots=True)
+class SystemUpdates:
+    """The nightly security updates of the Franca system, run by franca-system-updates.timer, and the hourly report
+    of their state to health monitoring. The state is kept in a file, as the updater keeps its own."""
+
+    run: Run
+    state: fu.StatusFile
+    monitor: fu.Monitor | None
+    sleep: Callable[[float], None] = time.sleep
+
+    @classmethod
+    def for_bundle(cls, bundle: Path, state: Path = SYSTEM_UPDATES_STATE) -> SystemUpdates:
+        """The reports go to the status container's port on the loopback address, with the push token of the bundle."""
+        port = fu.EnvFile(bundle / ".env").read().get("FRANCA_STATUS_PORT") or DEFAULT_STATUS_PORT
+        monitor = fu.Monitor(f"http://127.0.0.1:{port}", bundle / "secrets" / "status_push_token")
+        return cls(run=run_command, state=fu.StatusFile(state), monitor=monitor)
+
+    def run_once(self, now: datetime) -> str:
+        """Waits until no backup or update is running, reads the package lists, installs the updates with
+        unattended-upgrade, and checks that Docker runs when its packages changed. Returns "updated", "postponed" or
+        "failed", writes the state and reports it."""
+        checked = now.astimezone(UTC).isoformat(timespec="seconds")
+        last_success = self.state.read().get("lastSucceededAt", "")
+        try:
+            busy = self._wait_until_idle()
+            if busy is not None:
+                result = "postponed"
+                message = f"A backup or an update was still running ({busy}), so the updates are installed the next night"
+            else:
+                result, message = "updated", self._install()
+                last_success = checked
+        except (InstallError, OSError, subprocess.SubprocessError) as error:
+            result, message = "failed", str(error)
+        line = {"result": result, "checkedAt": checked, "message": message, "lastSucceededAt": last_success}
+        print(json.dumps(line), flush=True)
+        self.state.write(**line)
+        self.report_state(now)
+        return result
+
+    def _install(self) -> str:
+        """Reads the package lists and installs the updates. Returns the message for the state."""
+        before = self._docker_versions()
+        # With --error-on=any, a package source that cannot be read is a failure, so a stuck update is seen.
+        _check(self.run(["apt-get", "update", "--error-on=any"]), "Reading the package lists")
+        _check(self.run(["unattended-upgrade"]), "Installing the updates")
+        after = self._docker_versions()
+        changed = [
+            f"{name} {before.get(name, 'none')} to {after.get(name, 'none')}"
+            for name in DOCKER_DAEMON_PACKAGES
+            if before.get(name) != after.get(name)
+        ]
+        if not changed:
+            return "The updates were installed"
+        # The packages' scripts restarted Docker. If it did not start, it is started once more here.
+        if self.run(["systemctl", "is-active", "--quiet", "docker"]).returncode != 0:
+            _check(self.run(["systemctl", "restart", "docker"]), "Restarting Docker")
+        return f"The updates were installed. Docker was restarted after the update of {', '.join(changed)}"
+
+    def _wait_until_idle(self) -> str | None:
+        """Waits while a program in BUSY_PROGRAMS runs. Returns the program that is still running after the last look,
+        or None."""
+        for look in range(BUSY_CHECKS):
+            running = next((name for name in BUSY_PROGRAMS if self.run(["pgrep", "-x", name]).returncode == 0), None)
+            if running is None or look == BUSY_CHECKS - 1:
+                return running
+            self.sleep(BUSY_PAUSE)
+        return None
+
+    def _docker_versions(self) -> dict[str, str]:
+        listed = self.run(["dpkg-query", "-W", "-f=${Package} ${Version}\n", *DOCKER_DAEMON_PACKAGES])
+        return dict(line.split(" ", 1) for line in listed.stdout.splitlines() if " " in line)
+
+    def report_state(self, now: datetime) -> None:
+        """Reports the state: good while the last night succeeded, or was put off, and the last success is less than 50
+        hours old."""
+        if self.monitor is None:
+            return
+        state = self.state.read()
+        if not state:
+            self.monitor.report(SYSTEM_UPDATES_KEY, True, "No system update has run yet")
+            return
+        if state.get("result") not in {"updated", "postponed"}:
+            self.monitor.report(SYSTEM_UPDATES_KEY, False, state.get("message", "The last system update failed"))
+            return
+        last_success = state.get("lastSucceededAt", "")
+        try:
+            stale = now - datetime.fromisoformat(last_success) > SYSTEM_UPDATES_STALE_AFTER
+        except ValueError:
+            stale = True
+        message = f"No successful system update since {last_success or 'the start'}" if stale else state.get("message", "")
+        self.monitor.report(SYSTEM_UPDATES_KEY, not stale, message)
+
+
 def verified_release(releases: fu.GitHubReleases, verifier: fu.Verifier) -> fu.Release:
     release = releases.latest()
     missing = sorted(set(fu.IMAGE_KEYS) - set(release.images))
@@ -662,12 +882,20 @@ def main(argv: Sequence[str] = sys.argv[1:]) -> int:
     parser.add_argument("--skip-docker", action="store_true", help="for the rehearsal: Docker is there already")
     parser.add_argument("--ntfy-url", default=NTFY_URL, help="for the rehearsal: a stand-in for ntfy.sh")
     parser.add_argument("--project-name", help="for the rehearsal: a Compose project name other than franca")
+    parser.add_argument("--system-updates", choices=("run", "report"), help="for the systemd timers: the system updates, with no answers")
     options = parser.parse_args(argv)
+    if options.system_updates:
+        updates = SystemUpdates.for_bundle(options.bundle_dir)
+        if options.system_updates == "report":
+            updates.report_state(datetime.now(UTC))
+            return 0
+        return 0 if updates.run_once(datetime.now(UTC)) in {"updated", "postponed"} else 1
     try:
         answers = Answers.from_json(sys.stdin.read())
         if not options.skip_docker:
             ensure_docker()
             configure_docker()
+            configure_system_updates(bundle=options.bundle_dir)
         if options.release_file:
             release = release_from_file(options.release_file)
         else:

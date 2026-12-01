@@ -37,12 +37,13 @@ The heartbeat is a short signal that is sent from the PC to healthchecks.io ever
     docker compose exec updater python /app/franca_updater.py --once
     ```
 
-    This can take up to 10 minutes. Leave the window open until the update has finished. At the end, there is a line that starts with `{"result":`.
+    This can take up to 10 minutes. Leave the window open until the update has finished. At the end, there is a line that starts with `{"result":`. When the release has a new updater, the command can stop a few minutes after that line, with no further message, because the updater's container is replaced. That is expected.
 11. Look at the word after `"result":` in that line:
     - `installed`: the newest release is installed. Go to step 13.
     - `up-to-date`: Franca has the newest release already. It may have been installed by the nightly update. Go to step 12.
     - `rolled-back`: the new release did not start, and the release that was running before was put back with its data. This is called a rollback. Copy the output into the chat with Claude, and go to step 13.
     - `rollback-failed`: the new release did not start, and putting back the old release failed too. Franca may not be running. Copy the output into the chat with Claude, and stop here.
+    - `partly-updated`: the new release is installed, but a new image of the backup, the socket proxy or the updater did not start, and the old one was started again. Copy the output into the chat with Claude, and go to step 13.
     - any other word: nothing was changed, and the release that Franca had is still running. Copy the output into the chat with Claude, and go to step 14.
 12. In the chat, ask Claude for a release for the rehearsal. When the new release is listed on the releases page, do steps 10 and 11 again.
 13. On your phone, open Franca. Check that it opens and that you are still signed in.

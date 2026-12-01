@@ -11,7 +11,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from email.message import Message
 from pathlib import Path
@@ -56,6 +56,16 @@ class FakeCompose(fu.Compose):
     def __init__(self, log: list[str], fail_on: set[str] | None = None) -> None:
         self.log = log
         self.fail_on = fail_on or set()
+        # The services whose container was made from another image than the one the bundle names (story E01-018). A
+        # service is up to date once it has been started.
+        self.stale: set[str] = set()
+        # The image reference of each service's container, and the answers to "is restic running in the backup?".
+        self.containers: dict[str, str] = {}
+        self.busy_answers: list[bool] = []
+        self.waits: dict[str, int | None] = {}
+        self.on_hand_over: Callable[[], None] | None = None
+        # Called with the services before each start, to see the files as they are at that moment.
+        self.on_up: Callable[[str], None] | None = None
 
     def _step(self, name: str) -> None:
         self.log.append(name)
@@ -70,7 +80,25 @@ class FakeCompose(fu.Compose):
         self._step("stop " + " ".join(services))
 
     def up(self, *services: str, wait: int | None = None) -> None:
+        if self.on_up is not None:
+            self.on_up(" ".join(services))
         self._step("up " + " ".join(services))
+        self.waits[" ".join(services)] = wait
+        self.stale.difference_update(services)
+
+    def out_of_date(self, services: Sequence[str]) -> list[str]:
+        return [service for service in services if service in self.stale]
+
+    def container_image(self, service: str) -> str | None:
+        return self.containers.get(service)
+
+    def busy(self, service: str, program: str) -> bool:
+        return self.busy_answers.pop(0) if self.busy_answers else False
+
+    def start_hand_over(self) -> None:
+        self._step("hand-over")
+        if self.on_hand_over is not None:
+            self.on_hand_over()
 
 
 class FakeDatabase(fu.Database):
@@ -1365,3 +1393,490 @@ def test_once_runs_one_update_now_and_exits_with_its_result(monkeypatch: pytest.
 
     assert fu.main(["--once"], environ={}) == exit_code
     assert len(updater.runs) == 1
+
+
+# --- the backup, the socket proxy and the updater after an update (story E01-018)
+
+BACKUP = f"ghcr.io/franca-language-learning/franca-backup@sha256:{'1' * 64}"
+OLD_BACKUP = f"ghcr.io/franca-language-learning/franca-backup@sha256:{'2' * 64}"
+UPDATER = f"ghcr.io/franca-language-learning/franca-updater@sha256:{'3' * 64}"
+OLD_UPDATER = f"ghcr.io/franca-language-learning/franca-updater@sha256:{'4' * 64}"
+WITH_HELPERS = fu.Release(fu.Version(1, 1, 0), {"app": APP, "caddy": CADDY, "backup": BACKUP, "updater": UPDATER})
+
+
+def with_helpers(tmp_path: Path, profiles: str = "updates,backups") -> None:
+    env = tmp_path / ".env"
+    env.write_text(
+        env.read_text(encoding="utf-8")
+        + f"COMPOSE_PROFILES={profiles}\nFRANCA_BACKUP_IMAGE={OLD_BACKUP}\nFRANCA_UPDATER_IMAGE={OLD_UPDATER}\n",
+        encoding="utf-8",
+    )
+
+
+def fake_compose(updater: fu.Updater) -> FakeCompose:
+    assert isinstance(updater.compose, FakeCompose)
+    return updater.compose
+
+
+def test_a_new_backup_image_replaces_the_backup_container_once_the_app_is_healthy(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path)
+    fake_compose(updater).stale = {"backup"}
+
+    assert updater.run_once(NOW) == "installed"
+
+    assert log[-2:] == ["up app caddy", "up backup"]
+    # The backup's health check runs every five minutes, so the wait is longer than that.
+    assert (fake_compose(updater).waits["backup"] or 0) > 300
+    assert fu.EnvFile(tmp_path / ".env").read()["FRANCA_BACKUP_IMAGE"] == BACKUP
+    assert "backup" in status(tmp_path)["message"]
+
+
+def test_the_backup_is_not_replaced_while_restic_runs_in_it(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path)
+    fake_compose(updater).stale = {"backup"}
+    fake_compose(updater).busy_answers = [True, True, False]
+    pauses: list[float] = []
+    updater.sleep = pauses.append
+
+    assert updater.run_once(NOW) == "installed"
+
+    assert log[-1] == "up backup"
+    assert len(pauses) == 2
+
+
+def test_a_backup_that_is_still_running_after_the_wait_is_replaced_at_the_next_run(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path)
+    fake_compose(updater).stale = {"backup"}
+    fake_compose(updater).busy_answers = [True] * (fu.BACKUP_BUSY_CHECKS + 1)
+
+    assert updater.run_once(NOW) == "installed"
+
+    assert "up backup" not in log
+    assert "next" in status(tmp_path)["message"]
+
+
+def test_a_backup_image_that_does_not_start_is_put_back_and_the_owner_is_alerted(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, WITH_HELPERS, fail_on={"up backup"})
+    with_helpers(tmp_path)
+    fake_compose(updater).stale = {"backup"}
+    fake_compose(updater).containers = {"backup": OLD_BACKUP}
+    monitor = FakeMonitor()
+    updater.monitor = monitor
+
+    assert updater.run_once(NOW) == "partly-updated"
+
+    assert log[-2:] == ["up backup", "up backup"]
+    env = fu.EnvFile(tmp_path / ".env").read()
+    assert env["FRANCA_BACKUP_IMAGE"] == OLD_BACKUP
+    assert env["FRANCA_APP_IMAGE"] == APP
+    assert status(tmp_path)["installed"] == "1.1.0"
+    key, success, message = monitor.reports[-1]
+    assert (key, success) == ("nightly_update", False)
+    assert "backup" in message
+
+
+def test_the_backup_is_left_alone_when_the_backups_are_switched_off(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path, profiles="updates")
+    fake_compose(updater).stale = {"backup"}
+
+    assert updater.run_once(NOW) == "installed"
+
+    assert "up backup" not in log
+
+
+def test_a_backup_left_on_an_old_image_is_replaced_by_a_run_with_no_new_release(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, fu.Release(fu.Version(1, 0, 0), {"app": APP, "caddy": CADDY}))
+    with_helpers(tmp_path)
+    fake_compose(updater).stale = {"backup"}
+
+    assert updater.run_once(NOW) == "up-to-date"
+
+    assert log == ["up backup"]
+
+
+def test_the_updater_hands_over_to_a_one_off_container_after_writing_its_status(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path)
+    compose = fake_compose(updater)
+    compose.stale = {"backup", "updater"}
+    written_before: list[dict[str, str]] = []
+
+    def hand_over() -> None:
+        written_before.append(status(tmp_path))
+        compose.stale.discard("updater")  # the hand-over container replaces the updater
+
+    compose.on_hand_over = hand_over
+
+    assert updater.run_once(NOW) == "installed"
+
+    # The app and the others first, then the backup, and the updater last, from outside its own container.
+    assert log[-3:] == ["up app caddy", "up backup", "hand-over"]
+    assert written_before[0]["result"] == "installed"
+    assert "hand-over" in written_before[0]["message"]
+    assert status(tmp_path)["result"] == "installed"
+
+
+def test_the_hand_over_container_runs_the_image_of_the_updater_that_is_running(tmp_path: Path) -> None:
+    # The code that replaces the updater, and puts the old one back when the new one does not start, is the code that
+    # has worked so far, so a broken new updater image cannot remove the updater that works.
+    updater, _log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path)
+    compose = fake_compose(updater)
+    compose.stale = {"updater"}
+    compose.containers = {"updater": OLD_UPDATER}
+    seen: list[dict[str, str]] = []
+
+    def hand_over() -> None:
+        seen.append(fu.EnvFile(tmp_path / ".env").read())
+        compose.stale.discard("updater")
+
+    compose.on_hand_over = hand_over
+
+    assert updater.run_once(NOW) == "installed"
+
+    assert seen[0][fu.HAND_OVER_IMAGE_KEY] == OLD_UPDATER
+    assert seen[0]["FRANCA_UPDATER_IMAGE"] == UPDATER
+
+
+def test_without_an_updater_container_the_hand_over_runs_the_updater_image_in_env(tmp_path: Path) -> None:
+    updater, _log, _verifier = make(tmp_path, fu.Release(fu.Version(1, 0, 0), {"app": APP, "caddy": CADDY}))
+    with_helpers(tmp_path)
+    fu.EnvFile(tmp_path / ".env").write({fu.HAND_OVER_IMAGE_KEY: "an image from an earlier night"})
+    fake_compose(updater).stale = {"socket-proxy"}
+
+    assert updater.run_once(NOW) == "up-to-date"
+
+    assert fu.EnvFile(tmp_path / ".env").read()[fu.HAND_OVER_IMAGE_KEY] == OLD_UPDATER
+
+
+def test_the_wait_ends_when_the_hand_over_adds_a_problem_to_a_night_that_was_partly_updated_already(tmp_path: Path) -> None:
+    updater, _log, _verifier = make(tmp_path, WITH_HELPERS, fail_on={"up backup"})
+    with_helpers(tmp_path)
+    compose = fake_compose(updater)
+    compose.stale = {"backup", "updater"}
+    compose.containers = {"backup": OLD_BACKUP, "updater": OLD_UPDATER}
+    pauses: list[float] = []
+
+    def pause(seconds: float) -> None:
+        pauses.append(seconds)
+        if len(pauses) == 3:  # the hand-over container finds its problem on the third look
+            updater._add_problem("The new updater image did not start")
+
+    updater.sleep = pause
+
+    assert updater.run_once(NOW) == "partly-updated"
+
+    # The updater waits for the hand-over container's answer instead of returning at once, while the socket proxy may be
+    # stopped, and the hand-over container's problem is kept in the status file.
+    assert pauses == [fu.HAND_OVER_PAUSE] * 3
+    assert "The new updater image did not start" in status(tmp_path)["message"]
+
+
+def test_a_hand_over_that_does_not_replace_the_updater_is_reported(tmp_path: Path) -> None:
+    updater, _log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path)
+    fake_compose(updater).stale = {"updater"}
+    pauses: list[float] = []
+    updater.sleep = pauses.append
+
+    assert updater.run_once(NOW) == "partly-updated"
+
+    assert sum(pauses) >= fu.HAND_OVER_DELAY + 2 * fu.HELPER_WAIT
+    assert "did not replace the updater" in status(tmp_path)["message"]
+
+
+def test_a_hand_over_container_that_cannot_start_is_reported(tmp_path: Path) -> None:
+    updater, _log, _verifier = make(tmp_path, WITH_HELPERS, fail_on={"hand-over"})
+    with_helpers(tmp_path)
+    fake_compose(updater).stale = {"updater"}
+
+    assert updater.run_once(NOW) == "partly-updated"
+
+    assert "hand-over container could not be started" in status(tmp_path)["message"]
+
+
+def test_a_socket_proxy_on_another_image_than_compose_yaml_names_is_handed_over_too(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, fu.Release(fu.Version(1, 0, 0), {"app": APP, "caddy": CADDY}))
+    with_helpers(tmp_path)
+    fake_compose(updater).stale = {"socket-proxy"}
+
+    assert updater.run_once(NOW) == "up-to-date"
+
+    assert log == ["hand-over"]
+
+
+def test_nothing_is_handed_over_when_the_updates_are_switched_off(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path, profiles="backups")
+    fake_compose(updater).stale = {"updater", "socket-proxy"}
+
+    assert updater.run_once(NOW) == "installed"
+
+    assert "hand-over" not in log
+
+
+def test_no_helper_is_replaced_after_a_rollback(tmp_path: Path) -> None:
+    updater, log, _verifier = make(tmp_path, WITH_HELPERS, healthy=(None, "1.0.0"))
+    with_helpers(tmp_path)
+    fake_compose(updater).stale = {"backup", "updater"}
+
+    assert updater.run_once(NOW) == "rolled-back"
+
+    assert "up backup" not in log and "hand-over" not in log
+
+
+def hand_over_updater(tmp_path: Path, fail_on: set[str] | None = None) -> tuple[fu.Updater, list[str]]:
+    updater, log, _verifier = make(tmp_path, NEW, fail_on=fail_on)
+    with_helpers(tmp_path)
+    fu.EnvFile(tmp_path / ".env").write({"FRANCA_UPDATER_IMAGE": UPDATER})
+    updater.status.write(result="installed", message="Installed 1.1.0", lastSucceededAt="2026-12-07T02:30:00+00:00")
+    compose = fake_compose(updater)
+    compose.containers = {"updater": OLD_UPDATER}
+    return updater, log
+
+
+def test_the_hand_over_replaces_the_socket_proxy_and_then_the_updater(tmp_path: Path) -> None:
+    updater, log = hand_over_updater(tmp_path)
+    fake_compose(updater).stale = {"updater", "socket-proxy"}
+    pauses: list[float] = []
+    updater.sleep = pauses.append
+
+    assert updater.hand_over() == "handed-over"
+
+    assert log == ["up socket-proxy", "up updater"]
+    # The run that started the hand-over is given time to finish first.
+    assert pauses == [fu.HAND_OVER_DELAY]
+    assert status(tmp_path)["result"] == "installed"
+
+
+def test_the_hand_over_leaves_a_service_that_is_up_to_date(tmp_path: Path) -> None:
+    updater, log = hand_over_updater(tmp_path)
+    fake_compose(updater).stale = {"updater"}
+
+    assert updater.hand_over() == "handed-over"
+
+    assert log == ["up updater"]
+
+
+def test_an_updater_image_that_does_not_start_is_put_back_by_the_hand_over(tmp_path: Path) -> None:
+    updater, log = hand_over_updater(tmp_path, fail_on={"up updater"})
+    fake_compose(updater).stale = {"updater"}
+
+    assert updater.hand_over() == "partly-updated"
+
+    assert log == ["up updater", "up updater"]
+    assert fu.EnvFile(tmp_path / ".env").read()["FRANCA_UPDATER_IMAGE"] == OLD_UPDATER
+    written = status(tmp_path)
+    assert written["result"] == "partly-updated"
+    assert "Installed 1.1.0" in written["message"]
+    assert "updater" in written["message"]
+    assert written["lastSucceededAt"] == "2026-12-07T02:30:00+00:00"
+
+
+def test_the_problem_is_in_the_status_file_before_the_old_updater_is_started_again(tmp_path: Path) -> None:
+    # The old updater reports the status file to health monitoring as soon as it starts, so the problem has to be there
+    # by then, or the alert would wait for the next hourly report.
+    updater, log = hand_over_updater(tmp_path, fail_on={"up updater"})
+    compose = fake_compose(updater)
+    compose.stale = {"updater"}
+    seen: list[str] = []
+    compose.on_up = lambda services: seen.append(status(tmp_path)["result"])
+
+    assert updater.hand_over() == "partly-updated"
+
+    assert log == ["up updater", "up updater"]
+    assert seen == ["installed", "partly-updated"]
+    assert "The old one was started again" in status(tmp_path)["message"]
+
+
+def test_when_the_old_updater_does_not_start_either_that_is_in_the_status_file(tmp_path: Path) -> None:
+    updater, log = hand_over_updater(tmp_path, fail_on={"up updater"})
+    compose = fake_compose(updater)
+    compose.stale = {"updater"}
+    compose.on_up = lambda services: compose.fail_on.add("up updater") if log else None
+
+    assert updater.hand_over() == "partly-updated"
+
+    message = status(tmp_path)["message"]
+    assert "The new updater image did not start" in message
+    assert "Starting the old one failed too" in message
+
+
+def test_when_the_new_socket_proxy_does_not_start_the_updater_is_not_replaced(tmp_path: Path) -> None:
+    updater, log = hand_over_updater(tmp_path, fail_on={"up socket-proxy"})
+    fake_compose(updater).stale = {"updater", "socket-proxy"}
+
+    assert updater.hand_over() == "partly-updated"
+
+    assert log == ["up socket-proxy"]
+    assert "socket-proxy" in status(tmp_path)["message"]
+
+
+def test_a_failed_hand_over_is_reported_to_the_health_monitoring_by_the_next_report(tmp_path: Path) -> None:
+    updater, _log = hand_over_updater(tmp_path, fail_on={"up updater"})
+    fake_compose(updater).stale = {"updater"}
+    monitor = FakeMonitor()
+    updater.monitor = monitor
+    updater.hand_over()
+
+    updater.report_state(NOW + timedelta(minutes=5))
+
+    key, success, message = monitor.reports[-1]
+    assert (key, success) == ("nightly_update", False)
+    assert "updater" in message
+
+
+def recorded(tmp_path: Path, answers: dict[str, str]) -> tuple[fu.Compose, list[list[str]]]:
+    """A Compose whose commands are recorded and answered by the first key that the command line contains."""
+    commands: list[list[str]] = []
+
+    def run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        commands.append(list(command))
+        line = " ".join(command)
+        for part, answer in answers.items():
+            if part in line:
+                return subprocess.CompletedProcess(command, 0, answer, "")
+        return subprocess.CompletedProcess(command, 1, "", "not found")
+
+    return fu.Compose(tmp_path, run=run, project_name="franca"), commands
+
+
+def test_a_service_is_out_of_date_when_its_container_was_made_from_another_image(tmp_path: Path) -> None:
+    compose, commands = recorded(
+        tmp_path,
+        {
+            "config --format json backup": json.dumps({"services": {"backup": {"image": BACKUP}}}),
+            "ps --all --quiet backup": "c0ffee\n",
+            "inspect --format {{.Image}} c0ffee": "sha256:old\n",
+            f"image inspect --format {{{{.Id}}}} {BACKUP}": "sha256:new\n",
+        },
+    )
+
+    assert compose.out_of_date(["backup"]) == ["backup"]
+    assert [
+        "docker",
+        "compose",
+        "--project-directory",
+        str(tmp_path),
+        "--project-name",
+        "franca",
+        "config",
+        "--format",
+        "json",
+        "backup",
+    ] in commands
+
+
+def test_a_service_whose_container_has_the_image_named_is_up_to_date(tmp_path: Path) -> None:
+    compose, _commands = recorded(
+        tmp_path,
+        {
+            "config --format json backup": json.dumps({"services": {"backup": {"image": BACKUP}}}),
+            "ps --all --quiet backup": "c0ffee\n",
+            "inspect --format {{.Image}} c0ffee": "sha256:same\n",
+            "image inspect": "sha256:same\n",
+        },
+    )
+
+    assert compose.out_of_date(["backup"]) == []
+
+
+def test_a_service_with_no_container_is_not_started_by_the_comparison(tmp_path: Path) -> None:
+    compose, _commands = recorded(tmp_path, {"ps --all --quiet backup": ""})
+
+    assert compose.out_of_date(["backup"]) == []
+
+
+def test_the_image_reference_of_a_container_is_read_for_a_put_back(tmp_path: Path) -> None:
+    compose, _commands = recorded(tmp_path, {"ps --all --quiet updater": "c0ffee\n", "{{.Config.Image}} c0ffee": f"{OLD_UPDATER}\n"})
+
+    assert compose.container_image("updater") == OLD_UPDATER
+
+
+def test_restic_in_the_backup_is_found_in_the_list_of_its_processes(tmp_path: Path) -> None:
+    listing = "SERVICE  #  UID  PID  PPID  C  STIME  TTY  TIME  CMD\nbackup  1  10001  12  1  0  02:31  ?  00:00:01  restic backup /data\n"
+    compose, _commands = recorded(tmp_path, {"top backup": listing})
+
+    assert compose.busy("backup", "restic") is True
+    assert compose.busy("backup", "cosign") is False
+
+
+def test_the_hand_over_container_is_started_detached_and_removed_when_it_ends(tmp_path: Path) -> None:
+    compose, commands = recorded(tmp_path, {"run --detach": "c0ffee\n"})
+
+    compose.start_hand_over()
+
+    assert commands[-1][-5:] == ["run", "--detach", "--rm", "--no-deps", "updater-handover"]
+
+
+def test_hand_over_in_the_command_line_runs_the_hand_over_and_exits_with_its_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    class HandOver:
+        def hand_over(self) -> str:
+            return "partly-updated"
+
+    monkeypatch.setattr(fu, "from_environment", lambda environ: HandOver())
+    monkeypatch.setattr(fu.time, "sleep", lambda seconds: pytest.fail("--hand-over must not start the nightly loop"))
+
+    assert fu.main(["--hand-over"], environ={}) == 1
+
+
+def test_the_wait_for_the_hand_over_goes_on_while_the_socket_proxy_is_replaced(tmp_path: Path) -> None:
+    updater, _log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path)
+    compose = fake_compose(updater)
+    compose.stale = {"updater", "socket-proxy"}
+    answers: list[list[str] | Exception] = [fu.UpdateError("Looking for the container of updater failed: connection refused"), []]
+    original = compose.out_of_date
+
+    def out_of_date(services: Sequence[str]) -> list[str]:
+        if compose.log[-1:] != ["hand-over"] or not answers:
+            return original(services)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    compose.out_of_date = out_of_date  # type: ignore[method-assign]
+
+    assert updater.run_once(NOW) == "installed"
+
+    assert answers == []
+
+
+def test_the_image_of_a_service_is_read_without_the_images_of_the_services_it_depends_on(tmp_path: Path) -> None:
+    # `docker compose config --images updater` also prints the socket proxy's image, because the updater depends on it,
+    # so the updater looked out of date after it was replaced (seen in the update rehearsal).
+    configured = {
+        "services": {"socket-proxy": {"image": "lscr.io/linuxserver/socket-proxy@sha256:" + "5" * 64}, "updater": {"image": UPDATER}}
+    }
+    compose, _commands = recorded(
+        tmp_path,
+        {
+            "config --format json updater": json.dumps(configured),
+            "ps --all --quiet updater": "c0ffee\n",
+            "inspect --format {{.Image}} c0ffee": "sha256:new\n",
+            f"image inspect --format {{{{.Id}}}} {UPDATER}": "sha256:new\n",
+        },
+    )
+
+    assert compose.out_of_date(["updater"]) == []
+
+
+def test_a_service_that_is_being_recreated_counts_as_out_of_date(tmp_path: Path) -> None:
+    # While Compose recreates a container, the new one exists under a temporary name beside the old one (seen in the
+    # update rehearsal), so the updater's replacement is not taken as done too early.
+    compose, _commands = recorded(
+        tmp_path,
+        {
+            "config --format json updater": json.dumps({"services": {"updater": {"image": UPDATER}}}),
+            "ps --all --quiet updater": "c0ffee\nbadbad\n",
+            "inspect --format {{.Image}} c0ffee badbad": "sha256:new\nsha256:old\n",
+            f"image inspect --format {{{{.Id}}}} {UPDATER}": "sha256:new\n",
+        },
+    )
+
+    assert compose.out_of_date(["updater"]) == ["updater"]
