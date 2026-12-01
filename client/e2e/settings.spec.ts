@@ -16,7 +16,7 @@ test("the owner invites someone and withdraws the invitation", async ({ page, co
   await expect(page.getByRole("heading", { level: 3, name: "Alex (you)" })).toBeVisible();
   await expectNoAccessibilityViolations(page);
 
-  await page.getByRole("textbox", { name: "Address of their Google account" }).focus();
+  await page.getByRole("textbox", { name: "Address of the person’s Google account" }).focus();
   await page.keyboard.type(email);
   await page.keyboard.press("Enter");
   await expect(page.getByText(`${email} is invited.`)).toBeVisible();
@@ -48,7 +48,7 @@ test("the owner switches a learner's account off, which signs the learner out, a
 
   // The owner changes their mind first, and the focus goes back to the learner's button.
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Keep it on" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Keep the account on" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(switchOff).toBeFocused();
 
@@ -56,7 +56,7 @@ test("the owner switches a learner's account off, which signs the learner out, a
   await page.keyboard.press("Enter");
   const switchOn = page.getByRole("button", { name: `Switch on the account of Sam (${learner.email})` });
   await expect(switchOn).toBeFocused();
-  await expect(page.getByText("Sam’s account is switched off.")).toBeVisible();
+  await expect(page.getByText("Sam’s account is switched off, and they are signed out on all their devices.")).toBeVisible();
   await expectNoAccessibilityViolations(page);
 
   await learnerPage.goto("/devices");

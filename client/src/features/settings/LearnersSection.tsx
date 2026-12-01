@@ -21,6 +21,7 @@ function LearnerItem({ learner, announce }: { learner: Learner; announce: (messa
   const [confirming, setConfirming] = useState(false);
   const [refocus, setRefocus] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const warningId = useId();
   const name = learner.displayName;
   const who = text.who(name, learner.email);
   const change = useMutation({
@@ -32,6 +33,12 @@ function LearnerItem({ learner, announce }: { learner: Learner; announce: (messa
       announce(to === "disabled" ? text.switchedOffDone(name) : text.switchedOnDone(name));
     },
   });
+
+  // The buttons are not disabled while the request is open, because a disabled button loses the focus. A second press
+  // is ignored instead.
+  const press = (to: Status) => {
+    if (!change.isPending) change.mutate(to);
+  };
 
   useEffect(() => {
     if (!refocus) return;
@@ -50,17 +57,19 @@ function LearnerItem({ learner, announce }: { learner: Learner; announce: (messa
       {change.isError && changeFailure(change.error, change.variables)}
       {!isOwner &&
         (isDisabled ? (
-          <Button ref={toggle} onPress={() => change.mutate("active")} isDisabled={change.isPending} aria-label={text.switchOnLabel(who)}>
+          <Button ref={toggle} onPress={() => press("active")} aria-label={text.switchOnLabel(who)}>
             {text.switchOn}
           </Button>
         ) : confirming ? (
           <p>
-            {text.switchOffWarning(name)}{" "}
-            <Button autoFocus onPress={() => change.mutate("disabled")} isDisabled={change.isPending}>
+            <span id={warningId}>{text.switchOffWarning(name)}</span>{" "}
+            {/* The focus is moved past the warning to this button, so the button is described by the warning. */}
+            <Button autoFocus onPress={() => press("disabled")} aria-describedby={warningId}>
               {text.confirmSwitchOff(name)}
             </Button>{" "}
             <Button
               onPress={() => {
+                change.reset();
                 setConfirming(false);
                 setRefocus(true);
               }}

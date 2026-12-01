@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -90,24 +90,55 @@ describe("settings page for the owner", () => {
   it("switches off a learner's account after the owner confirms, and moves the focus to the new button", async () => {
     render(<AppRoot initialPath="/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: "Switch off the account of Sam (partner@example.org)" }));
-    expect(screen.getByText("Sam will be signed out on all their devices and will not be able to sign in.")).toBeInTheDocument();
+    const warning = "Sam will be signed out on all their devices and cannot sign in until you switch the account on again.";
+    expect(screen.getByText(warning)).toBeInTheDocument();
     const confirm = screen.getByRole("button", { name: "Switch off Sam’s account" });
     expect(confirm).toHaveFocus();
+    // The focus skips the warning, so the confirm button is described by it.
+    expect(confirm).toHaveAccessibleDescription(warning);
     await userEvent.click(confirm);
 
     const switchOn = await screen.findByRole("button", { name: "Switch on the account of Sam (partner@example.org)" });
     expect(switchOn).toHaveFocus();
     expect(within(learnerItem("Sam")).getByText("The account is switched off.")).toBeInTheDocument();
-    expect(screen.getByText("Sam’s account is switched off.")).toHaveAttribute("role", "status");
+    expect(screen.getByText("Sam’s account is switched off, and they are signed out on all their devices.")).toHaveAttribute("role", "status");
     expect(api.calls).toEqual([`disable ${SAM.uuid}`]);
   });
 
   it("keeps the account on when the owner cancels, and gives the focus back", async () => {
     render(<AppRoot initialPath="/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: "Switch off the account of Sam (partner@example.org)" }));
-    await userEvent.click(screen.getByRole("button", { name: "Keep it on" }));
+    await userEvent.click(screen.getByRole("button", { name: "Keep the account on" }));
     expect(screen.getByRole("button", { name: "Switch off the account of Sam (partner@example.org)" })).toHaveFocus();
     expect(api.calls).toEqual([]);
+  });
+
+  it("keeps the focus on the confirm button while the request is open and after it fails, and clears the error on cancel", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    let asked = 0;
+    server.use(
+      http.post("*/api/v1/learners/:uuid/disable", () => {
+        asked += 1;
+        return new Promise<Response>((resolve) => (answer = resolve));
+      }),
+    );
+    render(<AppRoot initialPath="/settings" />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Switch off the account of Sam/ }));
+    const confirm = screen.getByRole("button", { name: "Switch off Sam’s account" });
+    await userEvent.click(confirm);
+    await waitFor(() => expect(asked).toBe(1));
+
+    // A disabled button loses the focus in a browser, so the button stays enabled and a second press is ignored.
+    expect(confirm).not.toBeDisabled();
+    expect(confirm).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(confirm);
+    answer(HttpResponse.json({ detail: "" }, { status: 500 }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The account could not be switched off. Try again. If it still does not work, reload the page.");
+    expect(confirm).toHaveFocus();
+    expect(asked).toBe(1);
+    await userEvent.click(screen.getByRole("button", { name: "Keep the account on" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("switches on a learner's account", async () => {
@@ -128,7 +159,7 @@ describe("settings page for the owner", () => {
 
     await userEvent.click(within(open).getByRole("button", { name: "Withdraw the invitation for friend@example.org" }));
 
-    expect(await screen.findByText("The invitation for friend@example.org is withdrawn.")).toBeInTheDocument();
+    expect(await screen.findByText("The invitation for friend@example.org is withdrawn.")).toHaveAttribute("role", "status");
     expect(open).toHaveTextContent("Withdrawn.");
     expect(within(open).queryByRole("button")).toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: "Invitations" })).toHaveFocus();
@@ -137,21 +168,50 @@ describe("settings page for the owner", () => {
 
   it("invites someone by the address of their Google account", async () => {
     render(<AppRoot initialPath="/settings" />);
-    const address = await screen.findByRole("textbox", { name: "Address of their Google account" });
+    const address = await screen.findByRole("textbox", { name: "Address of the person’s Google account" });
     expect(address).toHaveAccessibleDescription("For example: name@gmail.com");
     await userEvent.type(address, "  new@example.org {Enter}");
 
-    expect(await screen.findByText("new@example.org is invited. They can sign in with Google until 15 Dec 2026.")).toBeInTheDocument();
+    expect(await screen.findByText("new@example.org is invited. They can sign in with Google until 15 Dec 2026.")).toHaveAttribute("role", "status");
     expect(await screen.findByRole("heading", { level: 3, name: "new@example.org" })).toBeInTheDocument();
     expect(address).toHaveValue("");
     expect(api.calls).toEqual(["invite new@example.org"]);
   });
 
-  it("refuses an address that is not an e-mail address before sending it", async () => {
+  it("keeps the Withdraw and Invite buttons enabled while their requests are open, and sends each request once", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.delete("*/api/v1/invitations/:id", () => {
+        asked.push("withdraw");
+        return new Promise<Response>(() => undefined);
+      }),
+      http.post("*/api/v1/invitations", () => {
+        asked.push("invite");
+        return new Promise<Response>(() => undefined);
+      }),
+    );
     render(<AppRoot initialPath="/settings" />);
-    await userEvent.type(await screen.findByRole("textbox", { name: "Address of their Google account" }), "not an address");
+    const withdraw = await screen.findByRole("button", { name: "Withdraw the invitation for friend@example.org" });
+    await userEvent.click(withdraw);
+    await userEvent.click(withdraw);
+    const address = screen.getByRole("textbox", { name: "Address of the person’s Google account" });
+    await userEvent.type(address, "new@example.org{Enter}");
+    await userEvent.type(address, "{Enter}");
+    const invite = screen.getByRole("button", { name: "Invite" });
+    await userEvent.click(invite);
+
+    await waitFor(() => expect(asked).toEqual(["withdraw", "invite"]));
+    expect(withdraw).not.toBeDisabled();
+    expect(invite).not.toBeDisabled();
+    expect(invite).toHaveFocus();
+  });
+
+  // "name@example" passes the browser's own check of an e-mail field, but not the pattern in the contract.
+  it.each(["not an address", "name@example"])("refuses %j before sending it", async (typed) => {
+    render(<AppRoot initialPath="/settings" />);
+    await userEvent.type(await screen.findByRole("textbox", { name: "Address of the person’s Google account" }), typed);
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
-    expect(await screen.findByText("Type the address of the person’s Google account, such as name@gmail.com.")).toBeInTheDocument();
+    expect(await screen.findByText("Type an e-mail address in the form name@gmail.com.")).toBeInTheDocument();
     expect(api.calls).toEqual([]);
   });
 
@@ -178,7 +238,7 @@ describe("settings page for the owner", () => {
     render(<AppRoot initialPath="/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: "Withdraw the invitation for friend@example.org" }));
     expect(await screen.findByText(/before you can withdraw an invitation\./)).toBeInTheDocument();
-    await userEvent.type(screen.getByRole("textbox", { name: "Address of their Google account" }), "new@example.org{Enter}");
+    await userEvent.type(screen.getByRole("textbox", { name: "Address of the person’s Google account" }), "new@example.org{Enter}");
     expect(await screen.findByText(/before you can invite someone\./)).toBeInTheDocument();
   });
 
@@ -189,9 +249,9 @@ describe("settings page for the owner", () => {
     );
     render(<AppRoot initialPath="/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: "Withdraw the invitation for friend@example.org" }));
-    expect(await screen.findByText("This invitation is no longer open, so there is nothing to withdraw.")).toBeInTheDocument();
+    expect(await screen.findByText("This invitation is no longer open, so it cannot be withdrawn. Reload the page to see its current state.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Switch on the account of Robin" }));
-    expect(await screen.findByText("This learner could not be found. Reload this page to see the current list.")).toBeInTheDocument();
+    expect(await screen.findByText("This learner’s account could not be found. Reload the page to see the current list.")).toBeInTheDocument();
   });
 
   it("says so when the lists cannot be loaded", async () => {
@@ -200,8 +260,8 @@ describe("settings page for the owner", () => {
       http.get("*/api/v1/invitations", () => HttpResponse.json({ detail: "" }, { status: 500 })),
     );
     render(<AppRoot initialPath="/settings" />);
-    expect(await screen.findByText("The learners could not be loaded. Reload this page to try again.")).toBeInTheDocument();
-    expect(await screen.findByText("The invitations could not be loaded. Reload this page to try again.")).toBeInTheDocument();
+    expect(await screen.findByText("The list of learners could not be loaded. Reload the page to try again.")).toBeInTheDocument();
+    expect(await screen.findByText("The list of invitations could not be loaded. Reload the page to try again.")).toBeInTheDocument();
   });
 
   it("has no invitations to list before the owner invites anyone", async () => {

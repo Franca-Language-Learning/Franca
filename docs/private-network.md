@@ -32,7 +32,7 @@ The free Personal plan has the roles Owner, Admin and Member. The roles IT admin
 
 A disabled learner cannot sign in, and their data is kept. They can be enabled again. On the **Settings** page this is called switching their account off and on.
 
-You invite learners on the **Settings** page, and you can withdraw an invitation there while it is open. You can also switch a learner's account off or on there. The link to the page is on the home page, and only the owner sees it. The screens for AI usage, spending limits and Te controleren come with their own stories.
+You invite learners on the **Settings** page, and you can withdraw an invitation there while it is open. You can also switch a learner's account off or on there. The link to the page is on the home page, and only you see it. The screens for AI usage, spending limits and Te controleren come with their own stories.
 
 ### What a learner should know before joining
 
@@ -161,7 +161,7 @@ For your partner, or anyone you invite as a Member:
 18. When the person has accepted, they are on the **Users** page with **Needs approval**. Click the **…** button beside them and choose **Approve**.
 19. Each device they add is on the **Machines** page with **Needs approval**. Approve it in the same way, once you know it is theirs.
 20. On the **Access controls** page, add the address they sign in to Tailscale with to `group:franca-learners`, and click **Save**.
-21. In Franca, open **Settings** on the home page. Under **Invite someone**, type the address of their Google account and select **Invite**. No e-mail is sent, so tell them they can sign in. They sign in within 14 days.
+21. In Franca, open **Settings** on the home page. Under **Invite someone**, type the address of their Google account and click **Invite**. If a message says you need to sign in again, sign in, open **Settings** again and repeat this step. No e-mail is sent, so tell the person that they can sign in. They need to sign in within 14 days. After that, invite them again.
 
 For a friend:
 
@@ -177,7 +177,7 @@ For a friend:
 28. For a friend: on the **Machines** page, click the **…** button beside `franca` and choose **Share**. Find the friend, open the menu beside them and choose **Revoke invite**.
 29. For a Member: on the **Users** page, click the **…** button beside them and choose **Delete user**. Their devices are removed from your tailnet with them.
 30. On the **Access controls** page, take their Tailscale login out of `group:franca-learners` and click **Save**.
-31. In Franca, open **Settings** on the home page. Select **Switch off…** beside the learner, then confirm. They are signed out on all their devices. Their data is kept, and they cannot sign in.
+31. In Franca, open **Settings** on the home page. Click **Switch off…** under the learner's name, then click the button with their name in it, such as **Switch off Sam’s account**, to confirm. If a message says you need to sign in again, sign in, open **Settings** again and repeat this step. The learner is signed out on all their devices. Their data is kept, and they cannot sign in.
 
 ## A lost or stolen device
 

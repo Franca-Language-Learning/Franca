@@ -33,7 +33,8 @@ function InvitationItem({ invitation, onWithdrawn }: { invitation: Invitation; o
       </p>
       {withdraw.isError && withdrawFailure(withdraw.error)}
       {invitation.status === "open" && (
-        <Button onPress={() => withdraw.mutate()} isDisabled={withdraw.isPending} aria-label={text.withdrawLabel(invitation.email)}>
+        // Not disabled while the request is open, because a disabled button loses the focus. A second press is ignored.
+        <Button onPress={() => withdraw.isPending || withdraw.mutate()} aria-label={text.withdrawLabel(invitation.email)}>
           {text.withdraw}
         </Button>
       )}
@@ -55,7 +56,8 @@ function InviteForm() {
     <Form
       onSubmit={(event) => {
         event.preventDefault();
-        invite.mutate();
+        // The Invite button is not disabled while the request is open, because a disabled button loses the focus.
+        if (!invite.isPending) invite.mutate();
       }}
     >
       <TextField
@@ -71,7 +73,7 @@ function InviteForm() {
         <Text slot="description">{text.addressHint}</Text>
         <FieldError>{text.addressMissing}</FieldError>
       </TextField>
-      <Button type="submit" isDisabled={invite.isPending}>
+      <Button type="submit">
         {text.invite}
       </Button>
       <p role="status">
