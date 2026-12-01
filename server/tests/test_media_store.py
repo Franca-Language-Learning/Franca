@@ -58,6 +58,14 @@ def test_a_large_file_is_read_in_parts(tmp_path: Path) -> None:
     assert stored.byte_size == len(data)
 
 
+def test_a_store_in_the_current_folder_finds_its_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # FRANCA_MEDIA_PATH may name a relative folder such as "." or "media".
+    monkeypatch.chdir(tmp_path)
+    store = MediaStore(Path("."))
+    store.add(io.BytesIO(DATA))
+    assert store.find(SHA256) == tmp_path / SHA256[:2] / SHA256[2:4] / SHA256
+
+
 def test_a_file_that_is_not_stored_is_not_found(tmp_path: Path) -> None:
     store = MediaStore(tmp_path / "not-made-yet")
     assert store.find(SHA256) is None

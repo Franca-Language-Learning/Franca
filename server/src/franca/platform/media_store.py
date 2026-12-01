@@ -1,16 +1,16 @@
 """Media files on disk, stored by the SHA-256 of their contents (story E04-004).
 
-A file is kept at <root>/<first two hex digits>/<next two hex digits>/<sha256>, the layout that contracts/db/tables.sql
-gives for catalogue_media_asset. The name is the hash of the contents, so a file that is added twice is stored once, and
+A file is kept at <root>/<first two hex digits>/<next two hex digits>/<sha256>, the layout in the comment on
+catalogue_media_asset in contracts/db/tables.sql. The name is the hash of the contents, so a file that is added twice is stored once, and
 a stored file is not changed after it is written.
 
 A new file is written to a temporary file in <root>/incoming first, and its hash is worked out while it is read. It is
-then renamed to its place, so a reader does not find a file that is half written. When two callers add the same file at
-the same moment, both renames put the same bytes in place. Files are created with mode 0600: the app and the backup run
-as the same user (infra/images).
+then renamed to its place, so a reader does not find a file that is half written. When the same file is added twice at
+the same moment, the second rename replaces the file with the same bytes. Files are created with mode 0600, which is
+enough because the app and the backup run as the same user (infra/images).
 
-The store does not know which files are in use. The catalogue_media_in_use view lists those, and the media routes
-(franca.api.media) serve a file only when the active version of a pack uses it.
+The store does not know which files are in use. The media routes (franca.api.media) serve a file when the active
+version of a pack uses it.
 """
 
 import hashlib
@@ -48,16 +48,18 @@ class MediaStore:
     """The folder of media files, named by their SHA-256."""
 
     def __init__(self, root: Path) -> None:
-        self.root = root
+        # Made absolute, so that a relative root such as "." passes the check in path_of.
+        self.root = Path(os.path.abspath(root))
 
     def path_of(self, sha256: str) -> Path:
         """Where the file with this hash is kept, whether it is there or not."""
         name = checked_sha256(sha256)
-        # The form check above keeps the path inside the store. The check below says so again in the form that path
-        # analysis (CodeQL) reads: a normalised path that starts with the store's folder.
+        # The form check above is enough to keep the path inside the store. The same condition is checked again below
+        # in the form that CodeQL's path analysis recognises, which is a normalised path that starts with the store's
+        # folder. os.path.join(root, "") ends with one separator, also when the root is "/".
         root = os.path.normpath(self.root)
         path = os.path.normpath(os.path.join(root, name[:2], name[2:4], name))
-        if not path.startswith(root + os.sep):
+        if not path.startswith(os.path.join(root, "")):
             raise ValueError("A media file is named by its SHA-256: 64 lower-case hex digits")
         return Path(path)
 
@@ -70,7 +72,8 @@ class MediaStore:
         """Stores the contents of source, read to its end, and gives their hash and size.
 
         With expected_sha256, contents with another hash are refused with HashMismatch, and nothing is stored. When the
-        store has a file with the expected hash already, source is not read: that file was checked when it was added.
+        store has a file with the expected hash already, source is not read, because that file was checked when it was
+        added.
         """
         if expected_sha256 is not None:
             known = self.find(checked_sha256(expected_sha256))

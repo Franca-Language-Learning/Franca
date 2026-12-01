@@ -1,9 +1,9 @@
-// Media files through signed links, with range requests (story E04-004). These tests run in Chromium, Firefox and
-// WebKit (playwright.config.ts), because the engines differ in how they fetch and seek video.
+// Media files through signed links, with range requests (story E04-004). These tests are run in Firefox and WebKit as
+// well as Chromium (playwright.config.ts), because the engines differ in how they fetch and seek video.
 //
 // There is no player screen yet, so the test puts a <video> element on the home page. The video is made by the server's
-// test helper (server/tests/media_fixture.py): 60 seconds, red in the first half and blue in the second, padded so that
-// the browser fetches later parts with range requests.
+// test helper (server/tests/media_fixture.py). It is 60 seconds long, red in the first half and blue in the second, and
+// padded so that the browser fetches later parts with range requests.
 import { execFileSync } from "node:child_process";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
@@ -99,14 +99,14 @@ test("a video seeks through its signed link with range requests", async ({ page 
 
   // No request was refused. WebKit asks for the file without a range once, and gets the whole file, and Playwright lists
   // one WebKit request with status 0, which is a request that WebKit cancelled. A file this large is not read to its end
-  // before the seek, so each engine asks for a part that starts later.
+  // before the seek, so the browser asks for a part that starts later.
   const seen = JSON.stringify(fileAnswers);
   expect(fileAnswers.every((answer) => [0, 200, 206].includes(answer.status)), seen).toBe(true);
   const starts = fileAnswers.map((answer) => Number(/^bytes (\d+)-/.exec(answer.range ?? "")?.[1] ?? -1));
   expect(Math.max(...starts), seen).toBeGreaterThan(0);
 });
 
-test("the file route answers ranges, refuses a range outside the file and lets the browser keep the file", async ({ page }) => {
+test("the file route answers ranges and refuses a range outside the file", async ({ page }) => {
   const link = await freshLink(page, video);
   const part = await page.request.get(link.url, { headers: { Range: "bytes=100-199" } });
   expect(part.status()).toBe(206);

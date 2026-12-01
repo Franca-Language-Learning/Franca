@@ -6,16 +6,18 @@ so that audio and video can be sought. The file route needs the signed link and 
 sends with the request of an <audio> or <video> element.
 
 A file is served when the active version of a pack uses it (franca.catalogue.served_media). A link that is still valid
-stops working when a pack update leaves its file out.
+stops working when its file is not in the new version of the pack.
 
 The answer to a valid link has Cache-Control: private with a max-age that ends when the link expires, so the browser
 can reuse the file while the link works. Answers to a refused link keep the API's no-store (franca.api.no_store). Pack
-media is the same for every learner, so a copy in the browser's cache holds no learner data.
+media is not specific to a learner, so a copy in the browser's cache holds no learner data. The security headers, with
+nosniff among them, are added by Caddy and are not written here (infra/caddy/Caddyfile).
 
-Ranges follow RFC 9110 section 14. A single range is answered with 206 and Content-Range, and a range that starts
-after the end of the file with 416. A Range header that cannot be read, or that asks for several ranges, is ignored,
-and the whole file is served: the contract has no multipart answer. If-Range is compared with the ETag, which is the
-file's SHA-256 in quotes. HEAD ignores Range, because RFC 9110 defines ranges for GET alone.
+Ranges follow RFC 9110 section 14. A single range is answered with 206 and Content-Range. A range that starts after
+the end of the file, or a suffix range of an empty file, is answered with 416. A Range header that cannot be read, or
+that asks for several ranges, is ignored and the whole file is served, because the contract has no multipart answer.
+If-Range is compared with the ETag, which is the file's SHA-256 in quotes. HEAD ignores Range, because RFC 9110 defines
+ranges for GET alone.
 """
 
 import re
@@ -35,8 +37,8 @@ from franca.api.media_links import MediaLinks, media_links
 from franca.platform import MediaStore, utc_now
 
 CHUNK_BYTES = 64 * 1024
-# One byte range, as RFC 9110 14.1.1 writes it: first-last, first- or -suffix. The unit name is not case-sensitive. ASCII
-# digits only, because int() would also read digits of other scripts.
+# One byte range in the forms of RFC 9110 14.1.1 (first-last, first- and -suffix). The unit name is not case-sensitive.
+# The digits are ASCII digits, because int() would also read digits of other scripts.
 SINGLE_RANGE = re.compile(r"(?i:bytes)=([0-9]*)-([0-9]*)", re.ASCII)
 
 
@@ -84,7 +86,7 @@ FILE_ANSWERS: dict[int | str, dict[str, object]] = {
 
 
 class RangeNotSatisfiable(Exception):
-    """The range starts after the end of the file, or asks for the last zero bytes."""
+    """The range starts after the end of the file, or is a suffix range of zero bytes or of an empty file."""
 
 
 def requested_range(header: str | None, size: int) -> range | None:
@@ -98,7 +100,7 @@ def requested_range(header: str | None, size: int) -> range | None:
         return None
     if not first:
         suffix = int(last)
-        if suffix == 0:
+        if suffix == 0 or size == 0:
             raise RangeNotSatisfiable
         return range(max(size - suffix, 0), size)
     start = int(first)
@@ -146,6 +148,7 @@ def checked_link(links: MediaLinks, sha256: str, expires: int, signature: str) -
 
 
 def file_headers(asset: catalogue.MediaAsset, size: int, seconds_left: int) -> dict[str, str]:
+    """The headers of the whole file, for GET and HEAD (see the module docstring)."""
     return {
         "Content-Type": asset.mime,
         "Content-Length": str(size),
@@ -175,7 +178,8 @@ def media_router() -> APIRouter:
     def media_link(sha256: Sha256, learner: SignedIn, db: Db, links: Links, store: Store) -> MediaLink:
         """A signed link to a media file that the learner's courses use. Lesson content has links already; this route
         gives a new one when a link has expired. Story E04-004."""
-        # The courses are those with an active pack version: any signed-in learner can open their lessons.
+        # The learner's courses are those with an active pack version, because any signed-in learner can open their
+        # lessons.
         asset, path = stored_file(db, store, sha256)
         link = links.sign(sha256, utc_now())
         return MediaLink(sha256=sha256, url=link.url, expiresAt=link.expires_at, mime=asset.mime, byteSize=path.stat().st_size)

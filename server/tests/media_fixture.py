@@ -211,8 +211,8 @@ def store_fixture_video(connection: Connection, store: MediaStore) -> str:
     if active is None:
         add_pack_version(connection, "0.0.1", [video])
     elif in_use is None:
-        # The schema freezes a version's own row after import, not its content rows, so the video can join the version
-        # that another browser test may have loaded, and that version stays as it was.
+        # A version's own row is frozen after import, but its content rows are not, so the video can be added to the
+        # version that another browser test may have loaded, and that version stays as it was.
         add_media(connection, active, [video])
     return video.sha256
 

@@ -14,7 +14,7 @@ from sqlalchemy import Engine
 
 from api_calls import client_for, signed_in_client
 from conftest import FrancaTestClient
-from franca.api.media import requested_range
+from franca.api.media import RangeNotSatisfiable, requested_range
 from franca.api.media_links import LINK_HOURS, MediaLinks
 from franca.platform import MediaStore
 from media_fixture import MediaFile, add_pack_version
@@ -151,6 +151,13 @@ def test_a_range_that_cannot_be_read_is_ignored(client: FrancaTestClient, asked:
     answer = client.get(link(client), headers={"Range": asked})
     assert answer.status_code == 200
     assert answer.content == DATA
+
+
+def test_a_suffix_range_of_an_empty_file_cannot_be_satisfied() -> None:
+    # RFC 9110 14.1.2: a suffix range of a file with no bytes is not satisfiable. The asset table refuses a size of 0,
+    # but the file on disk is not checked against it.
+    with pytest.raises(RangeNotSatisfiable):
+        requested_range("bytes=-5", 0)
 
 
 def test_digits_of_other_scripts_are_not_read_as_a_range() -> None:

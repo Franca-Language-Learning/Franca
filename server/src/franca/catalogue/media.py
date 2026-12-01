@@ -1,9 +1,10 @@
 """The media files that learners may fetch (story E04-004).
 
 A file may be fetched when the active version of a pack uses it: in a content table (view catalogue_version_media) or
-in the photos of an activity's payload. The view catalogue_media_in_use lists the files that any version uses, retired
-versions included, because those files are kept for a rollback. Those are not served, so a file that a pack update
-left out cannot be reached through an old link. After a rollback the file is served again.
+in the photos of an activity's payload. The files of retired versions are kept for a rollback, but they are not
+served, so a file that is not in the new version of a pack cannot be fetched through an old link. After a rollback the
+file is served again. The view catalogue_media_in_use is not used here, because it has the files of retired versions as
+well.
 
 Library files (library_item and library_caption_track) are not served yet. The library is a later story, and a file
 that a learner added needs a check that the learner may have it.

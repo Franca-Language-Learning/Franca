@@ -147,7 +147,8 @@ jobs:
     permissions:
       contents: read
     env:
-      # Chromium comes from Playwright's image, named by digest, so the browser is pinned like the other images.
+      # The browsers come from Playwright's image, named by digest, so they are pinned like the other images. The image
+      # has Firefox and WebKit as well as Chromium, so the media tests need no download and no extra host.
       # Renovate updates the image together with @playwright/test, because the two versions have to match.
       PLAYWRIGHT_IMAGE: "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579"  # renovate: image
     steps:
@@ -179,10 +180,10 @@ jobs:
           uv sync --locked
           tools/check-startup-files.sh .venv
           pnpm install --frozen-lockfile
-      # Chromium is run in Playwright's container and is reached on port 3000. The container is on the runner's
-      # network, so the test servers can be reached on localhost from the browser. The checkout is mounted read-only
-      # at the same path, and the locked Playwright in node_modules is used.
-      - name: Start Chromium in Playwright's container
+      # The browsers are run in Playwright's container, whose browser server is reached on port 3000. The container is on
+      # the runner's network, so the test servers can be reached on localhost from the browser. The checkout is mounted
+      # read-only at the same path, and the locked Playwright in node_modules is used.
+      - name: Start the browser server in Playwright's container
         run: |
           docker run --detach --name playwright --init --network host --user pwuser \
             --shm-size=1g --cap-drop ALL --security-opt no-new-privileges \

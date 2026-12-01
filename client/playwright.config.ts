@@ -1,13 +1,19 @@
 // Browser tests (story E01-001). Playwright runs them against the built client and the real server.
 // Run with  pnpm --filter @franca/client e2e
-// In the pipeline, Chromium is run in Playwright's container (.github/workflows/ci.yml). For local runs, Playwright's
-// Chromium is installed by scripts/setup. On a computer that has Chromium elsewhere, put its path in
-// FRANCA_CHROMIUM.
+// In the pipeline, the browsers are run in Playwright's container (.github/workflows/ci.yml). For local runs, Playwright's
+// Chromium, Firefox and WebKit are installed by scripts/setup. On a computer that has Chromium elsewhere, put its path
+// in FRANCA_CHROMIUM. The Firefox and WebKit projects are then left out of local runs, and the pipeline runs them.
 import { defineConfig, devices } from "@playwright/test";
 
 declare const process: { env: Record<string, string | undefined> };
 
 const chromium = process.env.FRANCA_CHROMIUM;
+// The media tests (story E04-004) are run in Firefox and WebKit as well, because audio and video are fetched and sought
+// differently in the three engines. The other tests use Chromium's virtual passkeys and are run in Chromium alone.
+const mediaEngines = [
+  { name: "firefox", use: { ...devices["Desktop Firefox"] }, testMatch: "media.spec.ts" },
+  { name: "webkit", use: { ...devices["Desktop Safari"] }, testMatch: "media.spec.ts" },
+];
 
 export default defineConfig({
   testDir: "e2e",
@@ -18,14 +24,11 @@ export default defineConfig({
     // localhost and not 127.0.0.1: passkeys belong to a host name, and browsers do not allow an IP address there.
     baseURL: "http://localhost:4173",
     trace: "retain-on-failure",
-    launchOptions: chromium ? { executablePath: chromium } : {},
   },
-  // Firefox and WebKit run the media tests (story E04-004), because audio and video are fetched and sought differently in
-  // each engine. The other tests use Chromium's virtual passkeys and run in Chromium.
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "firefox", use: { ...devices["Desktop Firefox"] }, testMatch: "media.spec.ts" },
-    { name: "webkit", use: { ...devices["Desktop Safari"] }, testMatch: "media.spec.ts" },
+    // The path in FRANCA_CHROMIUM is for Chromium, so it is given to this project and not to the other two.
+    { name: "chromium", use: { ...devices["Desktop Chrome"], launchOptions: chromium ? { executablePath: chromium } : {} } },
+    ...(chromium && !process.env.CI ? [] : mediaEngines),
   ],
   webServer: [
     {
