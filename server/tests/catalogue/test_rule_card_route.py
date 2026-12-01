@@ -8,6 +8,8 @@ and does not render or clean anything again when the card is asked for.
 
 import statistics
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -15,7 +17,7 @@ from typing import Any
 import pytest
 from catalogue_fixture_pack import FIXTURE, Loaded
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Engine, event, select, text
 from sqlalchemy.orm import Session
 from test_course_routes import BUDGET, edited_pack, load_built, matches_schema
 
@@ -94,7 +96,7 @@ def test_a_key_that_is_not_a_grammar_point_of_the_course_is_answered_404(client:
 def add_version_with_a_grammar_point(engine: Engine, status: str) -> None:
     """Adds a second version of the fx pack beside the active one. It has a grammar point that the active version does
     not have, and an explanation of fx:grammar:niet-geen that differs from the active one. A retired version is made by
-    activating it and then going back to the fixture version, as a rollback would."""
+    activating it and then going back to the fixture version, as in a rollback."""
     with Session(engine) as session, session.begin():
         active = session.scalars(select(PackVersion).where(PackVersion.status == "active")).one()
         niet_geen = session.scalars(select(Item).where(Item.item_key == "fx:grammar:niet-geen")).one()
@@ -195,7 +197,7 @@ def explanations_at_three_depths(point: Any) -> Any:
     return point
 
 
-def test_the_three_depths_come_in_one_answer_in_depth_and_section_order(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+def test_the_three_depths_are_in_one_answer_in_depth_and_section_order(engine: Engine, database_path: Path, tmp_path: Path) -> None:
     load_built(engine, edited_pack(tmp_path, "grammar/niet-geen.yaml", explanations_at_three_depths))
     card = signed_in_client(database_path).get(CARD).json()
     assert [(e["depth"], e["section"]) for e in card["explanations"]] == [
@@ -243,7 +245,7 @@ def test_a_rule_has_its_type_title_and_reason(client: TestClient) -> None:
     assert (rule["whyEnMd"], rule["whyEnHtml"]) == ("Fixture reason.", "<p>Fixture reason.</p>\n")
 
 
-def test_the_steps_come_in_order_with_their_outcomes_and_next_steps(client: TestClient) -> None:
+def test_the_steps_are_in_order_with_their_outcomes_and_next_steps(client: TestClient) -> None:
     assert the_rule(client.get(CARD).json())["steps"] == [
         {
             "key": f"{RULE}#ng-1",
@@ -263,8 +265,8 @@ def test_the_steps_come_in_order_with_their_outcomes_and_next_steps(client: Test
     ]
 
 
-def test_an_example_has_its_step_key_and_its_focus(client: TestClient) -> None:
-    # The pack format has no field for the focus of an example yet, so the focus is null (see the PR for E15-004).
+def test_an_example_has_its_step_key_and_no_focus(client: TestClient) -> None:
+    # The pack format has no field for the focus of an example, so the focus is null.
     assert the_rule(client.get(CARD).json())["examples"] == [
         {
             "no": 1,
@@ -295,7 +297,7 @@ def test_an_exception_has_its_word_note_and_example(client: TestClient) -> None:
     ]
 
 
-def test_a_rule_without_a_reason_examples_or_exceptions_has_empty_fields(client: TestClient) -> None:
+def test_the_fields_that_a_rule_leaves_out_are_null_or_empty(client: TestClient) -> None:
     rule = the_rule(client.get(card_at("fx:grammar:kofschip")).json())
     assert (rule["key"], rule["type"], rule["whyEnMd"], rule["whyEnHtml"]) == ("fx:grammar:kofschip-rule", "formation", None, None)
     assert (rule["examples"], rule["exceptions"]) == ([], [])
@@ -330,7 +332,7 @@ def second_rule(point: Any) -> Any:
     return point
 
 
-def test_the_rules_of_a_grammar_point_come_in_key_order(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+def test_the_rules_of_a_grammar_point_are_in_key_order(engine: Engine, database_path: Path, tmp_path: Path) -> None:
     # The tables keep no order for the rules of a grammar point, so they are given in key order.
     load_built(engine, edited_pack(tmp_path, "grammar/niet-geen.yaml", second_rule))
     card = signed_in_client(database_path).get(CARD).json()
@@ -365,9 +367,7 @@ def unsafe_markdown(point: Any) -> Any:
     return point
 
 
-def test_html_in_the_markdown_reaches_the_card_only_as_the_pack_builder_cleaned_it(
-    engine: Engine, database_path: Path, tmp_path: Path
-) -> None:
+def test_html_in_the_markdown_is_on_the_card_as_the_pack_builder_cleaned_it(engine: Engine, database_path: Path, tmp_path: Path) -> None:
     load_built(engine, edited_pack(tmp_path, "grammar/niet-geen.yaml", unsafe_markdown))
     card = signed_in_client(database_path).get(CARD).json()
     explanation = card["explanations"][0]
@@ -407,7 +407,7 @@ def test_the_html_fields_are_the_stored_html_sent_as_it_is(engine: Engine, datab
 # --- the time budget
 
 
-def test_the_rule_card_comes_within_the_time_budget(client: TestClient) -> None:
+def test_the_rule_card_is_answered_within_the_time_budget(client: TestClient) -> None:
     # The median of several requests, after one to warm up, as in test_course_routes.py.
     assert client.get(CARD).status_code == 200
     times = []
@@ -416,3 +416,33 @@ def test_the_rule_card_comes_within_the_time_budget(client: TestClient) -> None:
         client.get(CARD)
         times.append(time.perf_counter() - start)
     assert statistics.median(times) < BUDGET, f"median {statistics.median(times) * 1000:.1f} ms"
+
+
+@contextmanager
+def statements() -> Iterator[list[str]]:
+    """The SQL statements that any engine runs inside the block."""
+    found: list[str] = []
+
+    def note(_connection: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        found.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", note)
+    try:
+        yield found
+    finally:
+        event.remove(Engine, "before_cursor_execute", note)
+
+
+def statements_for(client: TestClient, path: str) -> int:
+    assert client.get(path).status_code == 200
+    with statements() as found:
+        assert client.get(path).status_code == 200
+    return len(found)
+
+
+def test_the_number_of_queries_does_not_grow_with_the_rules_of_the_card(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+    # fx:grammar:kofschip has one rule with one step. With second_rule, fx:grammar:niet-geen has two rules and three
+    # steps. Both cards are read with the same number of statements.
+    load_built(engine, edited_pack(tmp_path, "grammar/niet-geen.yaml", second_rule))
+    client = signed_in_client(database_path)
+    assert statements_for(client, CARD) == statements_for(client, card_at("fx:grammar:kofschip"))

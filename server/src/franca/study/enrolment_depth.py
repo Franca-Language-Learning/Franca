@@ -1,5 +1,5 @@
-"""The explanation depth that a learner chose for a course (study_enrolment.depth): short, full or technical. It is
-the depth at which a rule card opens (story E15-004)."""
+"""The explanation depth that a learner chose for a course (study_enrolment.depth): short, full or technical. A rule
+card is opened at this depth (story E15-004)."""
 
 from typing import Literal, cast
 

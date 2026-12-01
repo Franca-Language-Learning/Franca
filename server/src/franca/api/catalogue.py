@@ -609,9 +609,12 @@ class RuleException(BaseModel):
     exampleTl: str | None
 
 
+RuleType = Literal["decision", "formation", "spelling", "sound_spelling"]
+
+
 class Rule(BaseModel):
     key: str
-    type: Literal["decision", "formation", "spelling", "sound_spelling"]
+    type: RuleType
     title: Bilingual
     whyEnMd: str | None = Field(deprecated=True, description=markdown_source("whyEnHtml"))
     whyEnHtml: str | None = Field(description="Why the rule is as it is. " + RULE_CARD_HTML)
@@ -1321,9 +1324,8 @@ def explanation_order(row: catalogue.Explanation) -> tuple[int, int]:
 
 
 def rule_card_content(rows: catalogue.RuleCardRows, default_depth: RuleDepth) -> RuleCard:
-    """The rule card from the rows of the active pack version. The HTML fields are the HTML that the pack builder
-    wrote into the pack, sent as it is stored (decision record 0009). Nothing is rendered or cleaned here, and no HTML
-    is made from any other text."""
+    """The rule card from the rows of the active pack version. The HTML fields are sent as the pack builder stored
+    them (decision record 0009). They are not rendered or cleaned again. No HTML is made from other text."""
     keys = rows.keys
     outcomes_of: dict[int, list[RuleOutcome]] = defaultdict(list)
     for outcome in rows.outcomes:
@@ -1387,7 +1389,7 @@ def rule_card_content(rows: catalogue.RuleCardRows, default_depth: RuleDepth) ->
         rules=[
             Rule(
                 key=keys[rule.item_id],
-                type=cast(Literal["decision", "formation", "spelling", "sound_spelling"], rule.rule_type),
+                type=cast(RuleType, rule.rule_type),
                 title=Bilingual(tl=rule.title_tl, en=rule.title_en),
                 whyEnMd=rule.why_en_md,
                 whyEnHtml=rule.why_en_html,

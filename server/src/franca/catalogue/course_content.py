@@ -6,8 +6,8 @@ grow with the number of its lessons. For a lesson it grows with the number of it
 the picture and the recording of a card are read for that card alone (a few queries each). The rows are the models in
 models.py.
 
-The rule card of a grammar point (story E15-004) is read with eight queries, whatever the number of its rules, steps
-and examples (RuleCardRows).
+The rule card of a grammar point (story E15-004) is read with eight queries, however large the card is
+(RuleCardRows).
 
 Items are shown with a label: the words to show for the item in the course language and in English (ItemLabel). An
 item that the active version does not describe has no label. The fixture pack has such items, because its lesson
@@ -91,10 +91,9 @@ class WordMedia:
 
 @dataclass(frozen=True, slots=True)
 class RuleCardRows:
-    """The rows of a grammar point's rule card in one pack version. The explanations are in primary key order, the
-    rules in item key order, the steps in position order within each rule, and the outcomes, examples and exceptions
-    by their numbers. keys has the item key of the grammar point, its rules and steps, the steps its outcomes and
-    examples refer to, and the words of its exceptions."""
+    """The rows of a grammar point's rule card in one pack version. The explanations are not sorted. The rules are in
+    item key order and the steps are in position order within their rule. The outcomes, examples and exceptions are in
+    the order of their numbers. keys has the item key of each item id that these rows refer to."""
 
     point: GrammarPoint
     explanations: list[Explanation]
