@@ -1,0 +1,513 @@
+"""The pack builder (story E03-002): it checks a language pack, runs its answer tests and writes a versioned pack file.
+
+From the server folder of a checkout:
+
+    PYTHONPATH=src uv run python -m franca.catalogue <pack folder> <output folder>
+
+The pack folder is the folder with pack.yaml. The pack file is written to the output folder as
+<language>-<version>.franca-pack.zip, for example fx-0.1.0.franca-pack.zip. Exit codes: 0 when the pack file is
+written, 1 when the pack has problems and nothing is written, 2 for a usage error.
+
+## The checks
+
+There are two stages. When there are problems at a stage, the build stops there and the problems of that stage are
+listed.
+
+1. Each file is checked against its schema in contracts/pack by tools/validate_pack.py, which is loaded from the same
+   checkout. A media record without a licence is reported as missing-licence.
+2. The files that passed are checked against each other:
+   - missing-licence: a media file is used (by its SHA-256 under media or photos) and has no media record, so there is
+     no licence for it.
+   - missing-translation: a lesson title given as a string, which is the target language alone, a typed sentence (an
+     activity with segments) without its English, or a transcript line without its English.
+   - required-for-build: a lesson without a unit, a position or a role, or an activity without a type (decision
+     record 0004). The schema requires the lesson's English title and the activity's id.
+   - missing-answer: a gap in the segments with no entry in answers.
+   - preferred-answer: a gap without exactly one preferred answer.
+   - unknown-variety: a variety in an accepted answer or an answer test that pack.yaml does not list.
+   - answer-test-failed and answer-test-without-gap: an answer test that gets another verdict, or another error type,
+     from the answer checker, or that names a gap with no accepted answers. The answer checker is an argument of
+     build_pack (franca.catalogue.answer_tests). When the checker names no error type for a wrong answer, the expected
+     error type cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
+
+The other checks across files in contracts/pack/README.md (keys that refer to other files, unique keys within lists,
+the help path through a rule and the media store) are not made yet.
+
+## The output
+
+A problem is printed as one line: `<path> [<item>]: <rule> at <place> (<detail>)`. The path is relative to the pack
+folder, the item is the key of the file or of the activity (`<lesson key>#<activity id>`), and the place is a JSON
+pointer. The item is printed only when it has the form of a key, and the detail has verdicts and error types only.
+There is no text from the pack in the output, for the reason given in tools/validate_pack.py: the log of the content
+repository's pipeline can then be shared without sharing course text.
+
+## The pack file
+
+The pack file is a zip file with manifest.json and, under content/, each pack file as JSON, at the same path with
+.json in place of .yaml. These changes are made to the files:
+
+- each Markdown field (a key that ends in _md) gets a field beside it, ending in _html, with the Markdown rendered to
+  sanitised HTML (franca.catalogue.rule_cards);
+- the answer tests are left out of the lessons, because they are not imported;
+- a picture whose media record has content_note: nudity is left out, with each place that uses it, until story E16-018
+  is done. The media schema has no content_note yet, so a pack with one fails the schema check until the contract is
+  changed.
+
+manifest.json has the format of the pack file (format), the pack id (the language code in pack.yaml) and the pack
+version, the schema version, the build time in UTC, the distribution, the files with the SHA-256 and size of each, the
+SHA-256 of the contents (content_sha256), and the media records that were left out. The schema version is the SHA-256 of
+the lines `<SHA-256 of the file>  <file name>` for the schema files in contracts/pack, in name order. content_sha256 is
+the SHA-256 of the same kind of lines for the files under content/, in the order of the manifest. The distribution is
+private when a media record in the pack is private, and shareable otherwise (contracts/pack/README.md).
+
+A pack built twice with the same build time has the same bytes, so a pack file can be built again and compared.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+import zipfile
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from functools import cache
+from pathlib import Path
+from types import ModuleType
+from typing import Any, Protocol, cast
+
+import yaml
+
+from franca.catalogue.answer_tests import Accepted, AnswerChecker, check_answer_provisionally
+from franca.catalogue.rule_cards import render_markdown
+from franca.platform import iso, utc_now
+
+ROOT = Path(__file__).resolve().parents[4]
+SCHEMAS = ROOT / "contracts" / "pack"
+VALIDATE_PACK = ROOT / "tools" / "validate_pack.py"
+PACK_FORMAT = 1
+PACK_FILE_SUFFIX = ".franca-pack.zip"
+
+USAGE = """Usage: python -m franca.catalogue <pack folder> <output folder>
+
+Run it from the server folder of a checkout:
+    PYTHONPATH=src uv run python -m franca.catalogue <pack folder> <output folder>"""
+
+# The rule names of tools/validate_pack.py for a file that was not read as YAML or not checked against its schema.
+# A file with any other problem was read, so the builder can read its key to name the item.
+NOT_READ = frozenset(
+    {"missing-pack-file", "duplicate-key", "non-string-key", "yaml-syntax", "yaml-value", "too-deep", "too-large"}
+    | {"encoding", "unreadable", "symlink", "not-a-file", "unknown-file-type", "unresolvable-ref"}
+)
+# The fields of a file that name it, in the order they are looked for.
+KEY_FIELDS = ("key", "id", "sha256", "language")
+PRINTABLE_ITEM = re.compile(r"[a-z0-9][a-z0-9:#._-]{0,199}")
+PRINTABLE_DETAIL = re.compile(r"[a-z_]{1,40}")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+MEDIA_REQUIRED = ("sha256", "mime", "byte_size", "rights_scope")
+LESSON_REQUIRED = ("unit", "position", "role")
+ACTIVITY_REQUIRED = ("type",)
+MARKED_PICTURE_NOTE = "nudity"
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One problem in a pack. Apart from the path and the item, none of the fields has text from the pack."""
+
+    path: str
+    rule: str
+    item: str | None = None
+    place: str | None = None
+    detail: str | None = None
+
+    def __str__(self) -> str:
+        item = f" [{self.item}]" if self.item is not None else ""
+        place = f" at {self.place}" if self.place is not None else ""
+        detail = f" ({self.detail})" if self.detail is not None else ""
+        return f"{validate_pack().shown_path(self.path)}{item}: {self.rule}{place}{detail}"
+
+
+class BuildFailed(Exception):
+    """The pack has problems, and no pack file was written."""
+
+    def __init__(self, problems: list[Problem]) -> None:
+        super().__init__(f"{len(problems)} problems in the pack")
+        self.problems = problems
+
+
+@dataclass(frozen=True)
+class BuiltPack:
+    """A pack file that was written, its manifest, and the answer tests whose error type could not be compared."""
+
+    pack_file: Path
+    manifest: dict[str, Any]
+    error_types_not_checked: list[Problem] = field(default_factory=list)
+
+
+# --- the schema check, by tools/validate_pack.py
+
+
+class ToolProblem(Protocol):
+    path: str
+    rule: str
+    place: str | None
+
+
+class ToolReport(Protocol):
+    problems: list[ToolProblem]
+
+
+@cache
+def validate_pack() -> ModuleType:
+    """tools/validate_pack.py from the same checkout. It is a script, not a package, so it is loaded from its path."""
+    name = "franca_validate_pack"
+    spec = importlib.util.spec_from_file_location(name, VALIDATE_PACK)
+    if not VALIDATE_PACK.is_file() or spec is None or spec.loader is None:
+        raise RuntimeError(f"{VALIDATE_PACK} was not found. The pack builder is run from a checkout of the repository.")
+    module = importlib.util.module_from_spec(spec)
+    # Registered in sys.modules because dataclasses look up the module of a class.
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def schema_problems(folder: Path) -> list[Problem]:
+    report = cast(ToolReport, validate_pack().check_pack(folder))
+    problems: list[Problem] = []
+    for found in report.problems:
+        document = None if found.rule in NOT_READ or found.rule.startswith("internal-error-") else read_yaml(folder / found.path)
+        item = item_of(document)
+        if found.path.startswith("media/") and found.rule == "required" and isinstance(document, dict) and "licence" not in document:
+            problems.append(Problem(found.path, "missing-licence", item, "/licence"))
+            if all(name in document for name in MEDIA_REQUIRED):
+                continue
+        problems.append(Problem(found.path, found.rule, item, found.place))
+    return list(dict.fromkeys(problems))
+
+
+def read_yaml(path: Path) -> Any:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def item_of(document: Any) -> str | None:
+    """The key that names a file, when it has the form of a key."""
+    if not isinstance(document, dict):
+        return None
+    key = next((document[name] for name in KEY_FIELDS if name in document), None)
+    return key if isinstance(key, str) and PRINTABLE_ITEM.fullmatch(key) else None
+
+
+# --- the checks across files
+
+
+def pointer(segments: Sequence[str | int]) -> str:
+    return "".join("/" + str(segment).replace("~", "~0").replace("/", "~1") for segment in segments)
+
+
+def is_lesson(path: str) -> bool:
+    return path.startswith("course/") and path.endswith(".lesson.yaml")
+
+
+def item_at(document: dict[str, Any], path: str, segments: Sequence[str | int]) -> str | None:
+    """The item a place in a file belongs to: the activity, for a place inside an activity that has an id, or the file."""
+    file_item = item_of(document)
+    if is_lesson(path) and len(segments) >= 2 and segments[0] == "activities" and isinstance(segments[1], int):
+        activity_id = document["activities"][segments[1]].get("id")
+        if file_item is not None and isinstance(activity_id, str):
+            return f"{file_item}#{activity_id}"
+    return file_item
+
+
+def media_uses(node: Any, segments: tuple[str | int, ...] = ()) -> Iterator[tuple[tuple[str | int, ...], str]]:
+    """The places that name a media file by its SHA-256: a value under media, or an entry in a list under photos."""
+
+    def is_sha256(value: object) -> bool:
+        return isinstance(value, str) and SHA256.fullmatch(value) is not None
+
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "media" and is_sha256(value):
+                yield (*segments, key), value
+            elif key == "photos" and isinstance(value, list):
+                yield from (((*segments, key, index), photo) for index, photo in enumerate(value) if is_sha256(photo))
+            else:
+                yield from media_uses(value, (*segments, key))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from media_uses(value, (*segments, index))
+
+
+def licence_problems(documents: dict[str, Any]) -> Iterator[Problem]:
+    recorded = {document["sha256"] for path, document in documents.items() if path.startswith("media/")}
+    for path, document in documents.items():
+        if path.startswith("media/"):
+            continue
+        for segments, sha in media_uses(document):
+            if sha not in recorded:
+                yield Problem(path, "missing-licence", item_at(document, path, segments), pointer(segments))
+
+
+def translation_problems(path: str, document: dict[str, Any]) -> Iterator[Problem]:
+    if is_lesson(path):
+        title = document["title"]
+        if not isinstance(title, dict):
+            yield Problem(path, "missing-translation", item_of(document), "/title")
+        for index, activity in enumerate(document["activities"]):
+            if "segments" in activity and "en" not in activity:
+                segments = ("activities", index, "en")
+                yield Problem(path, "missing-translation", item_at(document, path, segments), pointer(segments))
+    if path.startswith("media/"):
+        for index, line in enumerate(document.get("transcript", [])):
+            if "text_en" not in line:
+                yield Problem(path, "missing-translation", item_of(document), pointer(("transcript", index, "text_en")))
+
+
+def lesson_field_problems(path: str, document: dict[str, Any]) -> Iterator[Problem]:
+    for name in LESSON_REQUIRED:
+        if name not in document:
+            yield Problem(path, "required-for-build", item_of(document), f"/{name}")
+    for index, activity in enumerate(document["activities"]):
+        for name in ACTIVITY_REQUIRED:
+            if name not in activity:
+                segments = ("activities", index, name)
+                yield Problem(path, "required-for-build", item_at(document, path, segments), pointer(segments))
+
+
+def gap_problems(path: str, document: dict[str, Any], varieties: set[str]) -> Iterator[Problem]:
+    for index, activity in enumerate(document["activities"]):
+        item = item_at(document, path, ("activities", index))
+        answers = activity.get("answers", [])
+        slots = {answer.get("slot", 0) for answer in answers}
+        for position, segment in enumerate(activity.get("segments", [])):
+            if "slot" in segment and segment["slot"] not in slots:
+                yield Problem(path, "missing-answer", item, pointer(("activities", index, "segments", position)))
+        for number, answer in enumerate(answers):
+            preferred = sum(1 for accepted in answer["accepted"] if accepted.get("preferred", False))
+            if preferred != 1:
+                place = pointer(("activities", index, "answers", number))
+                yield Problem(path, "preferred-answer", item, place, f"{preferred} preferred, 1 needed")
+            for position, accepted in enumerate(answer["accepted"]):
+                if "variety" in accepted and accepted["variety"] not in varieties:
+                    place = pointer(("activities", index, "answers", number, "accepted", position, "variety"))
+                    yield Problem(path, "unknown-variety", item, place)
+
+
+@dataclass
+class AnswerTestResults:
+    problems: list[Problem] = field(default_factory=list)
+    not_checked: list[Problem] = field(default_factory=list)
+
+
+def shown(value: str | None) -> str:
+    """A verdict or an error type from the checker, as it is printed. Anything else is printed as a question mark."""
+    return value if value is not None and PRINTABLE_DETAIL.fullmatch(value) else "?"
+
+
+def run_answer_tests(path: str, document: dict[str, Any], varieties: set[str], checker: AnswerChecker, results: AnswerTestResults) -> None:
+    for index, activity in enumerate(document["activities"]):
+        item = item_at(document, path, ("activities", index))
+        answers = {answer.get("slot", 0): answer for answer in activity.get("answers", [])}
+        for number, test in enumerate(activity.get("answer_tests", [])):
+            place = pointer(("activities", index, "answer_tests", number))
+            variety = test.get("variety")
+            if variety is not None and variety not in varieties:
+                results.problems.append(Problem(path, "unknown-variety", item, f"{place}/variety"))
+                continue
+            answer = answers.get(test.get("slot", 0))
+            if answer is None:
+                results.problems.append(Problem(path, "answer-test-without-gap", item, place))
+                continue
+            accepted = [Accepted(entry["text"], entry.get("variety")) for entry in answer["accepted"]]
+            verdict = checker(test["text"], accepted, variety)
+            expected_error = test.get("error_type")
+            if verdict.verdict != test["expect"]:
+                detail = f"expected {test['expect']}, got {shown(verdict.verdict)}"
+                results.problems.append(Problem(path, "answer-test-failed", item, place, detail))
+            elif expected_error is None or test["expect"] != "wrong":
+                continue
+            elif verdict.error_type is None:
+                results.not_checked.append(Problem(path, "error-type-not-checked", item, place))
+            elif verdict.error_type != expected_error:
+                detail = f"expected {expected_error}, got {shown(verdict.error_type)}"
+                results.problems.append(Problem(path, "answer-test-failed", item, place, detail))
+
+
+def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> AnswerTestResults:
+    varieties = {variety["code"] for variety in documents["pack.yaml"]["varieties"]}
+    results = AnswerTestResults(problems=list(licence_problems(documents)))
+    for path, document in documents.items():
+        results.problems.extend(translation_problems(path, document))
+        if is_lesson(path):
+            results.problems.extend(lesson_field_problems(path, document))
+            results.problems.extend(gap_problems(path, document, varieties))
+            run_answer_tests(path, document, varieties, checker, results)
+    return results
+
+
+# --- the changes made to the files
+
+
+def leave_out_marked_pictures(documents: dict[str, Any]) -> tuple[dict[str, Any], list[Problem]]:
+    """The documents without the pictures marked content_note: nudity, and a note for each media record left out.
+
+    A place that uses such a picture is left out with it: an entry in a list of pictures (of a sense), an entry in a
+    list of photos, and a media field (of an activity). The documents given are not
+    changed.
+    """
+    marked = {
+        path: document["sha256"]
+        for path, document in documents.items()
+        if path.startswith("media/")
+        and document.get("content_note") == MARKED_PICTURE_NOTE
+        and str(document.get("mime", "")).startswith("image/")
+    }
+    hashes = set(marked.values())
+    kept = {path: without_media(document, hashes) for path, document in documents.items() if path not in marked}
+    return kept, [Problem(path, "content-note-nudity", sha) for path, sha in marked.items()]
+
+
+def without_media(node: Any, hashes: set[str]) -> Any:
+    """A copy of a document without the places that use the media files in hashes (see leave_out_marked_pictures)."""
+    if isinstance(node, list):
+        return [without_media(value, hashes) for value in node]
+    if not isinstance(node, dict):
+        return node
+    kept: dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "media" and value in hashes:
+            continue
+        if key == "pictures" and isinstance(value, list):
+            value = [picture for picture in value if not (isinstance(picture, dict) and picture.get("media") in hashes)]
+        elif key == "photos" and isinstance(value, list):
+            value = [photo for photo in value if photo not in hashes]
+        kept[key] = without_media(value, hashes)
+    return kept
+
+
+def with_html(node: Any) -> Any:
+    """A document with an _html field beside each Markdown field (a key that ends in _md)."""
+    if isinstance(node, dict):
+        changed = {key: with_html(value) for key, value in node.items()}
+        for key, value in node.items():
+            if key.endswith("_md") and isinstance(value, str):
+                changed[key.removesuffix("_md") + "_html"] = render_markdown(value)
+        return changed
+    if isinstance(node, list):
+        return [with_html(value) for value in node]
+    return node
+
+
+def without_answer_tests(document: dict[str, Any]) -> dict[str, Any]:
+    activities = [{key: value for key, value in activity.items() if key != "answer_tests"} for activity in document["activities"]]
+    return document | {"activities": activities}
+
+
+def prepared(path: str, document: Any) -> Any:
+    document = with_html(document)
+    return without_answer_tests(document) if is_lesson(path) else document
+
+
+# --- the pack file
+
+
+def sha256_lines(entries: Sequence[tuple[str, bytes]]) -> str:
+    lines = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in entries)
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+def schema_version() -> str:
+    return sha256_lines([(path.name, path.read_bytes()) for path in sorted(SCHEMAS.glob("*.schema.json"))])
+
+
+def content_path(source: str) -> str:
+    return "content/" + source.removesuffix(".yaml") + ".json"
+
+
+def as_json(value: Any) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def write_zip(target: Path, entries: Sequence[tuple[str, bytes]], built_at: datetime) -> None:
+    """Writes the entries to a zip file, in the order given, with the build time on each, so the bytes repeat."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    moment = built_at.astimezone(UTC)
+    stamp = (moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second)
+    handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=".", suffix=".partial")
+    try:
+        with os.fdopen(handle, "wb") as file, zipfile.ZipFile(file, "w") as archive:
+            for name, data in entries:
+                info = zipfile.ZipInfo(name, date_time=stamp)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                archive.writestr(info, data)
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def build_pack(
+    folder: Path, out_dir: Path, *, checker: AnswerChecker = check_answer_provisionally, now: datetime | None = None
+) -> BuiltPack:
+    """Checks the pack in folder and writes its pack file to out_dir, or raises BuildFailed with the problems."""
+    problems = schema_problems(folder)
+    if problems:
+        raise BuildFailed(problems)
+    sources = [path.relative_to(folder).as_posix() for path in validate_pack().pack_files(folder)]
+    documents = {source: read_yaml(folder / source) for source in sorted(sources)}
+    results = cross_file_problems(documents, checker)
+    if results.problems:
+        raise BuildFailed(results.problems)
+
+    kept, left_out = leave_out_marked_pictures(documents)
+    contents = [(content_path(source), as_json(prepared(source, document))) for source, document in kept.items()]
+    built_at = now if now is not None else utc_now()
+    pack = documents["pack.yaml"]
+    private = any(document["rights_scope"] == "private" for path, document in kept.items() if path.startswith("media/"))
+    manifest: dict[str, Any] = {
+        "format": PACK_FORMAT,
+        "pack": pack["language"],
+        "version": pack["version"],
+        "schema_version": schema_version(),
+        "built_at": iso(built_at),
+        "distribution": "private" if private else "shareable",
+        "content_sha256": sha256_lines(contents),
+        "files": [
+            {"path": name, "source": source, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+            for source, (name, data) in zip(kept, contents, strict=True)
+        ],
+        "left_out": [{"path": note.path, "reason": note.rule} for note in left_out],
+    }
+    pack_file = out_dir / f"{pack['language']}-{pack['version']}{PACK_FILE_SUFFIX}"
+    write_zip(pack_file, [("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")), *contents], built_at)
+    return BuiltPack(pack_file, manifest, results.not_checked)
+
+
+def main(arguments: Sequence[str]) -> int:
+    if len(arguments) != 2:
+        print(USAGE, file=sys.stderr)
+        return 2
+    folder, out_dir = Path(arguments[0]), Path(arguments[1])
+    if not folder.is_dir():
+        print(f"{validate_pack().shown_path(arguments[0])} is not a folder.\n\n{USAGE}", file=sys.stderr)
+        return 2
+    try:
+        built = build_pack(folder, out_dir)
+    except BuildFailed as failure:
+        for problem in failure.problems:
+            print(problem)
+        print(f"Problems: {len(failure.problems)}. No pack file was written.")
+        return 1
+    for note in built.error_types_not_checked:
+        print(note)
+    if built.error_types_not_checked:
+        count = len(built.error_types_not_checked)
+        print(f"Expected error types not compared: {count}. The answer checker names no error types yet.")
+    print(f"Wrote {built.pack_file}.")
+    print(f"Files: {len(built.manifest['files'])}. Pictures left out: {len(built.manifest['left_out'])}.")
+    return 0
