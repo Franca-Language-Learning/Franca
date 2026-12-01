@@ -19,13 +19,13 @@ test("the owner invites someone and withdraws the invitation", async ({ page, co
   await page.getByRole("textbox", { name: "Address of the person’s Google account" }).focus();
   await page.keyboard.type(email);
   await page.keyboard.press("Enter");
-  await expect(page.getByText(`${email} is invited.`)).toBeVisible();
+  await expect(page.getByText(`You have invited ${email}.`)).toBeVisible();
   const invitation = page.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 3, name: email, exact: true }) });
   await expect(invitation).toContainText("Open until");
 
   await invitation.getByRole("button", { name: `Withdraw the invitation for ${email}` }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText(`The invitation for ${email} is withdrawn.`)).toBeVisible();
+  await expect(page.getByText(`You have withdrawn the invitation for ${email}.`)).toBeVisible();
   await expect(invitation).toContainText("Withdrawn.");
   await expect(page.getByRole("heading", { level: 2, name: "Invitations" })).toBeFocused();
   await expectNoAccessibilityViolations(page);
@@ -56,7 +56,7 @@ test("the owner switches a learner's account off, which signs the learner out, a
   await page.keyboard.press("Enter");
   const switchOn = page.getByRole("button", { name: `Switch on the account of Sam (${learner.email})` });
   await expect(switchOn).toBeFocused();
-  await expect(page.getByText("Sam’s account is switched off, and they are signed out on all their devices.")).toBeVisible();
+  await expect(page.getByText("You have switched off Sam’s account. They are signed out on all their devices.")).toBeVisible();
   await expectNoAccessibilityViolations(page);
 
   await learnerPage.goto("/devices");
@@ -64,7 +64,7 @@ test("the owner switches a learner's account off, which signs the learner out, a
 
   await page.keyboard.press("Space");
   await expect(switchOff).toBeFocused();
-  await expect(page.getByText("Sam’s account is switched on. They need to sign in again on their devices.")).toBeVisible();
+  await expect(page.getByText("You have switched on Sam’s account. They need to sign in again on their devices.")).toBeVisible();
   await learnerPage.goto("/devices");
   await expect(learnerPage.getByText("You are not signed in.")).toBeVisible();
 });
