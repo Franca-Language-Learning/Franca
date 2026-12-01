@@ -15,10 +15,10 @@ expired, the client asks getMediaLink for a new one.
 
 A link that claims to last longer than LINK_HOURS from now is refused, because sign() does not make one.
 
-The media routes are not built yet. They are story E04-004, which will use verify(). How links are signed can be
-changed in that story, if sign() and verify() are changed together. The link is not bound to a learner: getMediaFile
-needs a signed-in session as well, and pack media is the same for every learner. A file that belongs to one learner,
-such as a recording, needs a check in the route that the learner may have it.
+The media routes (franca.api.media, story E04-004) check links with verify(). If the signing is changed, sign() and
+verify() are changed together. The link is not bound to a learner: getMediaFile needs a signed-in session as well, and
+pack media is the same for every learner. A file that belongs to one learner, such as a recording, needs a check in the
+route that the learner may have it.
 """
 
 import base64

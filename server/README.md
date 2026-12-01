@@ -20,6 +20,12 @@ PYTHONPATH=src uv run python -m franca.catalogue ../packs/fixture <output folder
 
 The checks, the form of the problem lines and the contents of the pack file are described at the top of `src/franca/catalogue/pack_build.py`.
 
+## Media files
+
+Media files are kept on disk by their SHA-256, in the folder that `FRANCA_MEDIA_PATH` names. Without it, the folder is `media` beside the database, which is `/data/media` in the bundle and is in the backup with the database. A file added twice is stored once. The layout and the way files are added are described at the top of `src/franca/platform/media_store.py`.
+
+Learners fetch a file through a signed link that works for three to four hours (`src/franca/api/media_links.py`). The file route answers range requests, so audio and video can be sought, and it serves a file when the active version of a pack uses it (`src/franca/api/media.py`).
+
 ## How answers are graded
 
 The learner does not rate a card (story E05-003). The grade depends on whether the answer is right and on the help the learner opened before answering. The time the learner took is used when a right answer was given with no help. The code and the list of decisions are in `src/franca/memory/grading.py`.

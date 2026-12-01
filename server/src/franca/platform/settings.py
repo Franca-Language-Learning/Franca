@@ -30,6 +30,9 @@ class Settings:
     google: GoogleSignIn | None
     # The secret for the short-lived cookie with the state of a sign-in with Google.
     session_secret: str | None
+    # The folder of the media store (franca.platform.media_store). Without FRANCA_MEDIA_PATH it is the folder media
+    # beside the database, which is /data/media in the bundle, inside the volume that is backed up.
+    media_path: str
 
     @property
     def cookies_secure(self) -> bool:
@@ -47,12 +50,14 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     env: Mapping[str, str] = os.environ if environ is None else environ
     client_id = env.get("FRANCA_GOOGLE_CLIENT_ID")
     client_secret = _secret(env, "FRANCA_GOOGLE_CLIENT_SECRET")
+    database_path = env.get("FRANCA_DATABASE_PATH", "franca.db")
     return Settings(
         version=env.get("FRANCA_VERSION", "0.1.0-dev"),
         environment=env.get("FRANCA_ENVIRONMENT", "development"),
-        database_path=env.get("FRANCA_DATABASE_PATH", "franca.db"),
+        database_path=database_path,
         public_url=env.get("FRANCA_PUBLIC_URL", "http://localhost:8080").rstrip("/"),
         owner_email=unicodedata.normalize("NFC", (env.get("FRANCA_OWNER_EMAIL") or "").strip()).casefold() or None,
         google=GoogleSignIn(client_id, client_secret) if client_id and client_secret else None,
         session_secret=_secret(env, "FRANCA_SESSION_SECRET"),
+        media_path=env.get("FRANCA_MEDIA_PATH") or str(Path(database_path).parent / "media"),
     )

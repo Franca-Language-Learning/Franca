@@ -42,3 +42,9 @@ def test_the_public_address_has_no_trailing_slash_and_decides_whether_cookies_ar
     assert https.public_url == "https://franca.example.ts.net"
     assert https.cookies_secure
     assert not load_settings({"FRANCA_PUBLIC_URL": "http://localhost:8080"}).cookies_secure
+
+
+def test_the_media_folder_is_beside_the_database_unless_it_is_named() -> None:
+    # In the bundle the database is /data/franca.db, so the media files are in /data/media and go into the backup.
+    assert load_settings({"FRANCA_DATABASE_PATH": "/data/franca.db"}).media_path == str(Path("/data/media"))
+    assert load_settings({"FRANCA_DATABASE_PATH": "/data/franca.db", "FRANCA_MEDIA_PATH": "/srv/media"}).media_path == "/srv/media"
