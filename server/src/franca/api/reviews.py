@@ -219,7 +219,7 @@ def review_router() -> APIRouter:
         (identity_learner), as in Anki, so that a lesson done in the evening comes back the next morning. A card
         answered earlier in the day and due again, such as one answered wrong in the morning's lesson, is in the queue,
         and its review answer changes its schedule. The course home uses dueCount. Stories E05-001 and E14-006."""
-        not_built("E05-001")
+        not_built("E14-006")
 
     @router.get(
         "/review-sessions/{sessionUuid}/cards/{cardId}/help/{rung}",

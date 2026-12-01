@@ -19,6 +19,7 @@ dependencies = [
     "httpx2>=2.16.2",
     "webauthn>=3.0.1",
     "argon2-cffi>=25.1.0",
+    "fsrs>=6.3.3",
     "markdown-it-py>=4.3.0",
     "nh3>=0.3.8",
 ]

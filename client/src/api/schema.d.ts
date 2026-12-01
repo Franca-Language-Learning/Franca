@@ -272,7 +272,10 @@ export interface paths {
         /**
          * The rule card of a grammar point at its three depths
          * @description The grammar point's explanation at the short, full and technical depths, and its rules with their steps,
-         *     examples and exceptions. Story E15-004.
+         *     examples and exceptions. The explanation and the reason for each rule are sanitised HTML, which the pack
+         *     builder rendered from Markdown and cleaned with nh3 when the pack was built (decision record 0009). The client
+         *     uses the HTML fields. The Markdown fields are deprecated and kept until the API next changes version. Story
+         *     E15-004.
          */
         get: operations["getRuleCard"];
         put?: never;
@@ -1502,11 +1505,26 @@ export interface components {
         /** Explanation */
         Explanation: {
             /**
+             * Bodyenhtml
+             * @description The section in English. HTML, rendered from the pack's Markdown with markdown-it-py and sanitised with nh3 by the pack builder when the pack is built (story E03-002), so the client has no Markdown parser. The elements allowed are <p>, <br>, <em>, <strong>, <code>, <pre>, <blockquote>, <ul>, <ol>, <li>, <a>, <hr>, <h3>, <h4>, <h5>, <h6>. The attributes allowed are href on <a> and start on <ol>. A link keeps its address when it is an https: address, and it has rel="noopener noreferrer". Pictures, scripts, styles and comments are removed. The client inserts the HTML through a Trusted Types policy (decision record 0009).
+             */
+            bodyEnHtml: string;
+            /**
              * Bodyenmd
-             * @description Markdown. The client renders it to elements, not to an HTML string
+             * @deprecated
+             * @description The Markdown source of bodyEnHtml, kept for compatibility with the M1 contract (decision record 0004). It will be removed when the API next changes version. Use bodyEnHtml (decision record 0009).
              */
             bodyEnMd: string;
-            /** Bodytlmd */
+            /**
+             * Bodytlhtml
+             * @description The section in the course language, where there is one. HTML, rendered from the pack's Markdown with markdown-it-py and sanitised with nh3 by the pack builder when the pack is built (story E03-002), so the client has no Markdown parser. The elements allowed are <p>, <br>, <em>, <strong>, <code>, <pre>, <blockquote>, <ul>, <ol>, <li>, <a>, <hr>, <h3>, <h4>, <h5>, <h6>. The attributes allowed are href on <a> and start on <ol>. A link keeps its address when it is an https: address, and it has rel="noopener noreferrer". Pictures, scripts, styles and comments are removed. The client inserts the HTML through a Trusted Types policy (decision record 0009).
+             */
+            bodyTlHtml: string | null;
+            /**
+             * Bodytlmd
+             * @deprecated
+             * @description The Markdown source of bodyTlHtml, kept for compatibility with the M1 contract (decision record 0004). It will be removed when the API next changes version. Use bodyTlHtml (decision record 0009).
+             */
             bodyTlMd: string | null;
             /**
              * Depth
@@ -3334,8 +3352,14 @@ export interface components {
              */
             type: "decision" | "formation" | "spelling" | "sound_spelling";
             /**
+             * Whyenhtml
+             * @description Why the rule is as it is. HTML, rendered from the pack's Markdown with markdown-it-py and sanitised with nh3 by the pack builder when the pack is built (story E03-002), so the client has no Markdown parser. The elements allowed are <p>, <br>, <em>, <strong>, <code>, <pre>, <blockquote>, <ul>, <ol>, <li>, <a>, <hr>, <h3>, <h4>, <h5>, <h6>. The attributes allowed are href on <a> and start on <ol>. A link keeps its address when it is an https: address, and it has rel="noopener noreferrer". Pictures, scripts, styles and comments are removed. The client inserts the HTML through a Trusted Types policy (decision record 0009).
+             */
+            whyEnHtml: string | null;
+            /**
              * Whyenmd
-             * @description Why the rule is as it is, in Markdown
+             * @deprecated
+             * @description The Markdown source of whyEnHtml, kept for compatibility with the M1 contract (decision record 0004). It will be removed when the API next changes version. Use whyEnHtml (decision record 0009).
              */
             whyEnMd: string | null;
         };
@@ -3345,13 +3369,17 @@ export interface components {
          *       "defaultDepth": "full",
          *       "explanations": [
          *         {
-         *           "bodyEnMd": "Fixture explanation in **Markdown**.",
+         *           "bodyEnHtml": "<p>Fixture explanation with <strong>emphasis</strong>.</p>\n",
+         *           "bodyEnMd": "Fixture explanation with **emphasis**.",
+         *           "bodyTlHtml": null,
          *           "bodyTlMd": null,
          *           "depth": "short",
          *           "section": "concept"
          *         },
          *         {
-         *           "bodyEnMd": "Fixture list of common errors.",
+         *           "bodyEnHtml": "<ul>\n<li>Fixture common error.</li>\n</ul>\n",
+         *           "bodyEnMd": "- Fixture common error.",
+         *           "bodyTlHtml": "<p>Fixture list in the target language.</p>\n",
          *           "bodyTlMd": "Fixture list in the target language.",
          *           "depth": "full",
          *           "section": "common_errors"
@@ -3425,6 +3453,7 @@ export interface components {
          *             "tl": "Fixture rule"
          *           },
          *           "type": "decision",
+         *           "whyEnHtml": "<p>Fixture reason.</p>\n",
          *           "whyEnMd": "Fixture reason."
          *         }
          *       ]

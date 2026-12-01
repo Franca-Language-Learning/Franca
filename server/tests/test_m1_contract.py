@@ -54,7 +54,7 @@ M1_OPERATIONS: dict[str, tuple[str, str, str, str | None, str, str | None]] = {
     "getHelp": ("get", "/api/v1/lesson-runs/{runUuid}/activities/{activityId}/help/{rung}", "E07-008", None, "200", "Help"),
     "finishLessonRun": ("post", "/api/v1/lesson-runs/{runUuid}/finish", "E14-003", "LessonRunFinish", "200", "LessonSummary"),
     "getLessonSummary": ("get", "/api/v1/lesson-runs/{runUuid}/summary", "E14-003", None, "200", "LessonSummary"),
-    "getReviewQueue": ("get", "/api/v1/courses/{language}/reviews", "E05-001", None, "200", "ReviewQueue"),
+    "getReviewQueue": ("get", "/api/v1/courses/{language}/reviews", "E14-006", None, "200", "ReviewQueue"),
     "getReviewHelp": ("get", "/api/v1/review-sessions/{sessionUuid}/cards/{cardId}/help/{rung}", "E07-008", None, "200", "Help"),
     "answerReview": ("post", "/api/v1/review-sessions/{sessionUuid}/answers", "E05-003", "ReviewAnswerIn", "200", "ReviewResult"),
     "finishReviewSession": (
