@@ -29,7 +29,7 @@ function InvitationItem({ invitation, onWithdrawn }: { invitation: Invitation; o
     <li>
       <h3>{invitation.email}</h3>
       <p>
-        {text.invitedOn(formatDay(invitation.createdAt))} {text.status[invitation.status](expires)}
+        {text.invitedOn(formatDay(invitation.createdAt))} {text.status(invitation.status, expires)}
       </p>
       {withdraw.isError && withdrawFailure(withdraw.error)}
       {invitation.status === "open" && (

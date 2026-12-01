@@ -45,11 +45,18 @@ export const invitationsText = {
   notLoaded: "The invitations could not be loaded. Reload this page to try again.",
   none: "You have not invited anyone yet.",
   invitedOn: (day: string) => `Invited on ${day}.`,
-  status: {
-    open: (expires: string) => `Open until ${expires}.`,
-    accepted: () => "Accepted.",
-    withdrawn: () => "Withdrawn.",
-    expired: (expires: string) => `Expired on ${expires}.`,
+  /** The state of an invitation, from InvitationOut.status, with the day it ends or ended. */
+  status: (status: "open" | "accepted" | "withdrawn" | "expired", expires: string) => {
+    switch (status) {
+      case "open":
+        return `Open until ${expires}.`;
+      case "accepted":
+        return "Accepted.";
+      case "withdrawn":
+        return "Withdrawn.";
+      case "expired":
+        return `Expired on ${expires}.`;
+    }
   },
   withdraw: "Withdraw",
   withdrawLabel: (email: string) => `Withdraw the invitation for ${email}`,
