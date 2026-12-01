@@ -67,6 +67,17 @@ React Aria is also changed by a patch, `patches/react-aria@<version>.patch`, bec
 2. In `dist/private/live-announcer/LiveAnnouncer.mjs`, `.cjs` and `.js`, replace `innerHTML = ''` in `clear()` with `replaceChildren()`, as in the old patch. If the release has no `innerHTML = ''` there, the change is in React Aria itself: remove the entry under `patchedDependencies` in `pnpm-workspace.yaml` and delete the patch file instead.
 3. Run `pnpm patch-commit` with the folder, delete the old patch file, and run `scripts/check client browser`. The browser test in `client/e2e/announcer.spec.ts` fails if the announcer still uses `innerHTML`.
 
+## Updates of Storybook
+
+Storybook is used for the component library in development and in the pipeline (story E13-004). It is not part of the app or of the container images. The packages `storybook`, `@storybook/react-vite` and `@storybook/addon-a11y` are pinned to one exact version, and Renovate updates them together in one pull request. A test in `client/src/components/stories/storybook-packages.test.ts` fails if their versions differ.
+
+`pnpm-workspace.yaml` has an override that installs glob 14.0.6 under Storybook's docgen plugin (`@joshwooding/vite-plugin-react-docgen-typescript`), because the plugin asks for glob 13, which has advisories. When a Storybook update brings a plugin that no longer asks for glob 13, or no plugin at all, the same test fails in the Client check. To finish the update:
+
+1. Remove the `overrides` entry for the plugin from `pnpm-workspace.yaml`, with its comment.
+2. Run `pnpm install` and commit `pnpm-workspace.yaml` and `pnpm-lock.yaml`.
+3. Remove the second test in `storybook-packages.test.ts`, and the sentence about the override in the Storybook rule of `.github/renovate.json`.
+4. Run `scripts/check client`.
+
 ## Container images
 
 The container images are built and scanned with Grype in the pipeline. A finding with a severity of high or critical stops the pipeline when a fixed version exists. The final stage of each image installs the operating system's security updates, so most findings in Debian or Alpine packages are fixed by building the images again. Renovate updates the base images.

@@ -12,7 +12,9 @@
     "test": "vitest run",
     "boundaries": "bash scripts/check-boundaries.sh",
     "generate:api": "openapi-typescript ../contracts/openapi.yaml --output src/api/schema.d.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "storybook": "storybook dev --port 6006 --no-open",
+    "build-storybook": "storybook build --quiet --output-dir storybook-static"
   },
   "dependencies": {
     "@fontsource/jost": "5.3.0",
@@ -28,6 +30,8 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
     "@playwright/test": "1.65.1",
+    "@storybook/addon-a11y": "10.6.8",
+    "@storybook/react-vite": "10.6.8",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
@@ -40,6 +44,7 @@
     "jsdom": "^31.0.1",
     "msw": "^2.15.0",
     "openapi-typescript": "^7.13.0",
+    "storybook": "10.6.8",
     "typescript": "6.0.3",
     "vite": "^8.3.8",
     "vitest": "^5.1.1",

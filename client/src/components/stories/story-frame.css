@@ -1,0 +1,14 @@
+/* The frame of the component library's stories (story E13-004), from the design tokens. */
+
+.story-frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+  padding: var(--space-s);
+  max-width: 48rem;
+}
+
+.story-frame__header {
+  padding-block-end: var(--space-2xs);
+  border-block-end: var(--line-width) solid var(--color-line);
+}
