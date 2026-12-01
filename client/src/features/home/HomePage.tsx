@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { getHealth, getMe, signOut } from "../../api/client";
+import { SETTINGS_PAGE_NAME } from "../settings";
 
 /** The first screen of milestone M0: the app's name, whether the server is running and who is signed in. */
 export function HomePage() {
@@ -38,6 +39,11 @@ export function HomePage() {
             <li>
               <Link to="/devices">Your devices</Link>
             </li>
+            {me.data.role === "owner" && (
+              <li>
+                <Link to="/settings">{SETTINGS_PAGE_NAME}</Link>
+              </li>
+            )}
           </ul>
           <Button onPress={() => leave.mutate()} isDisabled={leave.isPending}>
             Sign out on this device

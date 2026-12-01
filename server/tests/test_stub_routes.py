@@ -45,11 +45,6 @@ STUBS = {
     "getReviewHelp",
     "answerReview",
     "finishReviewSession",
-    # Added for the owner's screen for learners (story E02-008, decision record 0008).
-    "listLearners",
-    "disableLearner",
-    "enableLearner",
-    "withdrawInvitation",
 }
 
 MARKED = sorted(op_id for op_id, (_method, _path, op) in operations(SPEC).items() if op.get(STUB_MARKER) is True)

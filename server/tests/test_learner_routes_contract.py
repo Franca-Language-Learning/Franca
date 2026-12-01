@@ -5,7 +5,9 @@ route, its method, its operation ID or the name of its request or response schem
 does once it is built are skipped while the route is in STUBS (test_stub_routes.py).
 """
 
+import json
 import re
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -142,13 +144,6 @@ def test_a_path_value_in_the_wrong_form_is_refused(database_path: Path, operatio
     assert answer.status_code == 422
 
 
-@pytest.mark.parametrize("operation_id", sorted(STUBS & set(LEARNER_OPERATIONS)))
-def test_a_learner_route_that_is_not_built_names_its_story(database_path: Path, operation_id: str) -> None:
-    answer = call(signed_in_client(database_path), SPEC, operation_id)
-    assert answer.status_code == 501
-    assert "E02-008" in answer.json()["detail"]
-
-
 # --- invitation ids, which the built invitation routes give now
 
 
@@ -245,3 +240,40 @@ def test_an_accepted_invitation_cannot_be_withdrawn(database_path: Path) -> None
     accepted = next(i["id"] for i in owner.get("/api/v1/invitations").json()["invitations"] if i["email"] == LEARNER_EMAIL)
     assert owner.delete(f"/api/v1/invitations/{accepted}").status_code == 404
     assert invitation_statuses(owner) == {LEARNER_EMAIL: "accepted"}
+
+
+def audit_rows(database_path: Path, event: str) -> list[tuple[int | None, dict[str, str]]]:
+    with sqlite3.connect(database_path) as connection:
+        rows = connection.execute("SELECT learner_id, detail FROM identity_audit_event WHERE event = ? ORDER BY audit_event_id", (event,))
+        return [(learner_id, json.loads(detail)) for learner_id, detail in rows]
+
+
+def test_the_changes_through_the_routes_are_written_to_the_audit_log(database_path: Path) -> None:
+    built("listLearners", "disableLearner", "enableLearner", "withdrawInvitation")
+    owner = signed_in_client(database_path)
+    signed_in_client(database_path, LEARNER_EMAIL)
+    found = learners(owner)
+    invitation_id = owner.post("/api/v1/invitations", json={"email": "partner@example.org"}).json()["id"]
+
+    owner.post(f"/api/v1/learners/{found['learner']['uuid']}/disable")
+    owner.post(f"/api/v1/learners/{found['learner']['uuid']}/enable")
+    owner.delete(f"/api/v1/invitations/{invitation_id}")
+
+    with sqlite3.connect(database_path) as connection:
+        ids = dict(connection.execute("SELECT role, learner_id FROM identity_learner").fetchall())
+    assert audit_rows(database_path, "learner_disabled") == [(ids["learner"], {"by": found["owner"]["uuid"], "sessions_ended": "1"})]
+    assert audit_rows(database_path, "learner_enabled") == [(ids["learner"], {"by": found["owner"]["uuid"]})]
+    # The address is not in the audit row of the withdrawal, only the invitation's id.
+    assert audit_rows(database_path, "invitation_revoked")[-1] == (ids["owner"], {"invitation": str(invitation_id), "reason": "withdrawn"})
+
+
+def test_a_disabled_learner_is_refused_at_sign_in_and_the_owner_still_sees_them(database_path: Path) -> None:
+    built("listLearners", "disableLearner")
+    owner = signed_in_client(database_path)
+    learner = signed_in_client(database_path, LEARNER_EMAIL)
+    uuid = learners(owner)["learner"]["uuid"]
+
+    assert owner.post(f"/api/v1/learners/{uuid}/disable").status_code == 204
+
+    assert learner.get("/api/v1/me").status_code == 401
+    assert learners(owner)["learner"]["status"] == "disabled"

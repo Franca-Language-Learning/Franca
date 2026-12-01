@@ -181,3 +181,45 @@ export async function signOut(): Promise<void> {
   const { error, response } = await api.POST("/api/v1/auth/sign-out");
   if (!response.ok) throw failure(response, error);
 }
+
+export type Learner = components["schemas"]["LearnerOut"];
+export type Invitation = components["schemas"]["InvitationOut"];
+
+/** The owner and the other learners, the owner first (owner only, story E02-008). */
+export async function listLearners(signal?: AbortSignal): Promise<Learner[]> {
+  const { data, error, response } = await api.GET("/api/v1/learners", { signal });
+  if (!data) throw failure(response, error);
+  return data.learners;
+}
+
+/** Disables a learner, who is then signed out on all their devices and cannot sign in (owner only). */
+export async function disableLearner(learnerUuid: string): Promise<void> {
+  const { error, response } = await api.POST("/api/v1/learners/{learnerUuid}/disable", { params: { path: { learnerUuid } } });
+  if (!response.ok) throw failure(response, error);
+}
+
+/** Enables a learner who was disabled. They sign in again on each device (owner only). */
+export async function enableLearner(learnerUuid: string): Promise<void> {
+  const { error, response } = await api.POST("/api/v1/learners/{learnerUuid}/enable", { params: { path: { learnerUuid } } });
+  if (!response.ok) throw failure(response, error);
+}
+
+/** The invitations, newest first (owner only). */
+export async function listInvitations(signal?: AbortSignal): Promise<Invitation[]> {
+  const { data, error, response } = await api.GET("/api/v1/invitations", { signal });
+  if (!data) throw failure(response, error);
+  return data.invitations;
+}
+
+/** Invites a person by the address of their Google account (owner only). */
+export async function createInvitation(email: string): Promise<Invitation> {
+  const { data, error, response } = await api.POST("/api/v1/invitations", { body: { email } });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
+/** Withdraws an open invitation by its id (owner only). */
+export async function withdrawInvitation(invitationId: number): Promise<void> {
+  const { error, response } = await api.DELETE("/api/v1/invitations/{invitationId}", { params: { path: { invitationId } } });
+  if (!response.ok) throw failure(response, error);
+}

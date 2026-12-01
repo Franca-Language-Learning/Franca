@@ -70,6 +70,24 @@ class NotAllowed(Exception):
     pass
 
 
+class OwnerCannotBeDisabled(NotAllowed):
+    """The owner asked to disable or enable their own account. The owner's status cannot be changed, so that the
+    installation always has someone who can sign in and manage it."""
+
+
+@dataclass(frozen=True, slots=True)
+class LearnerSummary:
+    """A learner as the owner's screen for learners lists them (story E02-008). email is the address of the learner's
+    Google account, or None when they have none."""
+
+    uuid: str
+    display_name: str
+    email: str | None
+    role: Literal["owner", "learner"]
+    status: Literal["active", "disabled"]
+    created_at: str
+
+
 def normalise_email(email: str) -> str:
     """The form in which addresses are stored and compared: NFC and casefolded, as in the schema."""
     return unicodedata.normalize("NFC", email.strip()).casefold()
@@ -470,46 +488,76 @@ def _withdraw(connection: Connection, by: Learner, email_norm: str, now: datetim
     return found
 
 
-def withdraw_invitation(connection: Connection, by: Learner, email: str, now: datetime) -> None:
-    """The owner withdraws the open invitation to this address, so that it cannot be used. Raises NotAllowed for other
-    learners, and LookupError when there is no open invitation to the address."""
+def withdraw_invitation(connection: Connection, by: Learner, invitation_id: int, now: datetime) -> None:
+    """The owner withdraws an open invitation by its id, so that it cannot be used. Raises NotAllowed for other learners,
+    and LookupError when there is no open invitation with this id: none at all, or one that is accepted, withdrawn or
+    expired."""
     if by.role != "owner":
         raise NotAllowed("Only the owner can withdraw invitations")
-    if not _withdraw(connection, by, normalise_email(email), now, reason="withdrawn"):
-        raise LookupError("No open invitation to this address")
+    withdrawn = connection.execute(
+        text(
+            "UPDATE identity_invitation SET revoked_at = :now WHERE invitation_id = :id AND accepted_at IS NULL "
+            "AND revoked_at IS NULL AND expires_at > :now RETURNING invitation_id"
+        ),
+        {"now": iso(now), "id": invitation_id},
+    ).scalar_one_or_none()
+    if withdrawn is None:
+        raise LookupError("No open invitation with this id")
+    record_event(connection, by.learner_id, "invitation_revoked", now, {"invitation": str(withdrawn), "reason": "withdrawn"})
 
 
 # --- disabling learners (the owner's screen for this is story E02-008)
 
 
-def _other_learner(connection: Connection, by: Learner, learner_uuid: str) -> int:
+def _other_learner(connection: Connection, by: Learner, learner_uuid: str) -> tuple[int, str]:
+    """The id and status of the learner with this UUID, for disabling or enabling them."""
     if by.role != "owner":
         raise NotAllowed("Only the owner can disable or enable learners")
     found = connection.execute(
-        text("SELECT learner_id, role FROM identity_learner WHERE uuid = :uuid"), {"uuid": learner_uuid}
+        text("SELECT learner_id, role, status FROM identity_learner WHERE uuid = :uuid"), {"uuid": learner_uuid}
     ).one_or_none()
     if found is None:
         raise LookupError("No such learner")
     if found.role == "owner":
-        raise NotAllowed("The owner cannot be disabled")
-    return int(found.learner_id)
+        raise OwnerCannotBeDisabled("The owner cannot be disabled")
+    return int(found.learner_id), str(found.status)
 
 
 def disable_learner(connection: Connection, by: Learner, learner_uuid: str, now: datetime) -> int:
     """The owner disables a learner. All of the learner's sessions are ended at once (ASVS 5.0 7.4.2), and the number
-    that were ended is returned."""
-    learner_id = _other_learner(connection, by, learner_uuid)
+    that were ended is returned. Disabling a learner who is disabled already ends any session that is still open and
+    writes no audit row."""
+    learner_id, status = _other_learner(connection, by, learner_uuid)
     connection.execute(text("UPDATE identity_learner SET status = 'disabled' WHERE learner_id = :id"), {"id": learner_id})
     ended = _end_all_sessions(connection, learner_id, now)
-    record_event(connection, learner_id, "learner_disabled", now, {"by": by.uuid, "sessions_ended": str(ended)})
+    if status != "disabled":
+        record_event(connection, learner_id, "learner_disabled", now, {"by": by.uuid, "sessions_ended": str(ended)})
     return ended
 
 
 def enable_learner(connection: Connection, by: Learner, learner_uuid: str, now: datetime) -> None:
-    """The owner enables a learner again. The sessions that were ended stay ended, so the learner signs in again."""
-    learner_id = _other_learner(connection, by, learner_uuid)
+    """The owner enables a learner again. The sessions that were ended stay ended, so the learner signs in again.
+    Enabling a learner who is active changes nothing and writes no audit row."""
+    learner_id, status = _other_learner(connection, by, learner_uuid)
+    if status == "active":
+        return
     connection.execute(text("UPDATE identity_learner SET status = 'active' WHERE learner_id = :id"), {"id": learner_id})
     record_event(connection, learner_id, "learner_enabled", now, {"by": by.uuid})
+
+
+def list_learners(connection: Connection, viewer: Learner) -> list[LearnerSummary]:
+    """The owner and the other learners, the owner first and the others in the order they joined. Raises NotAllowed
+    for anyone but the owner, because the list has the learners' e-mail addresses."""
+    if viewer.role != "owner":
+        raise NotAllowed("Only the owner can see the learners")
+    rows = connection.execute(
+        text(
+            "SELECT l.uuid, l.display_name, g.email, l.role, l.status, l.created_at FROM identity_learner AS l "
+            "LEFT JOIN identity_external_identity AS g ON g.learner_id = l.learner_id AND g.provider = 'google' "
+            "ORDER BY l.role = 'owner' DESC, l.created_at, l.learner_id"
+        )
+    ).all()
+    return [LearnerSummary(r.uuid, r.display_name, r.email, r.role, r.status, r.created_at) for r in rows]
 
 
 def list_invitations(connection: Connection, viewer: Learner, now: datetime) -> list[Invitation]:

@@ -30,9 +30,9 @@ The free Personal plan has the roles Owner, Admin and Member. The roles IT admin
 | owner | The Google account whose address you gave the installer as the owner's e-mail address. The first sign-in with that address makes the owner. There is one owner, and the owner cannot be disabled. | Invite learners, and disable or enable them. See the AI usage and change the spending limits. Work through Te controleren. Install course packs. The owner studies like any learner. |
 | learner | A person the owner has invited by their Google address. An invitation is valid for 14 days. | Study, and see their own progress. A learner sees what another learner chooses to share with them, and nothing else of theirs. |
 
-A disabled learner cannot sign in, and their data is kept. They can be enabled again.
+A disabled learner cannot sign in, and their data is kept. They can be enabled again. On the **Settings** page this is called switching their account off and on.
 
-The screen for inviting learners and for disabling or enabling them is story E02-008, in milestone M1. Until it is built, there is no way for you to invite a learner, so a learner can be added in Tailscale but cannot sign in to Franca yet. The screens for AI usage, spending limits and Te controleren come with their own stories.
+You invite learners on the **Settings** page, and you can withdraw an invitation there while it is open. You can also switch a learner's account off or on there. The link to the page is on the home page, and only you see it. The screens for AI usage, spending limits and Te controleren come with their own stories.
 
 ### What a learner should know before joining
 
@@ -158,18 +158,18 @@ Invite your partner as a Member. Their devices are then approved by you, like yo
 For your partner, or anyone you invite as a Member:
 
 17. Open the **Users** page, click **Invite external users**, type the person's address, choose the role **Member** and click **Invite**.
-18. When the person has accepted, they are on the **Users** page with **Needs approval**. Click the **…** button beside them and choose **Approve**.
-19. Each device they add is on the **Machines** page with **Needs approval**. Approve it in the same way, once you know it is theirs.
-20. On the **Access controls** page, add the address they sign in to Tailscale with to `group:franca-learners`, and click **Save**.
-21. In Franca, invite the address of their Google account (story E02-008, not built yet). They sign in within 14 days.
+18. When the person has accepted, they are listed on the **Users** page, marked **Needs approval**. Click the **…** button beside them and choose **Approve**.
+19. Each device they add is listed on the **Machines** page, marked **Needs approval**. Approve it in the same way, once you know it is theirs.
+20. On the **Access controls** page, add their Tailscale login to `group:franca-learners` and click **Save**. Their Tailscale login is the address they use to sign in to Tailscale.
+21. In Franca, open **Settings** on the home page. Under **Invite someone**, type the address of their Google account and click **Invite**. If you are asked to sign in again, sign in, open **Settings** again and repeat this step. No e-mail is sent, so tell the person that they can sign in. They need to sign in within 14 days. If they do not, invite them again.
 
 For a friend:
 
-22. Ask the friend to install Tailscale and sign in. If they have no account, signing in makes a free one, with them as its Owner.
+22. Ask the friend to install Tailscale and sign in. If they have no Tailscale account, a free one is made when they sign in, with them as its Owner.
 23. On the **Machines** page, click the **…** button beside `franca` and choose **Share**. On the **Share by email** tab, type the friend's address and click **Share**. Do not use a reusable invite link, because anyone who gets the link could accept it.
 24. The friend opens the e-mail from Tailscale and accepts the share.
 25. On the **Machines** page, click the **…** button beside `franca` again, choose **Share** and note the login shown for the friend. It can differ from the address you typed, for example a GitHub login that ends in `@github`. On the **Access controls** page, add that login to `group:franca-learners` and click **Save**.
-26. In Franca, invite the address of their Google account (story E02-008, not built yet). It can differ from their Tailscale address.
+26. In Franca, invite them by the address of their Google account, as in step 21. It can differ from their Tailscale login.
 27. The friend opens `https://franca.` followed by your tailnet name, and signs in with Google.
 
 ## Removing a learner
@@ -177,7 +177,7 @@ For a friend:
 28. For a friend: on the **Machines** page, click the **…** button beside `franca` and choose **Share**. Find the friend, open the menu beside them and choose **Revoke invite**.
 29. For a Member: on the **Users** page, click the **…** button beside them and choose **Delete user**. Their devices are removed from your tailnet with them.
 30. On the **Access controls** page, take their Tailscale login out of `group:franca-learners` and click **Save**.
-31. In Franca, disable the learner (story E02-008, not built yet). Their data is kept, and they cannot sign in.
+31. In Franca, open **Settings** on the home page. Click **Switch off…** under the learner's name, then click the button with their name in it, such as **Switch off Sam’s account**, to confirm. If you are asked to sign in again, sign in, open **Settings** again and repeat this step. The learner is signed out on all their devices. Their data is kept, and they cannot sign in.
 
 ## A lost or stolen device
 

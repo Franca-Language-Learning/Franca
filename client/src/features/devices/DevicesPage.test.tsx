@@ -107,7 +107,7 @@ describe("signing out on this device", () => {
     );
     render(<AppRoot initialPath="/" />);
     const nav = (await screen.findByRole("link", { name: "Your devices" })).closest("ul") as HTMLElement;
-    expect(within(nav).getAllByRole("link")).toHaveLength(3);
+    expect(within(nav).getAllByRole("link")).toHaveLength(4);
     await userEvent.click(screen.getByRole("button", { name: "Sign out on this device" }));
     expect(await screen.findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
   });

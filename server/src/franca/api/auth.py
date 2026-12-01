@@ -1,5 +1,5 @@
-"""Routes for signing in with Google, the signed-in learner, signing out and invitations (story E02-001). Withdrawing an
-invitation by its id is in the contract for story E02-008 and is not built yet.
+"""Routes for signing in with Google, the signed-in learner, signing out and invitations (story E02-001), and withdrawing
+an invitation by its id (story E02-008).
 
 Sign-in with Google uses OpenID Connect with PKCE through Authlib. Authlib checks the state, the nonce and the ID
 token's signature and expiry. The issuer and the audience are checked with the claims options below. The state of a
@@ -19,7 +19,6 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from starlette.concurrency import run_in_threadpool
 
 from franca import identity
-from franca.api.course_types import STUB, not_built
 from franca.api.dependencies import (
     API_PREFIX,
     NOT_SIGNED_IN,
@@ -260,7 +259,6 @@ def auth_router(settings: Settings, oauth: OAuth | None) -> APIRouter:
     @router.delete(
         "/invitations/{invitationId}",
         operation_id="withdrawInvitation",
-        openapi_extra=STUB,
         summary="Withdraws an open invitation (owner only)",
         status_code=status.HTTP_204_NO_CONTENT,
         response_class=Response,
@@ -275,7 +273,11 @@ def auth_router(settings: Settings, oauth: OAuth | None) -> APIRouter:
         the e-mail address is not in the path or in the logs. A request for an invitation that is accepted, withdrawn
         or expired gets 404. The step needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery
         token. Story E02-008."""
-        not_built("E02-008")
+        try:
+            identity.withdraw_invitation(db, learner, invitationId, utc_now())
+        except LookupError as error:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "There is no open invitation with this id") from error
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return router
 
