@@ -113,8 +113,9 @@ KIND_OF_TYPE |= {"lesson": "course_node", "sound": "sound", "contrast": "sound_c
 DEPTHS = ("short", "full", "technical")
 SECTIONS = ("concept", "elements", "how_it_works", "variations", "exceptions", "common_errors", "contrast_and_varieties")
 LESSON_RELATIONS = {"teaches": "teaches", "preteach": "preteach", "builds_on": "builds_on", "exposure_only": "exposure_only"}
-# Activity fields that have columns or tables of their own, and the answer tests, which are not imported.
-ACTIVITY_COLUMNS = {"id", "step", "type", "prompt", "media", "grammar", "items", "production_targets", "answer_tests"}
+# Activity fields that have columns or tables of their own. The answer tests are not in the pack file, because the pack
+# builder leaves them out.
+ACTIVITY_COLUMNS = {"id", "step", "type", "prompt", "media", "grammar", "items", "production_targets"}
 # The fields kept in catalogue_activity_v.payload, from "Data that is not imported into the database" in
 # contracts/pack/README.md: the help of each gap or choice (answers without their accepted answers, and help), the
 # segments and the English of a typed sentence, the options, the direction of a retrieval card, and the variant,
@@ -1749,7 +1750,6 @@ def _expected_lesson(lesson: dict[str, Any]) -> dict[str, Any]:
             entry["prompt"] = prompt["target"]
     activities = []
     for activity in lesson["activities"]:
-        activity = {key: value for key, value in activity.items() if key != "answer_tests"}
         activity["items"] = sorted(set(activity["items"]) | set(activity.get("production_targets", [])))
         if "production_targets" in activity:
             activity["production_targets"] = sorted(activity["production_targets"])

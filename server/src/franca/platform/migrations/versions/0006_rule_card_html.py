@@ -1,18 +1,18 @@
 """Columns for the sanitised HTML of the rule cards (decision record 0009): body_en_html and body_tl_html in
 catalogue_explanation_v and why_en_html in catalogue_rule_v. The pack builder writes the HTML beside each Markdown
-field when the pack is built, and getRuleCard sends it.
+field when the pack is built, and getRuleCard is to send it (story E15-004).
 
 Revision ID: 0006
 Revises: 0005
 Created: 2026-12-01
 
-The SQL is the tables in contracts/db/tables.sql. SQLite can add a column that may be NULL with ALTER TABLE, but not
-one that is NOT NULL without a default, so catalogue_explanation_v is dropped and made again with its three import
-guards. Nothing refers to that table, so it can be dropped.
+The SQL is copied from the tables in contracts/db/tables.sql. SQLite can add a column that may be NULL with ALTER
+TABLE, but not one that is NOT NULL without a default, so catalogue_explanation_v is dropped and made again with its
+three import guards. Nothing refers to that table, so it can be dropped.
 
 The HTML cannot be made in SQL for rows that are there already. There are none, because the importer (story E03-004)
 is not built yet, and the upgrade stops with an error if there are any. A pack version imported before the upgrade
-would have to be imported again.
+has to be deleted first and imported again after it.
 """
 
 from alembic import op
@@ -63,7 +63,10 @@ def upgrade() -> None:
     connection = op.get_bind()
     for table, count in ROW_COUNTS.items():
         if connection.exec_driver_sql(count).scalar():
-            raise RuntimeError(f"{table} has rows without HTML. Import their pack versions again after the upgrade.")
+            raise RuntimeError(
+                f"{table} has rows, and their HTML cannot be made in SQL. Delete their pack versions before the upgrade "
+                "and import them again after it."
+            )
     connection.exec_driver_sql("DROP TABLE catalogue_explanation_v")
     connection.exec_driver_sql(EXPLANATION_WITH_HTML)
     for guard in EXPLANATION_GUARDS:

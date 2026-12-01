@@ -12,7 +12,7 @@ from typing import Any
 import catalogue_fixture_pack
 import pytest
 import yaml
-from catalogue_fixture_pack import FIXTURE, Loaded, expected_pack, load_pack, read_pack, read_yaml
+from catalogue_fixture_pack import FIXTURE, Loaded, expected_pack, load_pack, pack_file, read_pack, read_yaml
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
@@ -61,6 +61,28 @@ def test_the_rule_card_html_from_the_pack_file_is_read_back(read_back: dict[str,
     assert "body_tl_html" not in point["explanations"][0]
     assert point["explanations"][1]["body_tl_html"] == "<p>Fixture list in the target language.</p>\n"
     assert point["rules"][0]["why_en_html"] == "<p>Fixture reason.</p>\n"
+
+
+def without_html(node: Any) -> Any:
+    """The document without the _html fields that the pack builder adds beside the Markdown fields."""
+    if isinstance(node, dict):
+        return {key: without_html(value) for key, value in node.items() if not key.endswith("_html")}
+    if isinstance(node, list):
+        return [without_html(value) for value in node]
+    return node
+
+
+def test_the_pack_file_has_the_yaml_files_with_the_html_added_and_the_answer_tests_left_out() -> None:
+    # The round trip compares the tables with the pack file, so a field that the pack builder lost would not be found
+    # there. It is found here, by comparing the pack file with the YAML files.
+    documents = pack_file(FIXTURE)
+    paths = sorted(path.relative_to(FIXTURE).as_posix() for path in FIXTURE.rglob("*.yaml"))
+    assert sorted(documents.documents) == paths
+    for path in paths:
+        source = read_yaml(FIXTURE / path)
+        if path.endswith(".lesson.yaml"):
+            source["activities"] = [{k: v for k, v in activity.items() if k != "answer_tests"} for activity in source["activities"]]
+        assert without_html(documents.file(path)) == source, path
 
 
 def test_each_file_of_the_fixture_pack_is_compared() -> None:

@@ -80,27 +80,32 @@ def test_a_downgrade_puts_the_database_back_as_it_was_before_the_upgrade(tmp_pat
     assert state_of(path) == before
 
 
+def add_grammar_point(connection: sqlite3.Connection) -> None:
+    """A fixture pack version that is importing, with one grammar point (item 1)."""
+    connection.execute(
+        "INSERT INTO catalogue_pack (pack_id, language, name_en, script, direction, created_at) "
+        "VALUES (1, 'fx', 'Fixture', 'Latn', 'ltr', '2026-12-01T08:00:00.000Z')"
+    )
+    connection.execute(
+        "INSERT INTO catalogue_pack_version (pack_version_id, pack_id, version, content_sha256, signature, distribution, "
+        "built_at, imported_at) VALUES (1, 1, '0.1.0', ?, x'00', 'shareable', '2026-12-01T08:00:00.000Z', "
+        "'2026-12-01T08:00:00.000Z')",
+        ("0" * 64,),
+    )
+    connection.execute(
+        "INSERT INTO catalogue_item (item_id, pack_id, item_key, kind) VALUES (1, 1, 'fx:grammar:niet-geen', 'grammar_point')"
+    )
+    connection.execute(
+        "INSERT INTO catalogue_grammar_point_v (pack_version_id, item_id, title_tl, title_en) VALUES (1, 1, 'Fixture', 'Fixture')"
+    )
+
+
 def add_explanation(path: Path, html: str | None = None) -> None:
-    """A fixture pack version that is importing, with one grammar point and one explanation. html is given for a
-    database that has the HTML columns, from revision 0006 on."""
+    """The fixture grammar point with one explanation. html is given for a database that has the HTML columns, from
+    revision 0006 on."""
     connection = sqlite3.connect(path)
     with connection:
-        connection.execute(
-            "INSERT INTO catalogue_pack (pack_id, language, name_en, script, direction, created_at) "
-            "VALUES (1, 'fx', 'Fixture', 'Latn', 'ltr', '2026-12-01T08:00:00.000Z')"
-        )
-        connection.execute(
-            "INSERT INTO catalogue_pack_version (pack_version_id, pack_id, version, content_sha256, signature, distribution, "
-            "built_at, imported_at) VALUES (1, 1, '0.1.0', ?, x'00', 'shareable', '2026-12-01T08:00:00.000Z', "
-            "'2026-12-01T08:00:00.000Z')",
-            ("0" * 64,),
-        )
-        connection.execute(
-            "INSERT INTO catalogue_item (item_id, pack_id, item_key, kind) VALUES (1, 1, 'fx:grammar:niet-geen', 'grammar_point')"
-        )
-        connection.execute(
-            "INSERT INTO catalogue_grammar_point_v (pack_version_id, item_id, title_tl, title_en) VALUES (1, 1, 'Fixture', 'Fixture')"
-        )
+        add_grammar_point(connection)
         if html is None:
             connection.execute(
                 "INSERT INTO catalogue_explanation_v (pack_version_id, grammar_item_id, depth, section, body_en_md) "
@@ -115,23 +120,54 @@ def add_explanation(path: Path, html: str | None = None) -> None:
     connection.close()
 
 
-def test_the_rule_card_html_migration_stops_when_there_are_rows_without_html(tmp_path: Path) -> None:
+def add_rule(path: Path, html: str | None = None, *, with_grammar_point: bool = True) -> None:
+    """A rule of the fixture grammar point (item 2), with a reason in Markdown. html is given as for add_explanation."""
+    connection = sqlite3.connect(path)
+    with connection:
+        if with_grammar_point:
+            add_grammar_point(connection)
+        connection.execute(
+            "INSERT INTO catalogue_item (item_id, pack_id, item_key, kind) VALUES (2, 1, 'fx:grammar:niet-geen-rule', 'rule')"
+        )
+        columns, values = ("", "") if html is None else (", why_en_html", ", ?")
+        connection.execute(
+            f"INSERT INTO catalogue_rule_v (pack_version_id, item_id, grammar_item_id, rule_type, title_tl, title_en, why_en_md{columns}) "  # noqa: S608 (fixed text)
+            f"VALUES (1, 2, 1, 'decision', 'Fixture', 'Fixture', 'Fixture **reason**'{values})",
+            () if html is None else (html,),
+        )
+    connection.close()
+
+
+def test_the_rule_card_html_migration_stops_when_there_are_explanations_without_html(tmp_path: Path) -> None:
     path = tmp_path / "franca.db"
     db.upgrade(path, "0005")
     add_explanation(path)
-    with pytest.raises(RuntimeError, match="catalogue_explanation_v has rows without HTML"):
+    with pytest.raises(RuntimeError, match="catalogue_explanation_v has rows.*Delete their pack versions before the upgrade"):
         db.upgrade(path, "0006")
     connection = sqlite3.connect(path)
     assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0005",)
     assert connection.execute("SELECT count(*) FROM catalogue_explanation_v").fetchone() == (1,)
 
 
+def test_the_rule_card_html_migration_stops_when_there_are_rules_without_html(tmp_path: Path) -> None:
+    path = tmp_path / "franca.db"
+    db.upgrade(path, "0005")
+    add_rule(path)
+    with pytest.raises(RuntimeError, match="catalogue_rule_v has rows.*Delete their pack versions before the upgrade"):
+        db.upgrade(path, "0006")
+    connection = sqlite3.connect(path)
+    assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0005",)
+    assert connection.execute("SELECT count(*) FROM catalogue_rule_v").fetchone() == (1,)
+
+
 def test_undoing_the_rule_card_html_migration_keeps_the_markdown(tmp_path: Path) -> None:
     path = tmp_path / "franca.db"
     db.upgrade(path, "0006")
     add_explanation(path, "<p>Fixture <strong>text</strong></p>\n")
+    add_rule(path, "<p>Fixture <strong>reason</strong></p>\n", with_grammar_point=False)
     db.downgrade(path, "0005")
     connection = sqlite3.connect(path)
     assert connection.execute("SELECT body_en_md, body_tl_md FROM catalogue_explanation_v").fetchall() == [("Fixture **text**", None)]
+    assert connection.execute("SELECT why_en_md FROM catalogue_rule_v").fetchall() == [("Fixture **reason**",)]
     triggers = connection.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'catalogue_explanation_v'")
     assert len(triggers.fetchall()) == 3
