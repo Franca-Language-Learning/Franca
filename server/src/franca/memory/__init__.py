@@ -2,7 +2,8 @@
 
 Cards for each item type are made when the learner first meets the item (cards.py, story E05-001). Answers are
 scheduled with FSRS-6 through py-fsrs, with a target retention per learner and course (fsrs_rules.py and
-scheduling.py, story E05-002). The learner's day, which starts at day_starts_hour in their time zone, is in
+scheduling.py, story E05-002). The grade of an answer is inferred from correctness, help and time, with the learner's
+usual time for each card kind (grading.py, story E05-003). The learner's day, which starts at day_starts_hour in their time zone, is in
 learner_day.py.
 
 Other modules import this module's package root only (franca.memory), never its submodules.
@@ -25,6 +26,19 @@ from franca.memory.fsrs_rules import (
     CardState,
     CardStateName,
     FsrsSettings,
+)
+from franca.memory.grading import (
+    SLOW_FACTOR,
+    USUAL_TIME_ATTEMPTS,
+    USUAL_TIME_MIN_ATTEMPTS,
+    USUAL_TIME_START_MS,
+    AutoGradeSource,
+    CardKind,
+    GradeRule,
+    InferredGrade,
+    InputMode,
+    infer_grade,
+    usual_time_ms,
 )
 from franca.memory.learner_day import LearnerDay, UnknownEnrolment, learner_day
 from franca.memory.scheduling import (
@@ -54,17 +68,26 @@ __all__ = [
     "MAXIMUM_INTERVAL_DAYS",
     "NEW_CARD",
     "RELEARNING_STEPS",
+    "SLOW_FACTOR",
     "TARGET_RETENTION_DEFAULT",
     "TARGET_RETENTION_MAX",
     "TARGET_RETENTION_MIN",
+    "USUAL_TIME_ATTEMPTS",
+    "USUAL_TIME_MIN_ATTEMPTS",
+    "USUAL_TIME_START_MS",
     "Answer",
     "AnswerOutOfOrder",
+    "AutoGradeSource",
     "CardKey",
+    "CardKind",
     "CardState",
     "CardStateName",
     "Direction",
     "FsrsSettings",
+    "GradeRule",
     "GradeSource",
+    "InferredGrade",
+    "InputMode",
     "LearnerDay",
     "NotLearnable",
     "ReviewContext",
@@ -73,6 +96,7 @@ __all__ = [
     "UnknownEnrolment",
     "UnknownItem",
     "fsrs_settings",
+    "infer_grade",
     "learner_day",
     "meet_item",
     "replay_card",
@@ -80,4 +104,5 @@ __all__ = [
     "set_target_retention",
     "stored_card",
     "target_retention",
+    "usual_time_ms",
 ]
