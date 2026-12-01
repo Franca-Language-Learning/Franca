@@ -1,0 +1,165 @@
+// The languages of the component library's stories (story E13-004). The Dutch and Persian text was written for these
+// stories and is not taken from a course source (decision record 0007). The stretched pseudo-language has the English
+// with accents and 40% more letters, for the layout rule that English can be up to 40% longer than the course language.
+import type { ControlText, MessageKey } from "../../../../contracts/ui/components";
+import { FIXTURE_LANG } from "../../testing/fixture-language";
+import type { MessageCatalogue } from "../messages";
+
+/** The English of the stories' interface text, by message key. */
+export const ENGLISH = {
+  "story.check": "Check",
+  "story.continue": "Continue",
+  "story.stop": "Stop",
+  "story.more": "More about this word",
+  "story.unit_overview": "Unit overview",
+  "story.source": "Source of the text",
+  "story.answer": "Your answer",
+  "story.answer_note": "Type the word with its article.",
+  "story.name": "Your name",
+  "story.name_missing": "Type your name.",
+  "story.depth": "Explanation",
+  "story.depth_short": "Short",
+  "story.depth_full": "Full",
+  "story.depth_full_note": "With examples",
+  "story.depth_technical": "Technical",
+  "story.variety": "Variety",
+  "story.variety_nl": "Netherlands",
+  "story.variety_be": "Belgium",
+  "story.variety_sr": "Suriname",
+  "story.audio": "Play the sound after each answer",
+  "story.captions": "Captions",
+  "story.parts": "Parts of the lesson",
+  "story.tab_text": "Text",
+  "story.tab_words": "Words",
+  "story.tab_rule": "Rule",
+  "story.stop_title": "Stop the lesson?",
+  "story.stop_body": "Your answers so far are kept.",
+  "story.word_card": "Word card",
+  "story.word": "house",
+  "story.your_turn": "Your turn",
+  "story.sentence": "The house is big.",
+  "story.english_switch": "English for everything",
+} as const;
+
+export type StoryKey = keyof typeof ENGLISH;
+
+const DUTCH: Record<StoryKey, string> = {
+  "story.check": "Controleren",
+  "story.continue": "Doorgaan",
+  "story.stop": "Stoppen",
+  "story.more": "Meer over dit woord",
+  "story.unit_overview": "Overzicht van het thema",
+  "story.source": "Bron van de tekst",
+  "story.answer": "Jouw antwoord",
+  "story.answer_note": "Typ het woord met het lidwoord.",
+  "story.name": "Je naam",
+  "story.name_missing": "Typ je naam.",
+  "story.depth": "Uitleg",
+  "story.depth_short": "Kort",
+  "story.depth_full": "Volledig",
+  "story.depth_full_note": "Met voorbeelden",
+  "story.depth_technical": "Taalkundig",
+  "story.variety": "Variant",
+  "story.variety_nl": "Nederland",
+  "story.variety_be": "België",
+  "story.variety_sr": "Suriname",
+  "story.audio": "Het geluid afspelen na elk antwoord",
+  "story.captions": "Ondertitels",
+  "story.parts": "Delen van de les",
+  "story.tab_text": "Tekst",
+  "story.tab_words": "Woorden",
+  "story.tab_rule": "Regel",
+  "story.stop_title": "Stoppen met de les?",
+  "story.stop_body": "Je antwoorden tot nu toe worden bewaard.",
+  "story.word_card": "Woordkaart",
+  "story.word": "huis",
+  "story.your_turn": "Jouw beurt",
+  "story.sentence": "Het huis is groot.",
+  "story.english_switch": "Alles in het Engels",
+};
+
+const PERSIAN: Record<StoryKey, string> = {
+  "story.check": "بررسی",
+  "story.continue": "ادامه",
+  "story.stop": "توقف",
+  "story.more": "دربارهٔ این واژه",
+  "story.unit_overview": "نمای کلی واحد",
+  "story.source": "منبع متن",
+  "story.answer": "پاسخ شما",
+  "story.answer_note": "واژه را با حرف تعریف آن بنویسید.",
+  "story.name": "نام شما",
+  "story.name_missing": "نام خود را بنویسید.",
+  "story.depth": "توضیح",
+  "story.depth_short": "کوتاه",
+  "story.depth_full": "کامل",
+  "story.depth_full_note": "با مثال",
+  "story.depth_technical": "فنی",
+  "story.variety": "گونه",
+  "story.variety_nl": "هلند",
+  "story.variety_be": "بلژیک",
+  "story.variety_sr": "سورینام",
+  "story.audio": "پخش صدا پس از هر پاسخ",
+  "story.captions": "زیرنویس",
+  "story.parts": "بخش‌های درس",
+  "story.tab_text": "متن",
+  "story.tab_words": "واژه‌ها",
+  "story.tab_rule": "قاعده",
+  "story.stop_title": "درس را متوقف می‌کنید؟",
+  "story.stop_body": "پاسخ‌های شما تا اینجا نگه داشته می‌شوند.",
+  "story.word_card": "کارت واژه",
+  "story.word": "خانه",
+  "story.your_turn": "نوبت شما",
+  "story.sentence": "خانه بزرگ است.",
+  "story.english_switch": "همه به انگلیسی",
+};
+
+const ACCENTED: Readonly<Record<string, string>> = {
+  a: "á", e: "é", i: "í", o: "ö", u: "ü", y: "ý", c: "ç", n: "ñ", s: "š", z: "ž",
+  A: "Á", E: "É", I: "Í", O: "Ö", U: "Ü", Y: "Ý", C: "Ç", N: "Ñ", S: "Š", Z: "Ž",
+};
+
+/**
+ * The pseudo-language form of a text: each letter with an accent where it has one, then a tail of extra letters, so the
+ * text is at least 40% longer. Placeholders such as {name} are kept as they are.
+ */
+export function stretch(text: string): string {
+  const accented = text.replace(/\{\w+\}|./gsu, (piece) => (piece.length > 1 && piece.startsWith("{") ? piece : (ACCENTED[piece] ?? piece)));
+  const length = [...text].length;
+  const extra = Math.ceil(length * 1.4) - length;
+  return extra > 0 ? `${accented}${"·".repeat(extra)}` : accented;
+}
+
+function catalogue(lang: string, courseLanguage: Record<StoryKey, string>): MessageCatalogue {
+  return { lang, courseLanguage, english: ENGLISH };
+}
+
+const STRETCHED = Object.fromEntries(Object.entries(ENGLISH).map(([key, english]) => [key, stretch(english)])) as Record<StoryKey, string>;
+
+/** How a story is shown in one of its languages. */
+export interface StoryLanguage {
+  /** The name of the story in each story file. */
+  storyName: "Dutch" | "English" | "Stretched" | "RightToLeft";
+  catalogue: MessageCatalogue;
+  /** The locale of React Aria, which gives the direction for the arrow keys and the overlays. */
+  locale: string;
+  dir: "ltr" | "rtl";
+  /** Whether the header switch is on, so that every element is in English. */
+  showAllEnglish: boolean;
+}
+
+export const STORY_LANGUAGES = {
+  nl: { storyName: "Dutch", catalogue: catalogue("nl", DUTCH), locale: "nl-NL", dir: "ltr", showAllEnglish: false },
+  en: { storyName: "English", catalogue: catalogue("nl", DUTCH), locale: "en-GB", dir: "ltr", showAllEnglish: true },
+  stretched: { storyName: "Stretched", catalogue: catalogue(FIXTURE_LANG, STRETCHED), locale: "en-GB", dir: "ltr", showAllEnglish: false },
+  rtl: { storyName: "RightToLeft", catalogue: catalogue("fa", PERSIAN), locale: "fa-IR", dir: "rtl", showAllEnglish: false },
+} as const satisfies Record<string, StoryLanguage>;
+
+export type StoryLanguageName = keyof typeof STORY_LANGUAGES;
+
+/** A control text for one of the stories' keys. */
+export function storyText(key: StoryKey, enMark?: ControlText["enMark"]): ControlText {
+  return { messageKey: key as MessageKey, enMark };
+}
+
+/** The parameters of a story in one of the languages, for the decorator in .storybook/preview.tsx. */
+export const inLanguage = (language: StoryLanguageName) => ({ parameters: { language } });

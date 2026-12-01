@@ -16,6 +16,9 @@ allowBuilds:
   # in package.json. The client lists none, because the mock API is used in tests (Node) only, so the script is
   # not run.
   msw: false
+  # esbuild comes with Storybook (story E13-004). Its install script only checks the binary of the platform package,
+  # which pnpm installs as an optional dependency, so the script is not run.
+  esbuild: false
 # Changes to packages, applied by pnpm at install (`pnpm patch`, then `pnpm patch-commit`). The patch names an exact
 # version. After an update of the package, pnpm stops the install until the patch is made again for the new version or
 # taken out because the change is in the release.

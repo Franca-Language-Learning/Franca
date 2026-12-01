@@ -30,6 +30,7 @@
     }
   },
   "include": [
+    ".storybook",
     "src",
     "build",
     "e2e",

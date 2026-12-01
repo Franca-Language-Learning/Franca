@@ -1,0 +1,305 @@
+/*
+ * The layout primitives of the component library (story E13-004), from the design tokens in src/theme/tokens.css. The
+ * props are data attributes with a rule for each value, because the Content-Security-Policy allows no style
+ * attributes. Children that hold text can shrink below their content's width, so long compound words wrap.
+ */
+
+.stack,
+.cluster,
+.grid {
+  min-width: 0;
+}
+
+.stack > *,
+.cluster > *,
+.grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.cluster[data-align="start"] {
+  align-items: flex-start;
+}
+
+.cluster[data-align="center"] {
+  align-items: center;
+}
+
+.cluster[data-align="end"] {
+  align-items: flex-end;
+}
+
+.cluster[data-align="baseline"] {
+  align-items: baseline;
+}
+
+.cluster[data-justify="start"] {
+  justify-content: flex-start;
+}
+
+.cluster[data-justify="center"] {
+  justify-content: center;
+}
+
+.cluster[data-justify="end"] {
+  justify-content: flex-end;
+}
+
+.cluster[data-justify="space-between"] {
+  justify-content: space-between;
+}
+
+/* Spaces between the children. */
+
+[data-gap="3xs"] {
+  gap: var(--space-3xs);
+}
+
+[data-gap="2xs"] {
+  gap: var(--space-2xs);
+}
+
+[data-gap="xs"] {
+  gap: var(--space-xs);
+}
+
+[data-gap="s"] {
+  gap: var(--space-s);
+}
+
+[data-gap="m"] {
+  gap: var(--space-m);
+}
+
+[data-gap="l"] {
+  gap: var(--space-l);
+}
+
+[data-gap="xl"] {
+  gap: var(--space-xl);
+}
+
+[data-gap="2xl"] {
+  gap: var(--space-2xl);
+}
+
+/* Columns at least the minimum width, filling the row. min() gives one column when the grid is narrower than that. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--grid-min-column, 16rem), 100%), 1fr));
+}
+
+/* The minimum column widths, in whole rem (gridColumnStep in Layout.tsx). */
+
+.grid[data-min-column="1"] {
+  --grid-min-column: 1rem;
+}
+
+.grid[data-min-column="2"] {
+  --grid-min-column: 2rem;
+}
+
+.grid[data-min-column="3"] {
+  --grid-min-column: 3rem;
+}
+
+.grid[data-min-column="4"] {
+  --grid-min-column: 4rem;
+}
+
+.grid[data-min-column="5"] {
+  --grid-min-column: 5rem;
+}
+
+.grid[data-min-column="6"] {
+  --grid-min-column: 6rem;
+}
+
+.grid[data-min-column="7"] {
+  --grid-min-column: 7rem;
+}
+
+.grid[data-min-column="8"] {
+  --grid-min-column: 8rem;
+}
+
+.grid[data-min-column="9"] {
+  --grid-min-column: 9rem;
+}
+
+.grid[data-min-column="10"] {
+  --grid-min-column: 10rem;
+}
+
+.grid[data-min-column="11"] {
+  --grid-min-column: 11rem;
+}
+
+.grid[data-min-column="12"] {
+  --grid-min-column: 12rem;
+}
+
+.grid[data-min-column="13"] {
+  --grid-min-column: 13rem;
+}
+
+.grid[data-min-column="14"] {
+  --grid-min-column: 14rem;
+}
+
+.grid[data-min-column="15"] {
+  --grid-min-column: 15rem;
+}
+
+.grid[data-min-column="16"] {
+  --grid-min-column: 16rem;
+}
+
+.grid[data-min-column="17"] {
+  --grid-min-column: 17rem;
+}
+
+.grid[data-min-column="18"] {
+  --grid-min-column: 18rem;
+}
+
+.grid[data-min-column="19"] {
+  --grid-min-column: 19rem;
+}
+
+.grid[data-min-column="20"] {
+  --grid-min-column: 20rem;
+}
+
+.grid[data-min-column="21"] {
+  --grid-min-column: 21rem;
+}
+
+.grid[data-min-column="22"] {
+  --grid-min-column: 22rem;
+}
+
+.grid[data-min-column="23"] {
+  --grid-min-column: 23rem;
+}
+
+.grid[data-min-column="24"] {
+  --grid-min-column: 24rem;
+}
+
+.grid[data-min-column="25"] {
+  --grid-min-column: 25rem;
+}
+
+.grid[data-min-column="26"] {
+  --grid-min-column: 26rem;
+}
+
+.grid[data-min-column="27"] {
+  --grid-min-column: 27rem;
+}
+
+.grid[data-min-column="28"] {
+  --grid-min-column: 28rem;
+}
+
+.grid[data-min-column="29"] {
+  --grid-min-column: 29rem;
+}
+
+.grid[data-min-column="30"] {
+  --grid-min-column: 30rem;
+}
+
+.grid[data-min-column="31"] {
+  --grid-min-column: 31rem;
+}
+
+.grid[data-min-column="32"] {
+  --grid-min-column: 32rem;
+}
+
+.grid[data-min-column="33"] {
+  --grid-min-column: 33rem;
+}
+
+.grid[data-min-column="34"] {
+  --grid-min-column: 34rem;
+}
+
+.grid[data-min-column="35"] {
+  --grid-min-column: 35rem;
+}
+
+.grid[data-min-column="36"] {
+  --grid-min-column: 36rem;
+}
+
+.grid[data-min-column="37"] {
+  --grid-min-column: 37rem;
+}
+
+.grid[data-min-column="38"] {
+  --grid-min-column: 38rem;
+}
+
+.grid[data-min-column="39"] {
+  --grid-min-column: 39rem;
+}
+
+.grid[data-min-column="40"] {
+  --grid-min-column: 40rem;
+}
+
+/* --- Panels: the surfaces of the design language. */
+
+.panel {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-m);
+  border-radius: var(--radius-m);
+  overflow-wrap: anywhere;
+}
+
+.panel--paper {
+  background: var(--surface-paper);
+}
+
+.panel--your-turn {
+  border: var(--surface-your-turn-edge);
+  background: var(--surface-your-turn);
+}
+
+.panel--rule-wash {
+  border-block-start: var(--surface-rule-wash-edge);
+  background: var(--surface-rule-wash);
+}
+
+.panel--reference {
+  border: var(--surface-reference-edge);
+  background: var(--surface-reference);
+}
+
+.panel__heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
+  margin-block-end: var(--space-s);
+}
+
+.panel__heading {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-l);
+}

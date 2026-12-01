@@ -1,0 +1,510 @@
+/*
+ * The controls of the component library (story E13-004), from the design tokens in src/theme/tokens.css. There are no
+ * style attributes, because the Content-Security-Policy allows style sheets from Franca's own origin and nothing
+ * inline. The states come from React Aria's data attributes, such as data-selected and data-focus-visible. Sizes are
+ * in rem, and the targets are at least 24 by 24 CSS pixels (WCAG 2.5.8). Lines and edges are in logical properties,
+ * so that they follow the direction of the text.
+ */
+
+/* A control and its EN mark wrap as one unit. The label inside the control can wrap. */
+.control-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.control-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Buttons. They have a border, transparent where it is not seen, so that forced colours draw a frame. */
+
+.button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
+  box-sizing: border-box;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  max-width: 100%;
+  padding: var(--space-2xs) var(--space-s);
+  border: var(--line-width) solid transparent;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--color-ink);
+  font-family: var(--font-interface);
+  font-size: var(--text-m);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
+  text-align: center;
+  cursor: pointer;
+}
+
+.button--primary {
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+}
+
+/* A filled button for the other actions: a light wash of ink, on which ink text keeps its contrast. */
+.button--secondary {
+  background: color-mix(in srgb, var(--color-ink) 10%, var(--color-paper));
+}
+
+.button--outline {
+  border-color: var(--color-line);
+}
+
+.button--quiet {
+  padding-inline: var(--space-2xs);
+}
+
+.button--quiet[data-hovered] .control-label {
+  text-decoration: var(--underline-link);
+  text-underline-offset: var(--underline-offset);
+}
+
+.button[data-pressed] {
+  transform: translateY(1px);
+}
+
+.button[data-disabled] {
+  cursor: default;
+  opacity: 0.5;
+  transform: none;
+}
+
+.button__icon {
+  display: inline-flex;
+  flex: none;
+}
+
+/* --- Links */
+
+.link {
+  color: inherit;
+  text-decoration: var(--underline-link);
+  text-underline-offset: var(--underline-offset);
+  cursor: pointer;
+}
+
+/* The arrow after a link that opens in a new tab. The empty text after the slash keeps it out of the accessible name. */
+.link--external::after {
+  content: "\2009\2197" / "";
+}
+
+.link--external:dir(rtl)::after {
+  content: "\2009\2196" / "";
+}
+
+/* --- Fields */
+
+.field,
+.select,
+.choice-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+  max-width: var(--measure);
+}
+
+.field__label-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.field__label {
+  min-width: 0;
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.field__input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: var(--space-2xs) var(--space-xs);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-s);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.field__input[lang] {
+  font-family: var(--font-course);
+}
+
+.field__input[data-disabled] {
+  opacity: 0.5;
+}
+
+.field__note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.field__note--description {
+  color: var(--color-muted);
+  font-size: var(--text-s);
+}
+
+/* An error message is a hint strip with an ochre edge. There is no error colour. */
+.field__note--error {
+  padding: var(--space-2xs) var(--space-xs);
+  border-inline-start: var(--surface-hint-edge);
+  background: var(--surface-hint);
+  color: var(--color-ink);
+}
+
+/* --- Radio buttons, checkboxes and switches */
+
+.choice {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.choice__control {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  min-block-size: 1.5rem;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.choice__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The description of an option is on its own line, under the label and in line with it. */
+.choice__description {
+  flex-basis: 100%;
+  padding-inline-start: calc(1.25rem + var(--space-2xs));
+  color: var(--color-muted);
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+}
+
+.choice__indicator {
+  flex: none;
+  box-sizing: border-box;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0.125rem;
+  border: var(--line-width) solid var(--color-line);
+  background: var(--color-paper);
+}
+
+.choice__indicator--radio {
+  border-radius: 50%;
+}
+
+.choice__indicator--checkbox {
+  border-radius: var(--radius-s);
+}
+
+.choice__control[data-selected] .choice__indicator--radio {
+  border: 0.375rem solid var(--color-ink);
+}
+
+/* The tick is drawn with two borders of a rotated box. */
+.choice__control[data-selected] .choice__indicator--checkbox {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  position: relative;
+}
+
+.choice__control[data-selected] .choice__indicator--checkbox::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.125rem;
+  inset-inline-start: 0.375rem;
+  inline-size: 0.3125rem;
+  block-size: 0.625rem;
+  border: solid var(--color-on-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.choice__control[data-focus-visible] .choice__indicator,
+.choice__control[data-focus-visible] .switch__track,
+.button[data-focus-visible],
+.link[data-focus-visible],
+.select__button[data-focus-visible],
+.tabs__tab[data-focus-visible],
+.tabs__panel[data-focus-visible],
+.field__input[data-focused] {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.switch__track {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  inline-size: 2.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0.125rem;
+  padding: 0.125rem;
+  border: var(--line-width) solid var(--color-line);
+  border-radius: 0.625rem;
+}
+
+.switch__handle {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border-radius: 50%;
+  background: var(--color-ink);
+  transition: transform 120ms ease-out;
+}
+
+.switch[data-selected] .switch__track {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+}
+
+.switch[data-selected] .switch__handle {
+  background: var(--color-on-ink);
+  transform: translateX(1rem);
+}
+
+.switch[data-selected] .switch__handle:dir(rtl) {
+  transform: translateX(-1rem);
+}
+
+/* --- Select */
+
+.select__button {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2xs);
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: var(--space-2xs) var(--space-xs);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-s);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.select__value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The arrow is drawn with two borders of a rotated box. */
+.select__arrow {
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  margin-block-end: 0.25rem;
+  border: solid var(--color-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.select__popover,
+.popover {
+  box-sizing: border-box;
+  max-inline-size: min(calc(100vw - 2 * var(--space-s)), var(--measure));
+  border: var(--surface-reference-edge);
+  border-radius: var(--radius-m);
+  background: var(--surface-reference);
+  color: var(--color-ink);
+}
+
+.select__popover {
+  min-inline-size: var(--trigger-width);
+  overflow: auto;
+}
+
+.select__list {
+  padding: var(--space-3xs);
+  outline: none;
+}
+
+.select__option {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2xs) var(--space-xs);
+  border-radius: var(--radius-s);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.select__option[data-focused] {
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-ring-offset));
+}
+
+.select__option[data-selected] {
+  font-weight: var(--font-weight-verdict);
+}
+
+.select__description {
+  color: var(--color-muted);
+  font-size: var(--text-s);
+  font-weight: var(--font-weight-regular);
+}
+
+/* --- Tabs */
+
+.tabs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs);
+  border-block-end: var(--line-width) solid var(--color-line);
+}
+
+.tabs__tab {
+  min-block-size: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-2xs) var(--space-s);
+  border-block-end: var(--edge-width) solid transparent;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tabs__tab[data-selected] {
+  border-block-end-color: var(--color-ink);
+  font-weight: var(--font-weight-verdict);
+}
+
+.tabs__panel {
+  padding-block: var(--space-s);
+}
+
+/* --- Dialog and popover */
+
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-s);
+  background: color-mix(in srgb, var(--color-ink) 40%, transparent);
+}
+
+.dialog-modal {
+  box-sizing: border-box;
+  inline-size: min(100%, 32rem);
+  max-block-size: 100%;
+  overflow: auto;
+  border: var(--surface-reference-edge);
+  border-radius: var(--radius-m);
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.dialog,
+.popover__dialog {
+  padding: var(--space-m);
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.popover__dialog {
+  padding: var(--space-s);
+}
+
+.dialog__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
+  margin-block-end: var(--space-s);
+}
+
+.dialog__title {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-l);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch__handle {
+    transition: none;
+  }
+
+  .button[data-pressed] {
+    transform: none;
+  }
+}
+
+/* In forced colours, background colours become Canvas, so the marks of a chosen option are given system colours. */
+@media (forced-colors: active) {
+  .button[data-disabled] {
+    color: GrayText;
+    border-color: GrayText;
+  }
+
+  .switch__handle {
+    background: CanvasText;
+  }
+
+  .switch[data-selected] .switch__track,
+  .choice__control[data-selected] .choice__indicator--checkbox {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .switch[data-selected] .switch__handle {
+    forced-color-adjust: none;
+    background: HighlightText;
+  }
+
+  .choice__control[data-selected] .choice__indicator--radio {
+    forced-color-adjust: none;
+    border-color: Highlight;
+  }
+
+  .choice__control[data-selected] .choice__indicator--checkbox::after {
+    border-color: HighlightText;
+  }
+
+  .tabs__tab[data-selected] {
+    border-block-end-color: Highlight;
+  }
+}
