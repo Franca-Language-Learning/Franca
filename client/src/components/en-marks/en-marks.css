@@ -134,12 +134,16 @@
   border-radius: 0.625rem;
 }
 
+/*
+ * The handle moves along the track with a logical margin, so that it moves the other way from right to left. A
+ * :dir(rtl) rule does not work here, because the build turns it into :lang() selectors.
+ */
 .english-switch__handle {
   inline-size: 0.875rem;
   block-size: 0.875rem;
   border-radius: 50%;
   background: var(--color-ink);
-  transition: transform 120ms ease-out;
+  transition: margin-inline-start 120ms ease-out;
 }
 
 .english-switch__control[data-selected] .english-switch__track {
@@ -148,12 +152,8 @@
 }
 
 .english-switch__control[data-selected] .english-switch__handle {
+  margin-inline-start: 1rem;
   background: var(--color-on-ink);
-  transform: translateX(1rem);
-}
-
-.english-switch__control[data-selected] .english-switch__handle:dir(rtl) {
-  transform: translateX(-1rem);
 }
 
 @media (prefers-reduced-motion: reduce) {

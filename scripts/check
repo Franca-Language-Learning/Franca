@@ -147,6 +147,9 @@ check_client() {
     pnpm --filter @franca/client boundaries
     pnpm --filter @franca/client test
     pnpm --filter @franca/client build
+    # The component library's Storybook is built to check that it builds (story E13-004). Its stories are run as tests
+    # with an axe check in the client tests above.
+    pnpm --filter @franca/client build-storybook
 }
 
 check_browser() {
