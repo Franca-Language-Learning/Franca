@@ -97,11 +97,12 @@ test("a video seeks through its signed link with range requests", async ({ page 
   expect(early.red).toBeGreaterThan(150);
   expect(early.blue).toBeLessThan(100);
 
-  // A file this large is not fetched in one answer, so the seek to 45 seconds needs a part that starts later.
-  expect(fileAnswers.length).toBeGreaterThan(0);
-  expect(fileAnswers.every((answer) => answer.status === 206)).toBe(true);
+  // An engine may ask for the file without a range and get the whole file. A file this large is not read to its end
+  // before the seek, though, so the seek to 45 seconds needs a part that starts later.
+  const seen = JSON.stringify(fileAnswers);
+  expect(fileAnswers.every((answer) => answer.status === 200 || answer.status === 206), seen).toBe(true);
   const starts = fileAnswers.map((answer) => Number(/^bytes (\d+)-/.exec(answer.range ?? "")?.[1] ?? -1));
-  expect(Math.max(...starts)).toBeGreaterThan(0);
+  expect(Math.max(...starts), seen).toBeGreaterThan(0);
 });
 
 test("the file route answers ranges, refuses a range outside the file and lets the browser keep the file", async ({ page }) => {

@@ -53,7 +53,13 @@ class MediaStore:
     def path_of(self, sha256: str) -> Path:
         """Where the file with this hash is kept, whether it is there or not."""
         name = checked_sha256(sha256)
-        return self.root / name[:2] / name[2:4] / name
+        # The form check above keeps the path inside the store. The check below says so again in the form that path
+        # analysis (CodeQL) reads: a normalised path that starts with the store's folder.
+        root = os.path.normpath(self.root)
+        path = os.path.normpath(os.path.join(root, name[:2], name[2:4], name))
+        if not path.startswith(root + os.sep):
+            raise ValueError("A media file is named by its SHA-256: 64 lower-case hex digits")
+        return Path(path)
 
     def find(self, sha256: str) -> Path | None:
         """The path of the stored file with this hash, or None when the store does not have it."""
