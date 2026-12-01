@@ -71,7 +71,10 @@ def test_an_answer_that_cannot_be_right_is_refused_with_a_message(tmp_path: Path
 
 def test_the_heartbeat_address_is_optional(tmp_path: Path) -> None:
     assert answers(tmp_path).healthchecks_ping_url == ""
-    given = answers(tmp_path, healthchecks_ping_url=" https://hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b ")
+    given = answers(
+        tmp_path,
+        healthchecks_ping_url=" https://hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b ",
+    )
     assert given.healthchecks_ping_url == "https://hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b"
 
 
@@ -93,7 +96,9 @@ def test_a_heartbeat_address_that_cannot_be_right_is_refused(tmp_path: Path, val
         answers(tmp_path, healthchecks_ping_url=value)
 
 
-def test_the_heartbeat_address_is_written_as_a_secret_and_not_to_env(tmp_path: Path) -> None:
+def test_the_heartbeat_address_is_written_as_a_secret_and_not_to_env(
+    tmp_path: Path,
+) -> None:
     url = "https://hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b"
     given = answers(tmp_path, healthchecks_ping_url=url)
     bundle = tmp_path / "bundle"
@@ -111,7 +116,9 @@ def test_the_heartbeat_address_is_written_as_a_secret_and_not_to_env(tmp_path: P
 PING_URL = "https://hc-ping.com/0f5a7c2e-1b3d-4e8f-9a6b-2c4d6e8f0a1b"
 
 
-def test_without_a_heartbeat_address_on_a_first_installation_the_secret_file_is_empty(tmp_path: Path) -> None:
+def test_without_a_heartbeat_address_on_a_first_installation_the_secret_file_is_empty(
+    tmp_path: Path,
+) -> None:
     folder = tmp_path / "secrets"
 
     fi.write_secrets(folder, answers(tmp_path))
@@ -138,7 +145,9 @@ def test_off_switches_the_heartbeat_off(tmp_path: Path, value: str) -> None:
     assert (folder / "healthchecks_ping_url").read_text(encoding="utf-8") == ""
 
 
-def test_the_refusal_of_a_heartbeat_address_says_what_to_do_after_the_questions(tmp_path: Path) -> None:
+def test_the_refusal_of_a_heartbeat_address_says_what_to_do_after_the_questions(
+    tmp_path: Path,
+) -> None:
     with pytest.raises(fi.InstallError) as refused:
         answers(tmp_path, healthchecks_ping_url="https://example.org/x")
 
@@ -168,7 +177,9 @@ class Volumes:
         return subprocess.CompletedProcess(command, 0 if found else 1, "", "" if found else "no such volume\n")
 
 
-def test_without_a_key_the_installer_needs_the_saved_tailscale_state(tmp_path: Path) -> None:
+def test_without_a_key_the_installer_needs_the_saved_tailscale_state(
+    tmp_path: Path,
+) -> None:
     bundle = tmp_path / "bundle"
     bundle.mkdir()
 
@@ -176,7 +187,9 @@ def test_without_a_key_the_installer_needs_the_saved_tailscale_state(tmp_path: P
         fi.check_tailscale_key(answers(tmp_path, tailscale_authkey=""), bundle, run=Volumes(set()))
 
 
-def test_without_a_key_the_saved_tailscale_state_of_this_project_is_used(tmp_path: Path) -> None:
+def test_without_a_key_the_saved_tailscale_state_of_this_project_is_used(
+    tmp_path: Path,
+) -> None:
     bundle = tmp_path / "bundle"
     bundle.mkdir()
     (bundle / ".env").write_text("COMPOSE_PROJECT_NAME=franca-test\n", encoding="utf-8")
@@ -204,7 +217,9 @@ def test_the_answers_are_not_shown_in_their_text_form(tmp_path: Path) -> None:
 # --- the secrets
 
 
-def test_the_secrets_are_written_and_the_generated_ones_are_returned(tmp_path: Path) -> None:
+def test_the_secrets_are_written_and_the_generated_ones_are_returned(
+    tmp_path: Path,
+) -> None:
     folder = tmp_path / "secrets"
 
     shown = fi.write_secrets(folder, answers(tmp_path))
@@ -232,7 +247,9 @@ def test_a_second_run_keeps_the_generated_secrets(tmp_path: Path) -> None:
     assert (folder / "tailscale_authkey").read_text() == "tskey-auth-next"
 
 
-def test_the_password_is_shown_again_after_a_run_that_stopped_before_the_end(tmp_path: Path) -> None:
+def test_the_password_is_shown_again_after_a_run_that_stopped_before_the_end(
+    tmp_path: Path,
+) -> None:
     folder = tmp_path / "secrets"
     first = fi.write_secrets(folder, answers(tmp_path))
     # The first run stopped before the owner was shown the password, so mark_shown was not called.
@@ -274,7 +291,9 @@ def test_the_env_file_names_the_release_and_the_settings(tmp_path: Path) -> None
     assert "GOCSPX" not in (bundle / ".env").read_text()
 
 
-def test_the_env_file_names_the_group_that_can_open_dockers_socket(tmp_path: Path) -> None:
+def test_the_env_file_names_the_group_that_can_open_dockers_socket(
+    tmp_path: Path,
+) -> None:
     bundle = tmp_path / "bundle"
     bundle.mkdir()
     socket = tmp_path / "docker.sock"
@@ -300,12 +319,20 @@ def test_a_socket_that_belongs_to_the_root_group_gives_group_0(tmp_path: Path) -
     bundle = tmp_path / "bundle"
     bundle.mkdir()
 
-    fi.write_env(bundle, RELEASE, answers(tmp_path), tailscale_name=None, docker_socket=RootOwnedSocket())  # type: ignore[arg-type]
+    fi.write_env(
+        bundle,
+        RELEASE,
+        answers(tmp_path),
+        tailscale_name=None,
+        docker_socket=RootOwnedSocket(),
+    )  # type: ignore[arg-type]
 
     assert fu.EnvFile(bundle / ".env").read()["FRANCA_DOCKER_GID"] == "0"
 
 
-def test_without_dockers_socket_the_installer_stops_with_a_message(tmp_path: Path) -> None:
+def test_without_dockers_socket_the_installer_stops_with_a_message(
+    tmp_path: Path,
+) -> None:
     with pytest.raises(fi.InstallError, match="Restart the PC and run the installer again"):
         fi.check_docker_socket(tmp_path / "missing.sock")
 
@@ -321,7 +348,13 @@ def test_without_dockers_socket_no_group_is_written(tmp_path: Path) -> None:
     bundle = tmp_path / "bundle"
     bundle.mkdir()
 
-    fi.write_env(bundle, RELEASE, answers(tmp_path), tailscale_name=None, docker_socket=tmp_path / "missing.sock")
+    fi.write_env(
+        bundle,
+        RELEASE,
+        answers(tmp_path),
+        tailscale_name=None,
+        docker_socket=tmp_path / "missing.sock",
+    )
 
     assert "FRANCA_DOCKER_GID" not in fu.EnvFile(bundle / ".env").read()
 
@@ -340,12 +373,18 @@ def test_the_tailscale_name_gives_the_public_address(tmp_path: Path) -> None:
 # --- the backup folder
 
 
-def test_the_backup_folder_gets_the_disk_marker_and_belongs_to_the_backup_user(tmp_path: Path) -> None:
+def test_the_backup_folder_gets_the_disk_marker_and_belongs_to_the_backup_user(
+    tmp_path: Path,
+) -> None:
     (tmp_path / "disk-j").mkdir()
     folder = tmp_path / "disk-j" / "franca-backups"
     owners: list[tuple[Path, int, int]] = []
 
-    fi.prepare_backup_folder(folder, chown=lambda path, uid, gid: owners.append((path, uid, gid)), owner_of=lambda _path: 10001)
+    fi.prepare_backup_folder(
+        folder,
+        chown=lambda path, uid, gid: owners.append((path, uid, gid)),
+        owner_of=lambda _path: 10001,
+    )
 
     assert (folder / ".franca-backup-disk").is_file()
     assert (folder, 10001, 10001) in owners
@@ -355,7 +394,11 @@ def test_a_disk_that_does_not_keep_linux_owners_is_refused(tmp_path: Path) -> No
     (tmp_path / "disk-j").mkdir()
 
     with pytest.raises(fi.InstallError, match="NTFS"):
-        fi.prepare_backup_folder(tmp_path / "disk-j" / "franca-backups", chown=lambda *_: None, owner_of=lambda _path: 0)
+        fi.prepare_backup_folder(
+            tmp_path / "disk-j" / "franca-backups",
+            chown=lambda *_: None,
+            owner_of=lambda _path: 0,
+        )
 
 
 def test_a_symlink_in_the_bundle_folder_is_refused(tmp_path: Path) -> None:
@@ -382,7 +425,11 @@ def test_a_release_without_all_its_images_is_refused() -> None:
 
 def test_a_backup_folder_on_a_disk_that_is_not_there_is_refused(tmp_path: Path) -> None:
     with pytest.raises(fi.InstallError, match="disk"):
-        fi.prepare_backup_folder(tmp_path / "no-disk" / "franca-backups", chown=lambda *_: None, owner_of=lambda _path: 10001)
+        fi.prepare_backup_folder(
+            tmp_path / "no-disk" / "franca-backups",
+            chown=lambda *_: None,
+            owner_of=lambda _path: 10001,
+        )
 
 
 # --- cosign
@@ -397,7 +444,11 @@ def test_cosign_is_kept_only_when_its_checksum_matches(tmp_path: Path) -> None:
     assert target.read_bytes() == good
     assert os.access(target, os.X_OK)
     with pytest.raises(fi.InstallError, match="checksum"):
-        fi.install_cosign(tmp_path / "other", fetch=lambda _url: b"something else", sha256=hashlib.sha256(good).hexdigest())
+        fi.install_cosign(
+            tmp_path / "other",
+            fetch=lambda _url: b"something else",
+            sha256=hashlib.sha256(good).hexdigest(),
+        )
     assert not (tmp_path / "other").exists()
 
 
@@ -415,7 +466,9 @@ class Systemctl:
         return subprocess.CompletedProcess(list(command), 0, "", "")
 
 
-def test_docker_is_given_log_rotation_live_restore_and_no_new_privileges(tmp_path: Path) -> None:
+def test_docker_is_given_log_rotation_live_restore_and_no_new_privileges(
+    tmp_path: Path,
+) -> None:
     config = tmp_path / "docker" / "daemon.json"
     systemctl = Systemctl()
 
@@ -446,7 +499,9 @@ def test_other_settings_in_dockers_file_are_kept(tmp_path: Path) -> None:
     assert written["live-restore"] is True
 
 
-def test_docker_is_not_restarted_when_its_settings_are_already_there(tmp_path: Path) -> None:
+def test_docker_is_not_restarted_when_its_settings_are_already_there(
+    tmp_path: Path,
+) -> None:
     config = tmp_path / "daemon.json"
     fi.configure_docker(config, run=Systemctl())
     systemctl = Systemctl()
@@ -456,7 +511,9 @@ def test_docker_is_not_restarted_when_its_settings_are_already_there(tmp_path: P
     assert systemctl.commands == []
 
 
-def test_a_docker_settings_file_that_is_not_json_stops_the_installer(tmp_path: Path) -> None:
+def test_a_docker_settings_file_that_is_not_json_stops_the_installer(
+    tmp_path: Path,
+) -> None:
     config = tmp_path / "daemon.json"
     config.write_text("{not json", encoding="utf-8")
     systemctl = Systemctl()
@@ -496,7 +553,9 @@ class FirstRestartFails(Systemctl):
         return subprocess.CompletedProcess(list(command), 0, "", "")
 
 
-def test_the_old_settings_are_put_back_when_docker_does_not_start_with_the_new_ones(tmp_path: Path) -> None:
+def test_the_old_settings_are_put_back_when_docker_does_not_start_with_the_new_ones(
+    tmp_path: Path,
+) -> None:
     config = tmp_path / "daemon.json"
     original = json.dumps({"dns": ["192.0.2.53"]})
     config.write_text(original, encoding="utf-8")
@@ -509,7 +568,9 @@ def test_the_old_settings_are_put_back_when_docker_does_not_start_with_the_new_o
     assert systemctl.commands == [["systemctl", "restart", "docker"]] * 2
 
 
-def test_a_new_settings_file_is_removed_when_docker_does_not_start_with_it(tmp_path: Path) -> None:
+def test_a_new_settings_file_is_removed_when_docker_does_not_start_with_it(
+    tmp_path: Path,
+) -> None:
     config = tmp_path / "daemon.json"
     systemctl = FirstRestartFails()
 
@@ -542,7 +603,12 @@ def validate_with_dockerd(config: Path) -> subprocess.CompletedProcess[str]:
     if not dockerd_runs():
         pytest.skip(DOCKERD_SKIP_REASON)
     try:
-        return subprocess.run(["dockerd", "--validate", "--config-file", str(config)], capture_output=True, text=True, check=False)  # noqa: S603, S607
+        return subprocess.run(
+            ["dockerd", "--validate", "--config-file", str(config)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )  # noqa: S603, S607
     except FileNotFoundError:
         pytest.skip(DOCKERD_SKIP_REASON)
 
@@ -596,7 +662,9 @@ class FakeDocker:
         return subprocess.CompletedProcess(command, 0, "", "")
 
 
-def test_the_bundle_is_started_with_tailscale_first_and_its_name_is_written(tmp_path: Path) -> None:
+def test_the_bundle_is_started_with_tailscale_first_and_its_name_is_written(
+    tmp_path: Path,
+) -> None:
     bundle = tmp_path / "bundle"
     bundle.mkdir()
     fi.write_secrets(bundle / "secrets", answers(tmp_path))
@@ -642,7 +710,10 @@ def test_without_a_key_a_failed_join_says_to_make_a_new_key(tmp_path: Path) -> N
     given = answers(tmp_path, tailscale_authkey="")
     fi.write_secrets(bundle / "secrets", given)
 
-    with pytest.raises(fi.InstallError, match="could not sign in to your tailnet with the saved Tailscale state") as refused:
+    with pytest.raises(
+        fi.InstallError,
+        match="could not sign in to your tailnet with the saved Tailscale state",
+    ) as refused:
         fi.start_bundle(bundle, RELEASE, given, run=TailscaleFails())
 
     assert "steps 8 to 12 of docs/private-network.md" in str(refused.value)
@@ -675,7 +746,13 @@ def test_the_installation_checks_dockers_socket_and_the_tailscale_key_before_any
     bundle = tmp_path / "bundle"
 
     with pytest.raises(Stop):
-        fi.install(answers(tmp_path), bundle, RELEASE, ROOT / "infra" / "compose.yaml", run=FakeDocker())
+        fi.install(
+            answers(tmp_path),
+            bundle,
+            RELEASE,
+            ROOT / "infra" / "compose.yaml",
+            run=FakeDocker(),
+        )
 
     assert called == ["docker socket", "tailscale key"]
     assert not (bundle / "secrets").exists()
@@ -699,22 +776,39 @@ def test_the_test_alert_goes_to_the_topic(tmp_path: Path) -> None:
 
     fi.send_test_alert("franca-abc123def456ghi7", post=lambda url, body: sent.append((url, body)))
 
-    assert sent == [("https://ntfy.sh/franca-abc123def456ghi7", b"Franca test alert. Alerts from Franca will arrive here.")]
+    assert sent == [
+        (
+            "https://ntfy.sh/franca-abc123def456ghi7",
+            b"Franca test alert. Alerts from Franca will arrive here.",
+        )
+    ]
 
 
 # --- the Python of the Franca system
 
 
-@pytest.mark.parametrize("path", [ROOT / "installer" / "linux" / "franca_install.py", ROOT / "infra" / "updater" / "franca_updater.py"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        ROOT / "installer" / "linux" / "franca_install.py",
+        ROOT / "infra" / "updater" / "franca_updater.py",
+    ],
+)
 def test_the_files_run_with_debians_python(path: Path) -> None:
     # The Franca system is Debian 13, whose python3 is 3.13. The updater's image has 3.14, and the installer imports the
     # updater's code, so neither file may use syntax that is new in 3.14.
     ast.parse(path.read_text(encoding="utf-8"), feature_version=(3, 13))
 
 
-def test_programs_are_downloaded_up_to_their_own_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_programs_are_downloaded_up_to_their_own_size_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls: list[tuple[str, int, str]] = []
-    monkeypatch.setattr(fi.fu, "http_fetch", lambda url, limit, accept: calls.append((url, limit, accept)) or b"")
+    monkeypatch.setattr(
+        fi.fu,
+        "http_fetch",
+        lambda url, limit, accept: calls.append((url, limit, accept)) or b"",
+    )
     fi.download_program(fi.COSIGN_URL)
     assert calls == [(fi.COSIGN_URL, fi.PROGRAM_MAX_BYTES, "application/octet-stream")]
 
@@ -739,7 +833,12 @@ class BackupDisk:
     input is `opens_with`, and exits with restic's code 12 otherwise. `docker volume inspect` finds the volumes in
     `volumes`. The restore answers with `restore_result`."""
 
-    def __init__(self, opens_with: str = OLD_SECRET, volumes: set[str] | None = None, restore_result: str = "restored") -> None:
+    def __init__(
+        self,
+        opens_with: str = OLD_SECRET,
+        volumes: set[str] | None = None,
+        restore_result: str = "restored",
+    ) -> None:
         self.password = opens_with
         self.volumes = volumes if volumes is not None else {"franca_app-data"}
         self.restore_result = restore_result
@@ -764,7 +863,12 @@ class BackupDisk:
             line = json.dumps({"result": self.restore_result, "message": "the reason"})
             return subprocess.CompletedProcess(command, 0 if self.restore_result == "restored" else 1, line + "\n", "")
         if "status" in command and "tailscale" in command:
-            return subprocess.CompletedProcess(command, 0, json.dumps({"Self": {"DNSName": "franca.tail1234.ts.net."}}), "")
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                json.dumps({"Self": {"DNSName": "franca.tail1234.ts.net."}}),
+                "",
+            )
         return subprocess.CompletedProcess(command, 0, "", "")
 
 
@@ -774,7 +878,9 @@ def bundle_folder(tmp_path: Path) -> Path:
     return bundle
 
 
-def test_the_existing_backup_password_is_an_optional_answer_kept_out_of_repr(tmp_path: Path) -> None:
+def test_the_existing_backup_password_is_an_optional_answer_kept_out_of_repr(
+    tmp_path: Path,
+) -> None:
     assert answers(tmp_path).backup_password == ""
     given = answers(tmp_path, backup_password=" the-old-password ")
     assert given.backup_password == "the-old-password"
@@ -796,18 +902,32 @@ def test_a_backup_folder_with_a_restic_repository_has_backups(tmp_path: Path) ->
 def test_without_backups_on_the_disk_nothing_is_checked(tmp_path: Path) -> None:
     docker = BackupDisk()
 
-    fi.check_backups(answers(tmp_path), bundle_folder(tmp_path), IMAGES["backup"], restore=False, run=docker, feed=docker.feed)
+    fi.check_backups(
+        answers(tmp_path),
+        bundle_folder(tmp_path),
+        IMAGES["backup"],
+        restore=False,
+        run=docker,
+        feed=docker.feed,
+    )
 
     assert docker.commands == []
 
 
-def test_the_typed_backup_password_is_checked_against_the_repository_on_standard_input(tmp_path: Path) -> None:
+def test_the_typed_backup_password_is_checked_against_the_repository_on_standard_input(
+    tmp_path: Path,
+) -> None:
     with_backups(tmp_path)
     bundle = bundle_folder(tmp_path)
     docker = BackupDisk()
 
     fi.check_backups(
-        answers(tmp_path, backup_password="the-old-password"), bundle, IMAGES["backup"], restore=True, run=docker, feed=docker.feed
+        answers(tmp_path, backup_password="the-old-password"),
+        bundle,
+        IMAGES["backup"],
+        restore=True,
+        run=docker,
+        feed=docker.feed,
     )
 
     run = next(command for command in docker.commands if command[:2] == ["docker", "run"])
@@ -822,7 +942,9 @@ def test_the_typed_backup_password_is_checked_against_the_repository_on_standard
     assert list(bundle.iterdir()) == []
 
 
-def test_a_wrong_backup_password_stops_the_installer_and_keeps_the_saved_one(tmp_path: Path) -> None:
+def test_a_wrong_backup_password_stops_the_installer_and_keeps_the_saved_one(
+    tmp_path: Path,
+) -> None:
     with_backups(tmp_path)
     bundle = bundle_folder(tmp_path)
     (bundle / "secrets").mkdir()
@@ -831,7 +953,12 @@ def test_a_wrong_backup_password_stops_the_installer_and_keeps_the_saved_one(tmp
     with pytest.raises(fi.InstallError, match="does not open the backups") as stopped:
         docker = BackupDisk()
         fi.check_backups(
-            answers(tmp_path, backup_password="mistyped"), bundle, IMAGES["backup"], restore=True, run=docker, feed=docker.feed
+            answers(tmp_path, backup_password="mistyped"),
+            bundle,
+            IMAGES["backup"],
+            restore=True,
+            run=docker,
+            feed=docker.feed,
         )
 
     assert "password manager" in str(stopped.value)
@@ -847,22 +974,40 @@ def test_without_a_typed_password_the_saved_one_is_checked(tmp_path: Path) -> No
     (bundle / "secrets" / "backup_password").write_text("the-old-password", encoding="utf-8")
     docker = BackupDisk()
 
-    fi.check_backups(answers(tmp_path), bundle, IMAGES["backup"], restore=False, run=docker, feed=docker.feed)
+    fi.check_backups(
+        answers(tmp_path),
+        bundle,
+        IMAGES["backup"],
+        restore=False,
+        run=docker,
+        feed=docker.feed,
+    )
 
     assert docker.passwords_seen == ["the-old-password"]
 
 
-def test_a_new_pc_without_a_typed_password_is_stopped_with_a_message(tmp_path: Path) -> None:
+def test_a_new_pc_without_a_typed_password_is_stopped_with_a_message(
+    tmp_path: Path,
+) -> None:
     with_backups(tmp_path)
     docker = BackupDisk()
 
     with pytest.raises(fi.InstallError, match="type the backup password from your password manager"):
-        fi.check_backups(answers(tmp_path), bundle_folder(tmp_path), IMAGES["backup"], restore=True, run=docker, feed=docker.feed)
+        fi.check_backups(
+            answers(tmp_path),
+            bundle_folder(tmp_path),
+            IMAGES["backup"],
+            restore=True,
+            run=docker,
+            feed=docker.feed,
+        )
 
     assert docker.commands == []
 
 
-def test_backups_on_the_disk_and_no_data_on_the_pc_need_a_choice(tmp_path: Path) -> None:
+def test_backups_on_the_disk_and_no_data_on_the_pc_need_a_choice(
+    tmp_path: Path,
+) -> None:
     # Without a restore, the backup service would back up the new empty database, and that would become the latest.
     with_backups(tmp_path)
     docker = BackupDisk(volumes=set())
@@ -889,17 +1034,39 @@ def test_an_unfinished_restore_needs_the_restore_answer_again(tmp_path: Path) ->
     docker = BackupDisk()
 
     with pytest.raises(fi.InstallError, match="did not finish putting back the latest backup"):
-        fi.check_backups(answers(tmp_path), bundle, IMAGES["backup"], restore=False, run=docker, feed=docker.feed)
+        fi.check_backups(
+            answers(tmp_path),
+            bundle,
+            IMAGES["backup"],
+            restore=False,
+            run=docker,
+            feed=docker.feed,
+        )
 
-    fi.check_backups(answers(tmp_path), bundle, IMAGES["backup"], restore=True, run=docker, feed=docker.feed)
+    fi.check_backups(
+        answers(tmp_path),
+        bundle,
+        IMAGES["backup"],
+        restore=True,
+        run=docker,
+        feed=docker.feed,
+    )
 
 
 def test_a_restore_needs_backups_on_the_disk(tmp_path: Path) -> None:
     with pytest.raises(fi.InstallError, match="no Franca backups"):
-        fi.check_backups(answers(tmp_path), bundle_folder(tmp_path), IMAGES["backup"], restore=True, run=BackupDisk())
+        fi.check_backups(
+            answers(tmp_path),
+            bundle_folder(tmp_path),
+            IMAGES["backup"],
+            restore=True,
+            run=BackupDisk(),
+        )
 
 
-def test_the_typed_backup_password_is_written_and_not_shown_again(tmp_path: Path) -> None:
+def test_the_typed_backup_password_is_written_and_not_shown_again(
+    tmp_path: Path,
+) -> None:
     folder = tmp_path / "secrets"
 
     shown = fi.write_secrets(folder, answers(tmp_path, backup_password="the-old-password"))
@@ -912,7 +1079,14 @@ def test_the_installation_checks_the_backups_before_anything_changes(tmp_path: P
     monkeypatch.setattr(fi, "check_docker_socket", lambda *_args: None)
     checked: list[tuple[str, bool]] = []
 
-    def check(_answers: fi.Answers, _bundle: Path, image: str, restore: bool, run: object, project: object = None) -> None:
+    def check(
+        _answers: fi.Answers,
+        _bundle: Path,
+        image: str,
+        restore: bool,
+        run: object,
+        project: object = None,
+    ) -> None:
         checked.append((image, restore))
         raise Stop
 
@@ -921,7 +1095,13 @@ def test_the_installation_checks_the_backups_before_anything_changes(tmp_path: P
     docker = FakeDocker()
 
     with pytest.raises(Stop):
-        fi.install(answers(tmp_path, restore_from_backup=True), bundle, RELEASE, ROOT / "infra" / "compose.yaml", run=docker)
+        fi.install(
+            answers(tmp_path, restore_from_backup=True),
+            bundle,
+            RELEASE,
+            ROOT / "infra" / "compose.yaml",
+            run=docker,
+        )
 
     assert checked == [(IMAGES["backup"], True)]
     # The images are downloaded first, so the backup image is there for the check.
@@ -946,7 +1126,9 @@ def compose_steps(docker: BackupDisk) -> list[str]:
     return steps
 
 
-def test_a_restore_puts_the_backup_back_before_the_backup_service_starts(tmp_path: Path) -> None:
+def test_a_restore_puts_the_backup_back_before_the_backup_service_starts(
+    tmp_path: Path,
+) -> None:
     bundle = bundle_folder(tmp_path)
     given = answers(tmp_path)
     fi.write_secrets(bundle / "secrets", given)
@@ -957,11 +1139,19 @@ def test_a_restore_puts_the_backup_back_before_the_backup_service_starts(tmp_pat
 
     # The app is started once, so its data volume is made, then stopped. The rest, with the backup service, is started
     # after the restore.
-    assert compose_steps(docker) == ["up tailscale", "up app", "stop app", "run restore-latest", "up"]
+    assert compose_steps(docker) == [
+        "up tailscale",
+        "up app",
+        "stop app",
+        "run restore-latest",
+        "up",
+    ]
     assert not (bundle / "secrets" / fi.RESTORE_PENDING).exists()
 
 
-def test_a_restore_that_fails_stops_the_installer_before_the_backup_service_starts(tmp_path: Path) -> None:
+def test_a_restore_that_fails_stops_the_installer_before_the_backup_service_starts(
+    tmp_path: Path,
+) -> None:
     bundle = bundle_folder(tmp_path)
     given = answers(tmp_path)
     fi.write_secrets(bundle / "secrets", given)
@@ -1003,13 +1193,25 @@ import franca_backup  # noqa: E402
 
 
 class Apt:
-    """Stands in for apt, dpkg-query and systemctl. The versions of Docker's packages change from `before` to `after`
-    when unattended-upgrade runs. A command that starts with one of `fail` exits with an error."""
+    """Stands in for apt, dpkg-query, pgrep and systemctl. The versions of Docker's packages change from `before` to
+    `after` when unattended-upgrade runs. A command that starts with one of `fail` exits with an error. `running` has
+    the number of times that pgrep finds each program. With `stopped`, Docker does not run after unattended-upgrade
+    until it is restarted."""
 
-    def __init__(self, before: dict[str, str], after: dict[str, str] | None = None, fail: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        before: dict[str, str],
+        after: dict[str, str] | None = None,
+        fail: Sequence[str] = (),
+        running: dict[str, int] | None = None,
+        stopped: bool = False,
+    ) -> None:
         self.installed = dict(before)
         self.after = dict(after if after is not None else before)
         self.fail = list(fail)
+        self.running = dict(running or {})
+        self.stopped = stopped
+        self.docker_runs = True
         self.commands: list[list[str]] = []
 
     def __call__(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
@@ -1017,7 +1219,17 @@ class Apt:
         self.commands.append(command)
         if any(" ".join(command).startswith(failing) for failing in self.fail):
             return subprocess.CompletedProcess(command, 1, "", "E: Could not get lock /var/lib/dpkg/lock-frontend\n")
+        if command[0] == "pgrep":
+            found = self.running.get(command[-1], 0) > 0
+            if found:
+                self.running[command[-1]] -= 1
+            return subprocess.CompletedProcess(command, 0 if found else 1, "4242\n" if found else "", "")
+        if command[:3] == ["systemctl", "is-active", "--quiet"]:
+            return subprocess.CompletedProcess(command, 0 if self.docker_runs else 3, "", "")
+        if command[:2] == ["systemctl", "restart"]:
+            self.docker_runs = True
         if command[0] == "unattended-upgrade":
+            self.docker_runs = not self.stopped
             self.installed = dict(self.after)
         if command[0] == "dpkg-query":
             listed = "".join(f"{name} {self.installed[name]}\n" for name in command[3:] if name in self.installed)
@@ -1025,8 +1237,14 @@ class Apt:
         return subprocess.CompletedProcess(command, 0, "", "")
 
 
-DOCKER_29_1 = {"docker-ce": "5:29.1.0-1~debian.13~trixie", "containerd.io": "2.4.1-1~debian.13~trixie"}
-DOCKER_29_2 = {"docker-ce": "5:29.2.0-1~debian.13~trixie", "containerd.io": "2.4.1-1~debian.13~trixie"}
+DOCKER_29_1 = {
+    "docker-ce": "5:29.1.0-1~debian.13~trixie",
+    "containerd.io": "2.4.1-1~debian.13~trixie",
+}
+DOCKER_29_2 = {
+    "docker-ce": "5:29.2.0-1~debian.13~trixie",
+    "containerd.io": "2.4.1-1~debian.13~trixie",
+}
 SYSTEM_NOW = datetime(2026, 12, 7, 5, 0, tzinfo=UTC)
 
 
@@ -1040,7 +1258,13 @@ def system_updates(tmp_path: Path, apt: Apt) -> tuple[fi.SystemUpdates, list[tup
         def report(self, key: str, success: bool, message: str) -> None:
             reports.append((key, success, message))
 
-    return fi.SystemUpdates(run=apt, state=fu.StatusFile(tmp_path / "system-updates.json"), monitor=Monitor()), reports
+    updates = fi.SystemUpdates(
+        run=apt,
+        state=fu.StatusFile(tmp_path / "system-updates.json"),
+        monitor=Monitor(),
+        sleep=lambda _seconds: None,
+    )
+    return updates, reports
 
 
 def test_unattended_upgrades_takes_debians_security_updates_and_docker_engine() -> None:
@@ -1061,10 +1285,15 @@ def test_the_installer_sets_up_the_nightly_system_updates(tmp_path: Path) -> Non
     installer = Path("/opt/franca-installer/franca_install.py")
 
     fi.configure_system_updates(
-        run=apt, apt_config=tmp_path / "apt" / "52franca", units_dir=tmp_path / "systemd", installer=installer, bundle=Path("/opt/franca")
+        run=apt,
+        apt_config=tmp_path / "apt" / "52franca",
+        units_dir=tmp_path / "systemd",
+        installer=installer,
+        bundle=Path("/opt/franca"),
     )
 
-    assert ["apt-get", "install", "-y", "unattended-upgrades"] in apt.commands
+    # pgrep, in procps, is used to see whether a backup or an update is running.
+    assert ["apt-get", "install", "-y", "unattended-upgrades", "procps"] in apt.commands
     assert (tmp_path / "apt" / "52franca").read_text(encoding="utf-8") == fi.UNATTENDED_UPGRADES_SETTINGS
     service = (tmp_path / "systemd" / "franca-system-updates.service").read_text(encoding="utf-8")
     assert f"ExecStart=/usr/bin/python3 {installer} --bundle-dir /opt/franca --system-updates run" in service
@@ -1075,7 +1304,13 @@ def test_the_installer_sets_up_the_nightly_system_updates(tmp_path: Path) -> Non
     assert "OnCalendar=hourly" in report
     assert apt.commands[-2:] == [
         ["systemctl", "daemon-reload"],
-        ["systemctl", "enable", "--now", "franca-system-updates.timer", "franca-system-updates-report.timer"],
+        [
+            "systemctl",
+            "enable",
+            "--now",
+            "franca-system-updates.timer",
+            "franca-system-updates-report.timer",
+        ],
     ]
 
 
@@ -1085,13 +1320,18 @@ def minutes(at: str) -> int:
 
 
 @pytest.mark.parametrize("other", [fu.DEFAULT_UPDATE_TIME, franca_backup.DEFAULT_BACKUP_TIME])
-def test_the_system_updates_run_well_after_the_nightly_update_and_backup(other: str) -> None:
+def test_the_system_updates_run_well_after_the_nightly_update_and_backup(
+    other: str,
+) -> None:
     # A restart of Docker during the update or the backup would stop them. The backup at 03:30 can take an hour with the
     # monthly restore test, and the system updates are at least 90 minutes after it.
     assert minutes(fi.SYSTEM_UPDATES_AT_UTC) - minutes(other) >= 90
 
 
-def test_docker_is_restarted_when_its_packages_changed(tmp_path: Path) -> None:
+def test_after_an_update_of_docker_the_timer_checks_that_docker_runs_and_does_not_restart_it_again(
+    tmp_path: Path,
+) -> None:
+    # The packages' own scripts restart Docker when Docker Engine or containerd is upgraded.
     apt = Apt(DOCKER_29_1, after=DOCKER_29_2)
     updates, reports = system_updates(tmp_path, apt)
 
@@ -1099,7 +1339,8 @@ def test_docker_is_restarted_when_its_packages_changed(tmp_path: Path) -> None:
 
     assert ["apt-get", "update", "--error-on=any"] in apt.commands
     assert ["unattended-upgrade"] in apt.commands
-    assert apt.commands[-1] == ["systemctl", "restart", "docker"]
+    assert apt.commands[-1] == ["systemctl", "is-active", "--quiet", "docker"]
+    assert ["systemctl", "restart", "docker"] not in apt.commands
     state = json.loads((tmp_path / "system-updates.json").read_text(encoding="utf-8"))
     assert state["result"] == "updated"
     assert "docker-ce" in state["message"]
@@ -1107,7 +1348,20 @@ def test_docker_is_restarted_when_its_packages_changed(tmp_path: Path) -> None:
     assert reports == [("nightly_system-updates", True, state["message"])]
 
 
-def test_docker_is_not_restarted_when_its_packages_did_not_change(tmp_path: Path) -> None:
+def test_docker_is_started_again_when_it_does_not_run_after_its_update(
+    tmp_path: Path,
+) -> None:
+    apt = Apt(DOCKER_29_1, after=DOCKER_29_2, stopped=True)
+    updates, _reports = system_updates(tmp_path, apt)
+
+    assert updates.run_once(SYSTEM_NOW) == "updated"
+
+    assert apt.commands[-1] == ["systemctl", "restart", "docker"]
+
+
+def test_docker_is_not_restarted_when_its_packages_did_not_change(
+    tmp_path: Path,
+) -> None:
     apt = Apt(DOCKER_29_1)
     updates, _reports = system_updates(tmp_path, apt)
 
@@ -1118,7 +1372,7 @@ def test_docker_is_not_restarted_when_its_packages_did_not_change(tmp_path: Path
 
 @pytest.mark.parametrize("failing", ["apt-get update", "unattended-upgrade", "systemctl restart docker"])
 def test_a_failed_step_is_reported_to_the_health_monitoring(tmp_path: Path, failing: str) -> None:
-    apt = Apt(DOCKER_29_1, after=DOCKER_29_2, fail=[failing])
+    apt = Apt(DOCKER_29_1, after=DOCKER_29_2, fail=[failing], stopped=True)
     updates, reports = system_updates(tmp_path, apt)
     updates.state.write(result="updated", message="", lastSucceededAt="2026-12-06T05:00:00+00:00")
 
@@ -1130,7 +1384,63 @@ def test_a_failed_step_is_reported_to_the_health_monitoring(tmp_path: Path, fail
     assert json.loads((tmp_path / "system-updates.json").read_text(encoding="utf-8"))["lastSucceededAt"] == "2026-12-06T05:00:00+00:00"
 
 
-def test_the_state_is_reported_every_hour_and_goes_stale_after_two_missed_nights(tmp_path: Path) -> None:
+@pytest.mark.parametrize("program", fi.BUSY_PROGRAMS)
+def test_the_updates_wait_while_a_backup_or_an_update_is_running(tmp_path: Path, program: str) -> None:
+    # Docker is restarted while unattended-upgrade installs a new Docker Engine, which would break off a run of the
+    # updater or the hand-over container. The processes of the containers are seen from the Franca system.
+    apt = Apt(DOCKER_29_1, after=DOCKER_29_2, running={program: 2})
+    updates, _reports = system_updates(tmp_path, apt)
+    pauses: list[float] = []
+    updates.sleep = pauses.append
+
+    assert updates.run_once(SYSTEM_NOW) == "updated"
+
+    assert pauses == [fi.BUSY_PAUSE, fi.BUSY_PAUSE]
+    looked = max(i for i, command in enumerate(apt.commands) if command[0] == "pgrep")
+    assert looked < apt.commands.index(["apt-get", "update", "--error-on=any"]) < apt.commands.index(["unattended-upgrade"])
+
+
+def test_the_updates_are_put_off_to_the_next_night_while_a_backup_or_an_update_goes_on(
+    tmp_path: Path,
+) -> None:
+    apt = Apt(DOCKER_29_1, after=DOCKER_29_2, running={"restic": fi.BUSY_CHECKS + 1})
+    updates, reports = system_updates(tmp_path, apt)
+    updates.state.write(result="updated", message="", lastSucceededAt="2026-12-06T05:00:00+00:00")
+
+    assert updates.run_once(SYSTEM_NOW) == "postponed"
+
+    assert ["unattended-upgrade"] not in apt.commands
+    state = json.loads((tmp_path / "system-updates.json").read_text(encoding="utf-8"))
+    assert "restic" in state["message"]
+    assert "next night" in state["message"]
+    assert state["lastSucceededAt"] == "2026-12-06T05:00:00+00:00"
+    # One night put off is not a failure. Two nights without a success are, through the age of the last success.
+    assert reports[-1][:2] == ("nightly_system-updates", True)
+    updates.report_state(SYSTEM_NOW + timedelta(hours=27))
+    assert reports[-1][:2] == ("nightly_system-updates", False)
+
+
+def test_a_look_at_the_running_programs_that_fails_is_reported(tmp_path: Path) -> None:
+    apt = Apt(DOCKER_29_1)
+
+    def run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        if command[0] == "pgrep":
+            raise FileNotFoundError(2, "No such file or directory", "pgrep")
+        return apt(command)
+
+    updates, reports = system_updates(tmp_path, apt)
+    updates.run = run
+
+    assert updates.run_once(SYSTEM_NOW) == "failed"
+
+    assert ["unattended-upgrade"] not in apt.commands
+    assert reports[-1][:2] == ("nightly_system-updates", False)
+    assert "pgrep" in reports[-1][2]
+
+
+def test_the_state_is_reported_every_hour_and_goes_stale_after_two_missed_nights(
+    tmp_path: Path,
+) -> None:
     updates, reports = system_updates(tmp_path, Apt(DOCKER_29_1))
     updates.run_once(SYSTEM_NOW)
 
@@ -1149,7 +1459,9 @@ def test_before_the_first_night_the_state_is_reported_as_good(tmp_path: Path) ->
     assert reports == [("nightly_system-updates", True, "No system update has run yet")]
 
 
-def test_the_reports_go_to_the_status_container_on_the_pcs_loopback_with_the_push_token(tmp_path: Path) -> None:
+def test_the_reports_go_to_the_status_container_on_the_pcs_loopback_with_the_push_token(
+    tmp_path: Path,
+) -> None:
     bundle = tmp_path / "bundle"
     (bundle / "secrets").mkdir(parents=True)
     (bundle / ".env").write_text("FRANCA_STATUS_PORT=8181\n", encoding="utf-8")
@@ -1161,7 +1473,15 @@ def test_the_reports_go_to_the_status_container_on_the_pcs_loopback_with_the_pus
     assert updates.monitor.token_file == bundle / "secrets" / "status_push_token"
 
 
-@pytest.mark.parametrize(("mode", "result", "exit_code"), [("run", "updated", 0), ("run", "failed", 1), ("report", "", 0)])
+@pytest.mark.parametrize(
+    ("mode", "result", "exit_code"),
+    [
+        ("run", "updated", 0),
+        ("run", "postponed", 0),
+        ("run", "failed", 1),
+        ("report", "", 0),
+    ],
+)
 def test_system_updates_in_the_command_line_read_no_answers(
     monkeypatch: pytest.MonkeyPatch, mode: str, result: str, exit_code: int
 ) -> None:
@@ -1175,7 +1495,11 @@ def test_system_updates_in_the_command_line_read_no_answers(
         def report_state(self, now: datetime) -> None:
             done.append("report")
 
-    monkeypatch.setattr(fi.SystemUpdates, "for_bundle", classmethod(lambda cls, bundle, state=fi.SYSTEM_UPDATES_STATE: Stub()))
+    monkeypatch.setattr(
+        fi.SystemUpdates,
+        "for_bundle",
+        classmethod(lambda cls, bundle, state=fi.SYSTEM_UPDATES_STATE: Stub()),
+    )
     monkeypatch.setattr(fi.sys, "stdin", None)
 
     assert fi.main(["--system-updates", mode]) == exit_code

@@ -64,6 +64,8 @@ class FakeCompose(fu.Compose):
         self.busy_answers: list[bool] = []
         self.waits: dict[str, int | None] = {}
         self.on_hand_over: Callable[[], None] | None = None
+        # Called with the services before each start, to see the files as they are at that moment.
+        self.on_up: Callable[[str], None] | None = None
 
     def _step(self, name: str) -> None:
         self.log.append(name)
@@ -78,6 +80,8 @@ class FakeCompose(fu.Compose):
         self._step("stop " + " ".join(services))
 
     def up(self, *services: str, wait: int | None = None) -> None:
+        if self.on_up is not None:
+            self.on_up(" ".join(services))
         self._step("up " + " ".join(services))
         self.waits[" ".join(services)] = wait
         self.stale.difference_update(services)
@@ -1516,6 +1520,62 @@ def test_the_updater_hands_over_to_a_one_off_container_after_writing_its_status(
     assert status(tmp_path)["result"] == "installed"
 
 
+def test_the_hand_over_container_runs_the_image_of_the_updater_that_is_running(tmp_path: Path) -> None:
+    # The code that replaces the updater, and puts the old one back when the new one does not start, is the code that
+    # has worked so far, so a broken new updater image cannot remove the updater that works.
+    updater, _log, _verifier = make(tmp_path, WITH_HELPERS)
+    with_helpers(tmp_path)
+    compose = fake_compose(updater)
+    compose.stale = {"updater"}
+    compose.containers = {"updater": OLD_UPDATER}
+    seen: list[dict[str, str]] = []
+
+    def hand_over() -> None:
+        seen.append(fu.EnvFile(tmp_path / ".env").read())
+        compose.stale.discard("updater")
+
+    compose.on_hand_over = hand_over
+
+    assert updater.run_once(NOW) == "installed"
+
+    assert seen[0][fu.HAND_OVER_IMAGE_KEY] == OLD_UPDATER
+    assert seen[0]["FRANCA_UPDATER_IMAGE"] == UPDATER
+
+
+def test_without_an_updater_container_the_hand_over_runs_the_updater_image_in_env(tmp_path: Path) -> None:
+    updater, _log, _verifier = make(tmp_path, fu.Release(fu.Version(1, 0, 0), {"app": APP, "caddy": CADDY}))
+    with_helpers(tmp_path)
+    fu.EnvFile(tmp_path / ".env").write({fu.HAND_OVER_IMAGE_KEY: "an image from an earlier night"})
+    fake_compose(updater).stale = {"socket-proxy"}
+
+    assert updater.run_once(NOW) == "up-to-date"
+
+    assert fu.EnvFile(tmp_path / ".env").read()[fu.HAND_OVER_IMAGE_KEY] == OLD_UPDATER
+
+
+def test_the_wait_ends_when_the_hand_over_adds_a_problem_to_a_night_that_was_partly_updated_already(tmp_path: Path) -> None:
+    updater, _log, _verifier = make(tmp_path, WITH_HELPERS, fail_on={"up backup"})
+    with_helpers(tmp_path)
+    compose = fake_compose(updater)
+    compose.stale = {"backup", "updater"}
+    compose.containers = {"backup": OLD_BACKUP, "updater": OLD_UPDATER}
+    pauses: list[float] = []
+
+    def pause(seconds: float) -> None:
+        pauses.append(seconds)
+        if len(pauses) == 3:  # the hand-over container finds its problem on the third look
+            updater._add_problem("The new updater image did not start")
+
+    updater.sleep = pause
+
+    assert updater.run_once(NOW) == "partly-updated"
+
+    # The updater waits for the hand-over container's answer instead of returning at once, while the socket proxy may be
+    # stopped, and the hand-over container's problem is kept in the status file.
+    assert pauses == [fu.HAND_OVER_PAUSE] * 3
+    assert "The new updater image did not start" in status(tmp_path)["message"]
+
+
 def test_a_hand_over_that_does_not_replace_the_updater_is_reported(tmp_path: Path) -> None:
     updater, _log, _verifier = make(tmp_path, WITH_HELPERS)
     with_helpers(tmp_path)
@@ -1615,6 +1675,35 @@ def test_an_updater_image_that_does_not_start_is_put_back_by_the_hand_over(tmp_p
     assert "Installed 1.1.0" in written["message"]
     assert "updater" in written["message"]
     assert written["lastSucceededAt"] == "2026-12-07T02:30:00+00:00"
+
+
+def test_the_problem_is_in_the_status_file_before_the_old_updater_is_started_again(tmp_path: Path) -> None:
+    # The old updater reports the status file to health monitoring as soon as it starts, so the problem has to be there
+    # by then, or the alert would wait for the next hourly report.
+    updater, log = hand_over_updater(tmp_path, fail_on={"up updater"})
+    compose = fake_compose(updater)
+    compose.stale = {"updater"}
+    seen: list[str] = []
+    compose.on_up = lambda services: seen.append(status(tmp_path)["result"])
+
+    assert updater.hand_over() == "partly-updated"
+
+    assert log == ["up updater", "up updater"]
+    assert seen == ["installed", "partly-updated"]
+    assert "The old one was started again" in status(tmp_path)["message"]
+
+
+def test_when_the_old_updater_does_not_start_either_that_is_in_the_status_file(tmp_path: Path) -> None:
+    updater, log = hand_over_updater(tmp_path, fail_on={"up updater"})
+    compose = fake_compose(updater)
+    compose.stale = {"updater"}
+    compose.on_up = lambda services: compose.fail_on.add("up updater") if log else None
+
+    assert updater.hand_over() == "partly-updated"
+
+    message = status(tmp_path)["message"]
+    assert "The new updater image did not start" in message
+    assert "Starting the old one failed too" in message
 
 
 def test_when_the_new_socket_proxy_does_not_start_the_updater_is_not_replaced(tmp_path: Path) -> None:

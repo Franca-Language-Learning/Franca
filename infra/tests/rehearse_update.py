@@ -18,7 +18,8 @@ The rehearsal:
    Docker API passes, and the proxy blocks docker exec;
 7. starts the updater's and the backup's containers, and updates to 1.3.0, which has new updater and backup images
    (story E01-018). The backup's container has to be made from the new backup image after the run, and the updater's
-   container from the new updater image, replaced by the hand-over container. The hand-over container has to be gone.
+   container from the new updater image, replaced by the hand-over container. The hand-over container has to be made
+   from the old updater image, and it has to be gone at the end.
 """
 
 import os
@@ -237,6 +238,8 @@ def main() -> int:
             checks.check(image_of(compose, "backup") == image_id(NEW_BACKUP), "the backup's container is made from the new backup image")
             replaced = image_of(compose, "updater") == image_id(NEW_UPDATER)
             checks.check(replaced, "the updater's container is made from the new updater image")
+            hand_over_image = env.read().get(fu.HAND_OVER_IMAGE_KEY)
+            checks.check(hand_over_image == UPDATER, f"the hand-over container was made from the old updater image ({hand_over_image})")
             if not replaced:
                 # The hand-over container writes its problems to the status file in the updater's volume.
                 status = compose.run(compose._compose("run", "--rm", "--no-deps", "--entrypoint", "cat", "updater", "/status/updater.json"))

@@ -86,12 +86,14 @@ def test_only_the_proxy_and_the_hand_over_container_mount_dockers_socket(compose
     assert mounting == ["socket-proxy", "updater-handover"]
 
 
-def test_the_hand_over_container_runs_the_updaters_new_image_once_and_only_when_asked_for(
+def test_the_hand_over_container_runs_the_running_updaters_image_once_and_only_when_asked_for(
     compose: dict[str, Any], hand_over: dict[str, Any]
 ) -> None:
-    # The updater writes the new image to .env before it starts the hand-over container, so the new code does the
-    # hand-over. The profile is never in COMPOSE_PROFILES, so the container is started only by `docker compose run`.
-    assert hand_over["image"] == compose["services"]["updater"]["image"]
+    # The updater writes the image of its own container to .env as FRANCA_HANDOVER_IMAGE before it starts the hand-over
+    # container. So the hand-over is done by the code that has worked so far, and a broken new updater image cannot
+    # remove the updater that works. Without that value, the image is the one built on a developer's computer, as for the
+    # updater. The profile is never in COMPOSE_PROFILES, so the container is started only by `docker compose run`.
+    assert hand_over["image"] == compose["services"]["updater"]["image"].replace("FRANCA_UPDATER_IMAGE", "FRANCA_HANDOVER_IMAGE")
     assert hand_over["profiles"] == ["handover"]
     assert hand_over["restart"] == "no"
     assert hand_over["command"] == ["python", "/app/franca_updater.py", "--hand-over"]

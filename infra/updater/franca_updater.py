@@ -16,11 +16,11 @@ Each run:
    the old version is started.
 9. After a successful run, with or without a new release, the containers of the backup, the socket proxy and the
    updater are compared with the images that the bundle names (story E01-018). The updater replaces the backup's
-   container itself, once restic is not running in it. The socket proxy and the updater cannot be replaced from inside
-   the updater: stopping the proxy cuts the updater off from Docker, and stopping the updater's container ends the
-   updater. So the status file is written first, and then a one-off container, the hand-over container, is started
-   from the updater's new image. It replaces the socket proxy and then the updater. When a new image does not start,
-   the old one is put back, and the result is "partly-updated", which health monitoring reports as a failure.
+   container itself, once restic is not running in it. The updater cannot replace the socket proxy or the updater from
+   inside its container, because it would lose its way to Docker or end halfway. So the status file is written first,
+   and then a one-off container, the hand-over container, is started from the image of the updater that is running.
+   It replaces the socket proxy and then the updater. When a new image does not start, the old one is put back, and
+   the result is "partly-updated", which health monitoring reports as a failure.
 
 The result is written to the status file whether the update worked or not, for the owner and for the health
 monitoring (story E01-010). Between runs, the updater checks every minute that the Docker API answers through the
@@ -94,6 +94,10 @@ STARTED_AFTER_THE_APP_WAIT = 120  # seconds for such a service to become healthy
 REPLACED_BY_THE_UPDATER = {"backup": "backups"}
 REPLACED_BY_THE_HAND_OVER = {"socket-proxy": "updates", "updater": "updates"}
 HAND_OVER_SERVICE = "updater-handover"
+# The .env key with the image of the hand-over container. The updater writes the image of its own container there, so
+# the hand-over is done by code that has worked so far, and a new updater image that is broken cannot remove the
+# updater that works.
+HAND_OVER_IMAGE_KEY = "FRANCA_HANDOVER_IMAGE"
 # The backup is not replaced while restic runs in it. It is looked at every 30 seconds for up to 30 minutes.
 BACKUP_PROGRAM = "restic"
 BACKUP_BUSY_CHECKS = 60
@@ -826,6 +830,8 @@ class Updater:
         if not handed_over:
             return outcome
         try:
+            running = self.compose.container_image("updater") or self.env.read().get(IMAGE_KEYS["updater"], "")
+            self.env.write({HAND_OVER_IMAGE_KEY: running})
             self.compose.start_hand_over()
         except Exception as error:  # noqa: BLE001 - reported for the owner
             return self._report(
@@ -860,11 +866,13 @@ class Updater:
 
     def _wait_for_replacement(self, outcome: str, checked: str, installed: str, latest: Version, message: str) -> str:
         """Waits for the hand-over container to replace the updater's container, which ends this process. In the
-        rehearsal, where the updater's code runs outside its container, the replacement is seen instead. When neither
-        happens in time and the hand-over container has not reported a problem, that is reported."""
+        rehearsal, where the updater's code runs outside its container, the replacement is seen instead. A problem
+        that the hand-over container adds to the status file changes its message. When none of these happens in time,
+        that is reported."""
+        written = self.status.read().get("message")
         for _pause in range(HAND_OVER_TIMEOUT // HAND_OVER_PAUSE):
             self.sleep(HAND_OVER_PAUSE)
-            if self.status.read().get("result") == PARTLY_UPDATED:
+            if self.status.read().get("message") != written:
                 return PARTLY_UPDATED
             try:
                 if not self.compose.out_of_date(["updater"]):
@@ -882,9 +890,10 @@ class Updater:
     def hand_over(self) -> str:
         """Runs in the hand-over container, which reaches Docker through its socket. Replaces the socket proxy and then
         the updater, each when its container was made from another image than the bundle names. When a new image does
-        not start, the old updater image is put back in .env and started, the problem is added to the status file, and
-        the next report to health monitoring is a failure. The socket proxy's image is named in compose.yaml, so it
-        cannot be put back here; the updater is then left as it is."""
+        not start, the problem is added to the status file, and then the old updater image is put back in .env and
+        started. The old updater reports the status file to health monitoring when it starts, so that report is a
+        failure. The socket proxy's image is named in compose.yaml, so it cannot be put back here, and the updater is
+        then left as it is."""
         self.sleep(HAND_OVER_DELAY)
         profiles = _profiles(self.env.read())
         for service in self.compose.out_of_date([s for s, profile in REPLACED_BY_THE_HAND_OVER.items() if profile in profiles]):
@@ -892,16 +901,15 @@ class Updater:
             try:
                 self.compose.up(service, wait=HELPER_WAIT)
             except Exception as error:  # noqa: BLE001 - reported for the owner
-                problem = f"The new {service} image did not start ({error})"
+                self._add_problem(f"The new {service} image did not start ({error})")
                 key = IMAGE_KEYS.get(service)
                 if key and old_image:
                     try:
                         self.env.write(self.env.read() | {key: old_image})
                         self.compose.up(service, wait=HELPER_WAIT)
-                        problem += ", so the old one was started again"
+                        self._add_problem("The old one was started again")
                     except Exception as again:  # noqa: BLE001 - reported for the owner
-                        problem += f", and starting the old one failed too: {again}"
-                self._add_problem(problem)
+                        self._add_problem(f"Starting the old one failed too: {again}")
                 return PARTLY_UPDATED
         return "handed-over"
 

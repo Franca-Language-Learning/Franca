@@ -6,6 +6,7 @@
 # (FRANCA_APP_IMAGE, FRANCA_CADDY_IMAGE, FRANCA_UPDATER_IMAGE, FRANCA_BACKUP_IMAGE, FRANCA_TAILSCALE_IMAGE and
 # FRANCA_STATUS_IMAGE), and the updater changes them (story E01-007). After an update, the updater replaces the
 # containers whose image changed, and the hand-over container replaces the socket proxy and the updater (story E01-018).
+# The updater also writes FRANCA_HANDOVER_IMAGE, the image of the hand-over container.
 # The updater and its socket proxy are in the "updates" profile, the backup is in the "backups" profile, the private
 # network is in the "tailnet" profile and health monitoring is in the "monitoring" profile. The installer switches
 # them on with COMPOSE_PROFILES=updates,backups,tailnet,monitoring.
@@ -232,21 +233,24 @@ services:
     networks: [internal, docker-api]
 
   # The hand-over container (story E01-018). The updater reaches Docker through the socket proxy and runs in its own
-  # container, so it can replace neither of them itself: stopping the proxy cuts it off from Docker, and stopping its
-  # container ends it. After an update with a new updater image, or when the socket proxy's container was made from
-  # another image than this file names, the updater writes its status and starts this one-off container with
-  # `docker compose run --detach --rm`. The container is made from the updater's new image. It waits ten seconds, then
-  # replaces the socket proxy and then the updater, each with `docker compose up --wait`. When a new image does not
-  # start, the old updater image is put back and the problem is added to the updater's status, which the updater
-  # reports to health monitoring as a failure. The container reaches Docker through its socket, because the proxy is
-  # stopped while it works, and it has no network. The updater can start a container like this through the proxy
-  # anyway (see the socket proxy above), so the updater has no more power than before.
+  # container. If it stopped the proxy, it would lose its way to Docker, and if it stopped its own container, it would
+  # end halfway, so it cannot replace either of them. After an update with a new updater image, or when the socket
+  # proxy's container was made from another image than this file names, the updater writes its status and starts this
+  # one-off container with `docker compose run --detach --rm`. The container is made from the image of the updater
+  # that is running, which the updater writes to .env as FRANCA_HANDOVER_IMAGE. So the hand-over is done by code that
+  # has worked so far, and a new updater image that is broken cannot remove the updater that works. The container
+  # waits ten seconds, then replaces the socket proxy and then the updater, each with `docker compose up --wait`. When
+  # a new image does not start, the problem is added to the updater's status, the old updater image is put back, and
+  # the updater reports the problem to health monitoring as a failure.
+  # The container reaches Docker through its socket, because the proxy is stopped while it works, and it has no
+  # network. Its command is fixed here. The updater could start a container like this through the proxy anyway (see
+  # the socket proxy above), so the updater has no more power than before.
   updater-handover:
     <<: *hardening
     mem_limit: 192m
     memswap_limit: 192m
     cpus: 0.5
-    image: ${FRANCA_UPDATER_IMAGE:-franca/updater:${FRANCA_VERSION:-0.1.0-dev}}
+    image: ${FRANCA_HANDOVER_IMAGE:-franca/updater:${FRANCA_VERSION:-0.1.0-dev}}
     profiles: [handover]
     restart: "no"
     network_mode: none

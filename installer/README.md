@@ -38,13 +38,13 @@ Without `--skip-docker`, the installer also installs unattended-upgrades, Debian
 | File | What it is |
 |---|---|
 | `/etc/apt/apt.conf.d/52franca-unattended-upgrades` | The package sources that unattended-upgrades takes updates from: Debian's security updates and point releases, and Docker's package source. apt's own update timers are switched off here |
-| `/etc/systemd/system/franca-system-updates.timer` and `.service` | At 05:00 UTC each night: `apt-get update`, `unattended-upgrade`, and a restart of Docker when Docker Engine or containerd has changed |
+| `/etc/systemd/system/franca-system-updates.timer` and `.service` | At 05:00 UTC each night: a wait while a backup or an update is running, then `apt-get update` and `unattended-upgrade`. Docker is restarted by its packages when Docker Engine or containerd is upgraded, and it is started again if it is not running after that |
 | `/etc/systemd/system/franca-system-updates-report.timer` and `.service` | Each hour: a report of the state to health monitoring |
 | `/var/lib/franca/system-updates.json` | The result of the last night |
 
 The timers run `/opt/franca-installer/franca_install.py --system-updates run` and `--system-updates report`, so running the installer again updates them too. The report goes to the status container's port on the loopback address (`FRANCA_STATUS_PORT`, 8081 by default), with the push token from the bundle's `secrets` folder. On the dashboard it is the line **System updates** in the group **Nightly**, and when the updates fail, or no night has succeeded for 50 hours, or no report has arrived for two hours, the alert *Nightly/System updates* is sent to the owner's phone.
 
-05:00 UTC is after the nightly update at 02:30 and the backup at 03:30. Docker has live restore switched on, so the containers keep running while it is restarted. `docs/package-updates.md` has the list of what is updated on the PC, and when. `infra/tests/rehearse_system_updates.py` checks the settings against Debian's and Docker's package sources in a Debian 13 container in the pipeline.
+05:00 UTC is after the nightly update at 02:30 and the backup at 03:30. If restic, cosign or Docker Compose is still running in the Franca system then, there is a wait of up to 30 minutes, and after that the updates are put off to the next night. Docker has live restore switched on, so the containers keep running while it is restarted. `docs/package-updates.md` has the list of what is updated on the PC, and when. `infra/tests/rehearse_system_updates.py` checks the settings against Debian's and Docker's package sources in a Debian 13 container in the pipeline.
 
 ## Known limits
 
@@ -54,4 +54,4 @@ The timers run `/opt/franca-installer/franca_install.py --system-updates run` an
 - The backup disk has to be NTFS. On exFAT or FAT32, Linux owners are not kept, and the installer stops with a message.
 - The owner is asked six questions. The acceptance criteria of story E01-011 name three. Two of the extra questions are the Google client ID and the backup disk letter. The question about the healthchecks.io ping address was added with story E01-012. When the backup disk has Franca backups already, there are two more: the existing backup password, and whether to put back the latest backup.
 - The updater changes image references in `.env` and not `compose.yaml`. A release that changes `compose.yaml` needs the installer to be run again. The socket proxy's image is named in `compose.yaml`, so a new socket proxy is installed in the same way.
-- The hand-over container that replaces the socket proxy and the updater after an update (story E01-018) is defined in `compose.yaml`. On a PC that was installed before that story, the installer has to be run once more before the updater can replace itself. Until then, a release with a new updater image ends with the result `partly-updated` and an alert.
+- On a PC that was installed before story E01-018, the updater that is running and its `compose.yaml` are older, so the backup, the socket proxy and the updater are not replaced after an update. The new images are written to `.env`, and they are started when the installer is run once more.

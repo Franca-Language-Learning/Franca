@@ -67,7 +67,7 @@ Each night at 02:30 UTC, the updater looks for a new release of Franca on GitHub
 
 The result is in the `updater-status` volume, in `updater.json`. Health monitoring (story E01-010) sends an alert when an update fails or is rolled back, or when a new backup, socket proxy or updater image does not start (`partly-updated`).
 
-The `updater-handover` service reaches Docker through its socket, not through the socket proxy, because the proxy is stopped while it works. It has no network, runs as the updater's user in the group that owns the socket, and is started with `docker compose run --detach --rm`, so it is removed when it has finished. The updater can start a container like that through the proxy anyway, so the updater has no more power than before.
+The `updater-handover` service reaches Docker through its socket, not through the socket proxy, because the proxy is stopped while it works. It has no network, runs as the updater's user in the group that owns the socket, and is started with `docker compose run --detach --rm`, so it is removed when it has finished. It is made from the image of the updater that is running, which the updater writes to `.env` as `FRANCA_HANDOVER_IMAGE`, so a new updater image that is broken cannot remove the updater that works. The updater can start a container like that through the proxy anyway, so the updater has no more power than before.
 
 The Franca system's own packages, and Docker Engine, are updated each night at 05:00 UTC by unattended-upgrades, which is installed by the installer (`installer/README.md`).
 
