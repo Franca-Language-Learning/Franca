@@ -104,6 +104,26 @@ def test_a_card_in_review_comes_back_when_its_predicted_recall_has_fallen_to_the
         assert fsrs.recall_probability(card, answered) > fsrs.recall_probability(card, card.due_at)
 
 
+@given(
+    history=HISTORIES,
+    early=st.integers(min_value=1, max_value=200),
+    extra=st.integers(min_value=1, max_value=200),
+    grade=st.sampled_from([memory.HARD, memory.GOOD, memory.EASY]),
+)
+def test_a_right_answer_after_a_longer_gap_makes_the_memory_more_stable(
+    history: list[tuple[timedelta, int]], early: int, extra: int, grade: int
+) -> None:
+    """The spacing effect in FSRS: the lower the predicted recall when a card in review is answered right, the more its
+    stability grows. A later answer finds a lower predicted recall."""
+    fsrs = memory.FsrsSettings()
+    card, at = play(history + [(timedelta(minutes=1), memory.EASY)], fsrs)
+    assert card.state == "review"
+    sooner = fsrs.next_state(card, grade, at + timedelta(days=early))
+    later = fsrs.next_state(card, grade, at + timedelta(days=early + extra))
+    assert sooner.stability is not None and later.stability is not None
+    assert later.stability > sooner.stability
+
+
 @given(history=HISTORIES)
 def test_a_history_is_scheduled_the_same_way_each_time(history: list[tuple[timedelta, int]]) -> None:
     """There is no random fuzz, so that a card's schedule can be worked out again from its review log."""
