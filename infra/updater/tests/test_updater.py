@@ -1660,7 +1660,7 @@ def test_a_service_is_out_of_date_when_its_container_was_made_from_another_image
     compose, commands = recorded(
         tmp_path,
         {
-            "config --images backup": f"{BACKUP}\n",
+            "config --format json backup": json.dumps({"services": {"backup": {"image": BACKUP}}}),
             "ps --all --quiet backup": "c0ffee\n",
             "inspect --format {{.Image}} c0ffee": "sha256:old\n",
             f"image inspect --format {{{{.Id}}}} {BACKUP}": "sha256:new\n",
@@ -1676,7 +1676,8 @@ def test_a_service_is_out_of_date_when_its_container_was_made_from_another_image
         "--project-name",
         "franca",
         "config",
-        "--images",
+        "--format",
+        "json",
         "backup",
     ] in commands
 
@@ -1685,7 +1686,7 @@ def test_a_service_whose_container_has_the_image_named_is_up_to_date(tmp_path: P
     compose, _commands = recorded(
         tmp_path,
         {
-            "config --images backup": f"{BACKUP}\n",
+            "config --format json backup": json.dumps({"services": {"backup": {"image": BACKUP}}}),
             "ps --all --quiet backup": "c0ffee\n",
             "inspect --format {{.Image}} c0ffee": "sha256:same\n",
             "image inspect": "sha256:same\n",
@@ -1696,7 +1697,7 @@ def test_a_service_whose_container_has_the_image_named_is_up_to_date(tmp_path: P
 
 
 def test_a_service_with_no_container_is_not_started_by_the_comparison(tmp_path: Path) -> None:
-    compose, _commands = recorded(tmp_path, {"config --images backup": f"{BACKUP}\n", "ps --all --quiet backup": ""})
+    compose, _commands = recorded(tmp_path, {"ps --all --quiet backup": ""})
 
     assert compose.out_of_date(["backup"]) == []
 
@@ -1755,3 +1756,22 @@ def test_the_wait_for_the_hand_over_goes_on_while_the_socket_proxy_is_replaced(t
     assert updater.run_once(NOW) == "installed"
 
     assert answers == []
+
+
+def test_the_image_of_a_service_is_read_without_the_images_of_the_services_it_depends_on(tmp_path: Path) -> None:
+    # `docker compose config --images updater` also prints the socket proxy's image, because the updater depends on it,
+    # so the updater looked out of date after it was replaced (seen in the update rehearsal).
+    configured = {
+        "services": {"socket-proxy": {"image": "lscr.io/linuxserver/socket-proxy@sha256:" + "5" * 64}, "updater": {"image": UPDATER}}
+    }
+    compose, _commands = recorded(
+        tmp_path,
+        {
+            "config --format json updater": json.dumps(configured),
+            "ps --all --quiet updater": "c0ffee\n",
+            "inspect --format {{.Image}} c0ffee": "sha256:new\n",
+            f"image inspect --format {{{{.Id}}}} {UPDATER}": "sha256:new\n",
+        },
+    )
+
+    assert compose.out_of_date(["updater"]) == []

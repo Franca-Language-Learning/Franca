@@ -398,7 +398,7 @@ class Compose:
             container = self._container(service)
             if container is None:
                 continue
-            named = _check(self.run(self._compose("config", "--images", service)), f"Reading the image of {service}").strip()
+            named = self._configured_image(service)
             made_from = _check(self.run(["docker", "inspect", "--format", "{{.Image}}", container]), f"Reading the container of {service}")
             wanted = self.run(["docker", "image", "inspect", "--format", "{{.Id}}", named])
             if wanted.returncode != 0 or wanted.stdout.strip() != made_from.strip():
@@ -427,6 +427,15 @@ class Compose:
     def start_hand_over(self) -> None:
         """Starts the hand-over container (HAND_OVER_SERVICE) in the background. Compose removes it when it ends."""
         _check(self.run(self._compose("run", "--detach", "--rm", "--no-deps", HAND_OVER_SERVICE)), "Starting the hand-over container")
+
+    def _configured_image(self, service: str) -> str:
+        """The image that compose.yaml with .env names for the service. `config --images` is not used, because it also
+        prints the images of the services that the service depends on."""
+        configured = _check(self.run(self._compose("config", "--format", "json", service)), f"Reading the image of {service}")
+        try:
+            return str(json.loads(configured)["services"][service]["image"])
+        except (ValueError, KeyError, TypeError) as error:
+            raise UpdateError(f"The bundle's configuration names no image for {service}: {error!r}") from error
 
     def _container(self, service: str) -> str | None:
         listed = _check(self.run(self._compose("ps", "--all", "--quiet", service)), f"Looking for the container of {service}").split()
