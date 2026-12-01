@@ -18,14 +18,16 @@ LearnerUuid = Annotated[str, Path(pattern=UUID_PATTERN, description="The learner
 # The answers of disabling and enabling, besides those for someone who is not signed in or not allowed.
 LEARNER_CHANGE_ERRORS: dict[int | str, dict[str, str]] = {
     404: {"description": "There is no learner with this UUID"},
-    409: {"description": "The learner is the owner, whose account cannot be disabled (owner-cannot-be-disabled)"},
+    409: {"description": "The learner is the owner, whose status cannot be changed (owner-cannot-be-disabled)"},
 }
 
 
 class LearnerOut(BaseModel):
     uuid: str = Field(description="The learner's UUID, by which the owner disables or enables them")
     displayName: str  # noqa: N815 (the API uses camelCase)
-    email: str | None = Field(description="The address of the learner's Google account, or null when they have none")
+    email: str | None = Field(
+        description="The address of the learner's Google account, or null when they have none. Only the owner can see it."
+    )
     role: Literal["owner", "learner"]
     status: Literal["active", "disabled"] = Field(description="A disabled learner cannot sign in")
     createdAt: Timestamp  # noqa: N815
@@ -95,9 +97,9 @@ def learner_router() -> APIRouter:
         responses={**NOT_SIGNED_IN, **OWNER_SIGN_IN_AGAIN, **LEARNER_CHANGE_ERRORS},
     )
     def disable(learnerUuid: LearnerUuid, learner: RecentlySignedInOwner) -> Response:  # noqa: N803 - the name in the URL
-        """The owner disables a learner, who then cannot sign in. All of the learner's sessions are ended at once, on
-        every device. The request is idempotent: disabling a learner who is disabled already is answered with 204. It
-        needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story E02-008."""
+        """The owner disables a learner, who then cannot sign in. The learner's sessions on all of their devices are
+        ended at once. The request is idempotent, so disabling a learner who is disabled already gets 204. It needs a
+        sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story E02-008."""
         not_built("E02-008")
 
     @router.post(
@@ -111,9 +113,8 @@ def learner_router() -> APIRouter:
     )
     def enable(learnerUuid: LearnerUuid, learner: RecentlySignedInOwner) -> Response:  # noqa: N803 - the name in the URL
         """The owner enables a learner again. The sessions that were ended when the learner was disabled stay ended,
-        so the learner signs in again. The request is idempotent: enabling a learner who is active is answered with
-        204. It needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story
-        E02-008."""
+        and the learner has to sign in again. The request is idempotent, so enabling a learner who is active gets 204.
+        It needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story E02-008."""
         not_built("E02-008")
 
     return router

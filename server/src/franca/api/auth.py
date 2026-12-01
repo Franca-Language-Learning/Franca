@@ -271,9 +271,9 @@ def auth_router(settings: Settings, oauth: OAuth | None) -> APIRouter:
         db: Db,
         learner: RecentlySignedInOwner,
     ) -> Response:
-        """The owner withdraws an open invitation, so that it cannot be used. The invitation is named by its id, so that
-        the e-mail address is not in the path or in the logs. An invitation that is accepted, withdrawn or expired is
-        answered with 404. The step needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery
+        """The owner withdraws an open invitation, so that it cannot be used. The invitation is named by its id, and
+        the e-mail address is not in the path or in the logs. A request for an invitation that is accepted, withdrawn
+        or expired gets 404. The step needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery
         token. Story E02-008."""
         not_built("E02-008")
 

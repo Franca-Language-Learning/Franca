@@ -68,12 +68,15 @@ def test_each_change_describes_its_errors(operation_id: str) -> None:
     responses = operation(operation_id)["responses"]
     assert {"404", "422"} <= set(responses)
     assert "sign-in-again" in responses["403"]["description"]
+    # A learner who is not the owner gets 403 before the id is looked up, so that ids cannot be probed.
+    assert "whatever the id" in responses["403"]["description"]
 
 
 @pytest.mark.parametrize("operation_id", ["disableLearner", "enableLearner"])
 def test_disabling_and_enabling_say_what_happens_to_the_sessions(operation_id: str) -> None:
     served = operation(operation_id)
     assert "owner-cannot-be-disabled" in served["responses"]["409"]["description"]
+    assert "status cannot be changed" in served["responses"]["409"]["description"]
     assert "idempotent" in served["description"]
     assert "sessions" in served["description"]
 
@@ -83,6 +86,7 @@ def test_the_learner_values_match_the_database() -> None:
     assert set(learner["properties"]["role"]["enum"]) == check_values("identity_learner", "role")
     assert set(learner["properties"]["status"]["enum"]) == check_values("identity_learner", "status")
     assert set(learner["required"]) == {"uuid", "displayName", "email", "role", "status", "createdAt"}
+    assert "Only the owner can see it" in learner["properties"]["email"]["description"]
 
 
 def test_an_invitation_has_an_id_and_one_of_four_statuses() -> None:
@@ -101,7 +105,8 @@ def test_each_learner_route_needs_a_signed_in_learner(database_path: Path, opera
 
 @pytest.mark.parametrize("operation_id", sorted(LEARNER_OPERATIONS))
 def test_each_learner_route_is_for_the_owner(database_path: Path, operation_id: str) -> None:
-    learner = signed_in_client(database_path, LEARNER_EMAIL)
+    # The learner signed in 20 minutes ago, so a route that checks the sign-in time first answers sign-in-again.
+    learner = signed_in_client(database_path, LEARNER_EMAIL, minutes_ago=20)
     answer = call(learner, SPEC, operation_id)
     assert answer.status_code == 403
     assert answer.json()["detail"] != "sign-in-again"
@@ -158,16 +163,29 @@ def test_a_new_invitation_has_the_id_that_the_list_gives(database_path: Path) ->
 # --- what the routes do once they are built
 
 
+SECOND_LEARNER_EMAIL = "second@example.org"
+
+
+def learner_list(client: TestClient) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = call(client, SPEC, "listLearners").json()["learners"]
+    return found
+
+
 def learners(client: TestClient) -> dict[str, dict[str, Any]]:
-    return {learner["role"]: learner for learner in call(client, SPEC, "listLearners").json()["learners"]}
+    """The learners by role, for a test with the owner and one other learner."""
+    return {learner["role"]: learner for learner in learner_list(client)}
 
 
-def test_the_list_has_the_owner_and_the_learners(database_path: Path) -> None:
+def learners_by_email(client: TestClient) -> dict[str, dict[str, Any]]:
+    return {learner["email"]: learner for learner in learner_list(client)}
+
+
+def test_the_list_has_the_owner_first_and_the_learners(database_path: Path) -> None:
     built("listLearners")
-    owner = signed_in_client(database_path)
     sign_in(client_for(database_path), database_path, LEARNER_EMAIL)
+    owner = signed_in_client(database_path)
+    assert [learner["role"] for learner in learner_list(owner)] == ["owner", "learner"]
     found = learners(owner)
-    assert set(found) == {"owner", "learner"}
     assert found["learner"]["email"] == LEARNER_EMAIL
     assert all(learner["status"] == "active" and TIMESTAMP.match(learner["createdAt"]) for learner in found.values())
 
@@ -175,16 +193,20 @@ def test_the_list_has_the_owner_and_the_learners(database_path: Path) -> None:
 def test_disabling_ends_the_learners_sessions_and_enabling_does_not_bring_them_back(database_path: Path) -> None:
     built("listLearners", "disableLearner", "enableLearner")
     owner = signed_in_client(database_path)
-    learner = signed_in_client(database_path, LEARNER_EMAIL)
-    uuid = learners(owner)["learner"]["uuid"]
+    devices = [signed_in_client(database_path, LEARNER_EMAIL) for _ in range(2)]
+    other = signed_in_client(database_path, SECOND_LEARNER_EMAIL)
+    uuid = learners_by_email(owner)[LEARNER_EMAIL]["uuid"]
     for _ in range(2):
         assert owner.post(f"/api/v1/learners/{uuid}/disable").status_code == 204
-    assert learner.get("/api/v1/me").status_code == 401
-    assert learners(owner)["learner"]["status"] == "disabled"
+    assert learners_by_email(owner)[LEARNER_EMAIL]["status"] == "disabled"
+    # The learner is enabled before their sessions are used again. A session of a disabled learner is also ended when it
+    # is used, so a /me call before enabling would not show that disabling ended the sessions at once.
     for _ in range(2):
         assert owner.post(f"/api/v1/learners/{uuid}/enable").status_code == 204
-    assert learner.get("/api/v1/me").status_code == 401
-    assert learners(owner)["learner"]["status"] == "active"
+    assert [device.get("/api/v1/me").status_code for device in devices] == [401, 401]
+    assert learners_by_email(owner)[LEARNER_EMAIL]["status"] == "active"
+    assert other.get("/api/v1/me").status_code == 200
+    assert learners_by_email(owner)[SECOND_LEARNER_EMAIL]["status"] == "active"
 
 
 @pytest.mark.parametrize("operation_id", ["disableLearner", "enableLearner"])
@@ -202,10 +224,24 @@ def test_an_unknown_learner_or_invitation_is_not_found(database_path: Path, oper
     assert call(signed_in_client(database_path), SPEC, operation_id).status_code == 404
 
 
+def invitation_statuses(owner: TestClient) -> dict[str, str]:
+    return {i["email"]: i["status"] for i in owner.get("/api/v1/invitations").json()["invitations"]}
+
+
 def test_an_invitation_is_withdrawn_by_its_id_once(database_path: Path) -> None:
     built("withdrawInvitation")
     owner = signed_in_client(database_path)
     invitation_id = owner.post("/api/v1/invitations", json={"email": "partner@example.org"}).json()["id"]
+    owner.post("/api/v1/invitations", json={"email": "friend@example.org"})
     assert owner.delete(f"/api/v1/invitations/{invitation_id}").status_code == 204
-    assert [i["status"] for i in owner.get("/api/v1/invitations").json()["invitations"]] == ["withdrawn"]
+    assert invitation_statuses(owner) == {"partner@example.org": "withdrawn", "friend@example.org": "open"}
     assert owner.delete(f"/api/v1/invitations/{invitation_id}").status_code == 404
+
+
+def test_an_accepted_invitation_cannot_be_withdrawn(database_path: Path) -> None:
+    built("withdrawInvitation")
+    sign_in(client_for(database_path), database_path, LEARNER_EMAIL)
+    owner = signed_in_client(database_path)
+    accepted = next(i["id"] for i in owner.get("/api/v1/invitations").json()["invitations"] if i["email"] == LEARNER_EMAIL)
+    assert owner.delete(f"/api/v1/invitations/{accepted}").status_code == 404
+    assert invitation_statuses(owner) == {LEARNER_EMAIL: "accepted"}

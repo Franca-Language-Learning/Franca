@@ -412,9 +412,9 @@ export interface paths {
         post?: never;
         /**
          * Withdraws an open invitation (owner only)
-         * @description The owner withdraws an open invitation, so that it cannot be used. The invitation is named by its id, so that
-         *     the e-mail address is not in the path or in the logs. An invitation that is accepted, withdrawn or expired is
-         *     answered with 404. The step needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery
+         * @description The owner withdraws an open invitation, so that it cannot be used. The invitation is named by its id, and
+         *     the e-mail address is not in the path or in the logs. A request for an invitation that is accepted, withdrawn
+         *     or expired gets 404. The step needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery
          *     token. Story E02-008.
          */
         delete: operations["withdrawInvitation"];
@@ -454,9 +454,9 @@ export interface paths {
         put?: never;
         /**
          * Disables a learner (owner only)
-         * @description The owner disables a learner, who then cannot sign in. All of the learner's sessions are ended at once, on
-         *     every device. The request is idempotent: disabling a learner who is disabled already is answered with 204. It
-         *     needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story E02-008.
+         * @description The owner disables a learner, who then cannot sign in. The learner's sessions on all of their devices are
+         *     ended at once. The request is idempotent, so disabling a learner who is disabled already gets 204. It needs a
+         *     sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story E02-008.
          */
         post: operations["disableLearner"];
         delete?: never;
@@ -477,9 +477,8 @@ export interface paths {
         /**
          * Enables a learner who was disabled (owner only)
          * @description The owner enables a learner again. The sessions that were ended when the learner was disabled stay ended,
-         *     so the learner signs in again. The request is idempotent: enabling a learner who is active is answered with
-         *     204. It needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story
-         *     E02-008.
+         *     and the learner has to sign in again. The request is idempotent, so enabling a learner who is active gets 204.
+         *     It needs a sign-in in the last 15 minutes (decision record 0006) and the anti-forgery token. Story E02-008.
          */
         post: operations["enableLearner"];
         delete?: never;
@@ -1891,7 +1890,7 @@ export interface components {
             displayName: string;
             /**
              * Email
-             * @description The address of the learner's Google account, or null when they have none
+             * @description The address of the learner's Google account, or null when they have none. Only the owner can see it.
              */
             email: string | null;
             /**
@@ -5106,7 +5105,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The learner signed in more than 15 minutes ago (sign-in-again), or is not the owner */
+            /** @description The learner is not the owner (whatever the id in the path), or signed in more than 15 minutes ago (sign-in-again) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5191,7 +5190,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The learner signed in more than 15 minutes ago (sign-in-again), or is not the owner */
+            /** @description The learner is not the owner (whatever the id in the path), or signed in more than 15 minutes ago (sign-in-again) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5205,7 +5204,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The learner is the owner, whose account cannot be disabled (owner-cannot-be-disabled) */
+            /** @description The learner is the owner, whose status cannot be changed (owner-cannot-be-disabled) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5249,7 +5248,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The learner signed in more than 15 minutes ago (sign-in-again), or is not the owner */
+            /** @description The learner is not the owner (whatever the id in the path), or signed in more than 15 minutes ago (sign-in-again) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5263,7 +5262,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The learner is the owner, whose account cannot be disabled (owner-cannot-be-disabled) */
+            /** @description The learner is the owner, whose status cannot be changed (owner-cannot-be-disabled) */
             409: {
                 headers: {
                     [name: string]: unknown;

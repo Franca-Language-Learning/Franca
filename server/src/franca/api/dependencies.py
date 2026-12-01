@@ -24,9 +24,12 @@ RECENT_SIGN_IN = timedelta(minutes=15)
 NOT_SIGNED_IN: dict[int | str, dict[str, Any]] = {401: {"description": "Not signed in"}}
 # The 403 answer in the API description of a route that needs RecentlySignedIn. The client looks for the detail sign-in-again.
 SIGN_IN_AGAIN: dict[int | str, dict[str, Any]] = {403: {"description": "The learner signed in more than 15 minutes ago (sign-in-again)"}}
-# The 403 answer of a route that needs RecentlySignedInOwner.
+# The 403 answer of a route that needs RecentlySignedInOwner. A learner who is not the owner gets 403 before an id in
+# the path is looked up, so that ids cannot be probed.
 OWNER_SIGN_IN_AGAIN: dict[int | str, dict[str, Any]] = {
-    403: {"description": "The learner signed in more than 15 minutes ago (sign-in-again), or is not the owner"}
+    403: {
+        "description": "The learner is not the owner (whatever the id in the path), or signed in more than 15 minutes ago (sign-in-again)"
+    }
 }
 
 
