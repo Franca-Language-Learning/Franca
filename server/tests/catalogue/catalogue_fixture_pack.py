@@ -1,8 +1,11 @@
 """A small loader for the round-trip test of the fixture pack (story E04-001). It is not the importer (story E03-004).
 
-load_pack() writes the YAML files of packs/fixture into the catalogue tables through the models, read_pack() reads
-them back into the shape of the pack files, and expected_pack() gives the pack files in the same shape. The shape is
-the pack files with these changes, so that two equal packs compare equal:
+The documents are taken from the pack file that the pack builder (story E03-002) writes for packs/fixture, so that
+the sanitised HTML beside each Markdown field (decision record 0009) is loaded as well. pack_file() builds it with the
+provisional answer checker and reads it back. load_pack() writes the documents of the pack file into the catalogue
+tables through the models, read_pack() reads them back into the shape of the pack files, and expected_pack() gives
+the documents of the same pack file in that shape. The shape is the pack files with these changes, so that two equal
+packs compare equal:
 
 - a value that is the default of its column or schema is left out, because the tables hold the default either way;
 - lists that the tables hold as sets (the items of an activity, the lessons a lesson returns in, the pictures of a
@@ -20,7 +23,14 @@ get a placeholder item, and their keys are returned as well.
 from __future__ import annotations
 
 import copy
+import fnmatch
+import functools
+import hashlib
+import json
+import tempfile
+import zipfile
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -89,10 +99,13 @@ from franca.catalogue import (
     VerbAuxiliary,
     VerbClass,
     VerbRule,
+    build_pack,
 )
+from franca.catalogue.answer_tests import check_answer_provisionally
 
 FIXTURE = Path(__file__).resolve().parents[3] / "packs" / "fixture"
 LOADED_AT = "2026-11-29T08:00:00.000Z"
+BUILT_AT = datetime(2026, 11, 29, 8, 0, tzinfo=UTC)
 
 # The item kind of a key that is referred to but not defined in the pack, from the middle part of the key.
 KIND_OF_TYPE = {"lexeme": "lexeme", "chunk": "chunk", "grammar": "grammar_point", "level": "course_node", "unit": "course_node"}
@@ -114,8 +127,42 @@ def read_yaml(path: Path) -> Any:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def files(folder: Path, pattern: str) -> list[Any]:
-    return [read_yaml(path) for path in sorted(folder.glob(pattern))]
+@dataclass(frozen=True)
+class PackFile:
+    """The documents of a pack file, by the path of the YAML file it was built from (grammar/niet-geen.yaml).
+    A document is copied when it is read, so a caller can change it."""
+
+    documents: dict[str, Any]
+
+    def file(self, path: str) -> Any:
+        return copy.deepcopy(self.documents[path])
+
+    def files(self, pattern: str) -> list[Any]:
+        return [copy.deepcopy(self.documents[path]) for path in sorted(self.documents) if fnmatch.fnmatchcase(path, pattern)]
+
+
+def pack_file(folder: Path) -> PackFile:
+    """The pack file that the pack builder writes for the pack folder, read back. The pack file is built once for the
+    same files with the same contents."""
+    contents = hashlib.sha256()
+    for path in sorted(path for path in folder.rglob("*") if path.is_file()):
+        contents.update(path.relative_to(folder).as_posix().encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    return _built_pack_file(folder, contents.hexdigest())
+
+
+@functools.cache
+def _built_pack_file(folder: Path, contents_sha256: str) -> PackFile:
+    # contents_sha256 is part of the cache key only, so that a folder that has been changed is built again.
+    with tempfile.TemporaryDirectory() as out_dir:
+        built = build_pack(folder, Path(out_dir), checker=check_answer_provisionally, now=BUILT_AT)
+        with zipfile.ZipFile(built.pack_file) as archive:
+            return PackFile(
+                {
+                    name.removeprefix("content/").removesuffix(".json") + ".yaml": json.loads(archive.read(name))
+                    for name in archive.namelist()
+                    if name.startswith("content/")
+                }
+            )
 
 
 def without_none(values: dict[str, Any]) -> dict[str, Any]:
@@ -222,7 +269,8 @@ class _Loader:
 def load_pack(session: Session, folder: Path = FIXTURE, *, activate: bool = True) -> Loaded:
     """Writes the pack folder into the tables, as one pack version. The version is made active at the end, unless
     activate is false, in which case it stays importing and its rows can still be changed."""
-    manifest = read_yaml(folder / "pack.yaml")
+    documents = pack_file(folder)
+    manifest = documents.file("pack.yaml")
     pack = Pack(
         language=manifest["language"],
         name_en=manifest["name_en"],
@@ -232,7 +280,7 @@ def load_pack(session: Session, folder: Path = FIXTURE, *, activate: bool = True
     )
     session.add(pack)
     session.flush()
-    media = files(folder, "media/*.yaml")
+    media = documents.files("media/*.yaml")
     # The pack builder works the distribution out from the rights of the media files (contracts/pack/README.md).
     private = any(record["rights_scope"] == "private" for record in media)
     version = PackVersion(
@@ -247,15 +295,15 @@ def load_pack(session: Session, folder: Path = FIXTURE, *, activate: bool = True
     session.add(version)
     session.flush()
     loader = _Loader(session, pack, version)
-    lexemes = files(folder, "lexicon/*.yaml")
-    chunks = files(folder, "chunks/*.yaml")
-    grammar = files(folder, "grammar/*.yaml")
-    sounds = files(folder, "sounds/*.yaml")
-    scenarios = files(folder, "scenarios/*.yaml")
-    nodes = files(folder, "course/*.node.yaml")
-    lessons = files(folder, "course/*.lesson.yaml")
-    can_dos = files(folder, "course/*.can-do.yaml")
-    strings = files(folder, "strings/*.yaml")
+    lexemes = documents.files("lexicon/*.yaml")
+    chunks = documents.files("chunks/*.yaml")
+    grammar = documents.files("grammar/*.yaml")
+    sounds = documents.files("sounds/*.yaml")
+    scenarios = documents.files("scenarios/*.yaml")
+    nodes = documents.files("course/*.node.yaml")
+    lessons = documents.files("course/*.lesson.yaml")
+    can_dos = documents.files("course/*.can-do.yaml")
+    strings = documents.files("strings/*.yaml")
 
     _define_items(loader, lexemes, chunks, grammar, sounds, scenarios, nodes, lessons, can_dos)
     _load_manifest(loader, manifest)
@@ -286,7 +334,7 @@ def load_pack(session: Session, folder: Path = FIXTURE, *, activate: bool = True
         _load_transcript(loader, record)
     for document in strings:
         _load_strings(loader, document)
-    _load_course_config(loader, read_yaml(folder / "course-config.yaml"))
+    _load_course_config(loader, documents.file("course-config.yaml"))
 
     if activate:
         version.status = "active"
@@ -649,6 +697,8 @@ def _load_grammar(loader: _Loader, points: list[dict[str, Any]]) -> None:
                     section=explanation["section"],
                     body_en_md=explanation["body_en_md"],
                     body_tl_md=explanation.get("body_tl_md"),
+                    body_en_html=explanation["body_en_html"],
+                    body_tl_html=explanation.get("body_tl_html"),
                 )
             )
         for rule in point.get("rules", []):
@@ -670,6 +720,7 @@ def _load_rule(loader: _Loader, point_key: str, rule: dict[str, Any]) -> None:
             title_tl=rule["title"]["tl"],
             title_en=rule["title"]["en"],
             why_en_md=rule.get("why_en_md"),
+            why_en_html=rule.get("why_en_html"),
             review_status=rule.get("review_status", "draft"),
         )
     )
@@ -1283,7 +1334,16 @@ def _read_grammar(reader: _Reader, row: GrammarPoint) -> dict[str, Any]:
             "review_status": row.review_status,
             "requires": requires or None,
             "explanations": [
-                without_none({"depth": e.depth, "section": e.section, "body_en_md": e.body_en_md, "body_tl_md": e.body_tl_md})
+                without_none(
+                    {
+                        "depth": e.depth,
+                        "section": e.section,
+                        "body_en_md": e.body_en_md,
+                        "body_tl_md": e.body_tl_md,
+                        "body_en_html": e.body_en_html,
+                        "body_tl_html": e.body_tl_html,
+                    }
+                )
                 for e in explanations
             ]
             or None,
@@ -1322,6 +1382,7 @@ def _read_rule(reader: _Reader, rule: Rule) -> dict[str, Any]:
             "type": rule.rule_type,
             "title": {"tl": rule.title_tl, "en": rule.title_en},
             "why_en_md": rule.why_en_md,
+            "why_en_html": rule.why_en_html,
             "review_status": rule.review_status,
             "steps": steps,
             "examples": examples or None,
@@ -1586,20 +1647,21 @@ LISTENING_DEFAULTS = {
 
 
 def expected_pack(folder: Path = FIXTURE) -> dict[str, Any]:
-    """The pack files of the folder, in the shape that read_pack() gives (see the module docstring)."""
-    manifest = read_yaml(folder / "pack.yaml")
+    """The documents of the folder's pack file, in the shape that read_pack() gives (see the module docstring)."""
+    documents = pack_file(folder)
+    manifest = documents.file("pack.yaml")
     cell_position = {cell["key"]: position for position, cell in enumerate(manifest.get("paradigm_cells", []))}
     manifest = {key: value for key, value in manifest.items() if key not in ("typology", "fonts", "reading_aids")}
     manifest["goals"] = [without_defaults(goal, {"offered": True}) for goal in manifest.get("goals", [])]
     manifest["exams"] = [without_defaults(exam, {"available": True}) for exam in manifest.get("exams", [])]
     manifest["confusable_pairs"] = [sorted(pair) for pair in manifest.get("confusable_pairs", [])]
 
-    config = read_yaml(folder / "course-config.yaml")
+    config = documents.file("course-config.yaml")
     config = {key: value for key, value in config.items() if key not in ("goals", "library", "games")}
     config["listening"] = {level: without_defaults(rule, LISTENING_DEFAULTS) for level, rule in config.get("listening", {}).items()}
 
     strings: dict[str, Any] = {"element_names": {}, "strings": {}, "glossary": []}
-    for document in files(folder, "strings/*.yaml"):
+    for document in documents.files("strings/*.yaml"):
         strings["element_names"] |= document.get("element_names", {})
         strings["strings"] |= document.get("strings", {})
         strings["glossary"] += document.get("glossary", [])
@@ -1608,15 +1670,17 @@ def expected_pack(folder: Path = FIXTURE) -> dict[str, Any]:
     return {
         "pack": manifest,
         "course_config": config,
-        "lexemes": {d["key"]: _expected_lexeme(d, cell_position) for d in files(folder, "lexicon/*.yaml")},
-        "chunks": {d["key"]: without_defaults(d, {"register": "neutral"}) for d in files(folder, "chunks/*.yaml")},
-        "grammar": {d["key"]: _expected_grammar(d) for d in files(folder, "grammar/*.yaml")},
-        "sounds": {d["key"]: _expected_sound(d) for d in files(folder, "sounds/*.yaml")},
-        "scenarios": {d["key"]: without_defaults(d, {"register": "neutral"}) for d in files(folder, "scenarios/*.yaml")},
-        "nodes": {d["key"]: d | ({"can_dos": sorted(d["can_dos"])} if "can_dos" in d else {}) for d in files(folder, "course/*.node.yaml")},
-        "lessons": {d["id"]: _expected_lesson(d) for d in files(folder, "course/*.lesson.yaml")},
-        "can_dos": {d["key"]: _expected_can_do(d) for d in files(folder, "course/*.can-do.yaml")},
-        "media": {d["sha256"]: without_defaults(d, {"synthetic_voice": False}) for d in files(folder, "media/*.yaml")},
+        "lexemes": {d["key"]: _expected_lexeme(d, cell_position) for d in documents.files("lexicon/*.yaml")},
+        "chunks": {d["key"]: without_defaults(d, {"register": "neutral"}) for d in documents.files("chunks/*.yaml")},
+        "grammar": {d["key"]: _expected_grammar(d) for d in documents.files("grammar/*.yaml")},
+        "sounds": {d["key"]: _expected_sound(d) for d in documents.files("sounds/*.yaml")},
+        "scenarios": {d["key"]: without_defaults(d, {"register": "neutral"}) for d in documents.files("scenarios/*.yaml")},
+        "nodes": {
+            d["key"]: d | ({"can_dos": sorted(d["can_dos"])} if "can_dos" in d else {}) for d in documents.files("course/*.node.yaml")
+        },
+        "lessons": {d["id"]: _expected_lesson(d) for d in documents.files("course/*.lesson.yaml")},
+        "can_dos": {d["key"]: _expected_can_do(d) for d in documents.files("course/*.can-do.yaml")},
+        "media": {d["sha256"]: without_defaults(d, {"synthetic_voice": False}) for d in documents.files("media/*.yaml")},
         "strings": strings,
     }
 

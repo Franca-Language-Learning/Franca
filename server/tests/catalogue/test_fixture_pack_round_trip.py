@@ -53,6 +53,16 @@ def test_the_fixture_pack_is_read_back_unchanged(read_back: dict[str, Any], sect
     assert read_back[section] == expected_pack()[section]
 
 
+def test_the_rule_card_html_from_the_pack_file_is_read_back(read_back: dict[str, Any]) -> None:
+    # The HTML is not in the YAML files. It is written by the pack builder (decision record 0009), so it can be read
+    # back only when the loader takes the documents from the pack file.
+    point = read_back["grammar"]["fx:grammar:niet-geen"]
+    assert point["explanations"][0]["body_en_html"] == "<p>Fixture explanation in <strong>Markdown</strong>.</p>\n"
+    assert "body_tl_html" not in point["explanations"][0]
+    assert point["explanations"][1]["body_tl_html"] == "<p>Fixture list in the target language.</p>\n"
+    assert point["rules"][0]["why_en_html"] == "<p>Fixture reason.</p>\n"
+
+
 def test_each_file_of_the_fixture_pack_is_compared() -> None:
     expected = expected_pack()
     counted = sum(len(expected[section]) for section in SECTIONS if section not in ("pack", "course_config", "strings"))

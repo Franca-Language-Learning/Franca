@@ -778,7 +778,8 @@ class GrammarPrerequisite(CatalogueBase):
 
 
 class Explanation(CatalogueBase):
-    """Explanation sections from the template, at three depths."""
+    """Explanation sections from the template, at three depths. The *_html columns have the sanitised HTML of the
+    Markdown beside them, written by the pack builder (decision record 0009)."""
 
     __tablename__ = "catalogue_explanation_v"
     __table_args__ = (
@@ -795,10 +796,13 @@ class Explanation(CatalogueBase):
     section: Mapped[str] = mapped_column(primary_key=True)
     body_en_md: Mapped[str]
     body_tl_md: Mapped[str | None]
+    body_en_html: Mapped[str]
+    body_tl_html: Mapped[str | None]
 
 
 class Rule(CatalogueBase):
-    """Rules with decision or formation steps, for example niet and geen, 't kofschip and the spelling rules."""
+    """Rules with decision or formation steps, for example niet and geen, 't kofschip and the spelling rules. why_en_html
+    is the sanitised HTML of why_en_md, written by the pack builder (decision record 0009)."""
 
     __tablename__ = "catalogue_rule_v"
     __table_args__ = (
@@ -817,6 +821,7 @@ class Rule(CatalogueBase):
     title_en: Mapped[str]
     why_en_md: Mapped[str | None]
     review_status: Mapped[str] = mapped_column(server_default=text("'draft'"))
+    why_en_html: Mapped[str | None]
 
 
 class RuleStep(CatalogueBase):

@@ -603,7 +603,7 @@ Exams a learner can name as a target. available = 0: listed as coming after this
 
 ### `catalogue_explanation_v`
 
-Explanation sections from the template, at three depths.
+Explanation sections from the template, at three depths. The *_html columns have the sanitised HTML of the Markdown beside them, as the pack builder writes it when the pack is built (decision record 0009). There is HTML in a row where there is Markdown, and nowhere else.
 
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |
@@ -613,6 +613,8 @@ Explanation sections from the template, at three depths.
 | `section` | TEXT | yes | PK |  |
 | `body_en_md` | TEXT | yes |  |  |
 | `body_tl_md` | TEXT |  |  |  |
+| `body_en_html` | TEXT | yes |  |  |
+| `body_tl_html` | TEXT |  |  |  |
 
 ### `catalogue_goal_link_v`
 
@@ -758,7 +760,7 @@ A step is an item of its own (key such as nl:grammar:niet-geen#ng-2), so a wrong
 
 ### `catalogue_rule_v`
 
-Rules with decision or formation steps, for example niet and geen, 't kofschip and the spelling rules.
+Rules with decision or formation steps, for example niet and geen, 't kofschip and the spelling rules. why_en_html is the sanitised HTML of why_en_md, written by the pack builder when the pack is built (decision record 0009). It comes after review_status because it was added to the table later.
 
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |
@@ -770,6 +772,7 @@ Rules with decision or formation steps, for example niet and geen, 't kofschip a
 | `title_en` | TEXT | yes |  |  |
 | `why_en_md` | TEXT |  |  |  |
 | `review_status` | TEXT | yes |  |  |
+| `why_en_html` | TEXT |  |  |  |
 
 ### `catalogue_scenario_v`
 
