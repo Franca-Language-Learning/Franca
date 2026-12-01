@@ -126,6 +126,8 @@ def test_the_media_file_is_described_with_the_media_type_and_cache_time_that_the
     assert "long cache time" not in operation["description"]
     head = SPEC["paths"]["/api/v1/media/{sha256}"]["head"]["responses"]["200"]
     assert {"ETag", "Cache-Control", "Accept-Ranges"} <= set(head["headers"])
+    # A 416 answer has Content-Range: bytes */<size>, so the client can ask again for a range inside the file.
+    assert "Content-Range" in operation["responses"]["416"]["headers"]
 
 
 def test_the_examples_match_their_schemas() -> None:

@@ -5949,6 +5949,11 @@ paths:
           description: There is no media file with this SHA-256
         '416':
           description: The range is outside the file
+          headers:
+            Content-Range:
+              description: bytes */<size of the file>, such as bytes */28411
+              schema:
+                type: string
         '422':
           content:
             application/json:

@@ -843,6 +843,40 @@ def test_media_in_use_has_the_photos_named_in_activities(db):
     assert {sha for (sha,) in db.execute("SELECT sha256 FROM catalogue_media_in_use")} == {"c" * 64, "d" * 64}
 
 
+def test_photos_that_are_not_sha256_strings_in_an_array_are_not_listed(db):
+    # The pack schema allows none of these, but the importer is not built yet. A NULL in catalogue_media_in_use would
+    # make a purge query with NOT IN (SELECT sha256 ...) find no files at all, without an error.
+    pack_id = make_pack(db, "fx")
+    pv = make_version(db, pack_id)
+    for no, photos in enumerate([None, "c" * 64, {"a": "c" * 64}, [1, None, ["c" * 64], "C" * 64, "c" * 63, "g" * 64]]):
+        add_activity(db, pv, pack_id, f"fx:lesson:a#odd-{no}", json.dumps({"photos": photos}))
+    assert db.execute("SELECT * FROM catalogue_version_photo").fetchall() == []
+    assert db.execute("SELECT * FROM catalogue_media_in_use").fetchall() == []
+
+
+def photo_activity(db, pv, pack_id, sha) -> None:
+    add_activity(db, pv, pack_id, "fx:lesson:a#photos", json.dumps({"variant": "audio_with_photos", "photos": [sha]}))
+
+
+def test_shareable_version_cannot_use_a_private_photo(db):
+    # A photo is named in an activity's payload and in no column, so the trigger reads catalogue_version_photo as well.
+    pack_id = make_pack(db, "fx")
+    pv = make_version(db, pack_id, distribution="shareable")
+    photo_activity(db, pv, pack_id, media(db, scope="private"))
+    with pytest.raises(sqlite3.IntegrityError, match="private media"):
+        activate(db, pv)
+
+
+def test_the_rights_of_a_photo_cannot_be_changed_after_import(db):
+    pack_id = make_pack(db, "fx")
+    pv = make_version(db, pack_id, distribution="shareable")
+    sha = media(db, scope="shareable", licence="CC0-1.0")
+    photo_activity(db, pv, pack_id, sha)
+    activate(db, pv)
+    with pytest.raises(sqlite3.IntegrityError, match="cannot be changed"):
+        db.execute("UPDATE catalogue_media_asset SET rights_scope = 'private' WHERE sha256 = ?", (sha,))
+
+
 def test_a_rule_example_focus_lies_inside_its_text(db):
     # The focus is the part of the example that the rule is about, from focus_start up to focus_end, in Unicode code
     # points of text_tl (story E03-008). SQLite's length() counts code points.

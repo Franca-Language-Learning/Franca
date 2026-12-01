@@ -458,6 +458,22 @@ def test_a_focus_that_is_empty_or_outside_its_example_is_a_problem(pack: Path, t
     assert lines_of(pack, tmp_path) == [f"{GRAMMAR} [{RULE_KEY}]: focus-outside-example at /rules/0/examples/0/focus ({detail})"]
 
 
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [(8, 12), (11, 12), (12, 18)],
+    ids=["end before the accent", "end before the accent of a letter", "start at the accent"],
+)
+def test_a_focus_that_splits_a_letter_from_its_combining_accent_is_a_problem(pack: Path, tmp_path: Path, start: int, end: int) -> None:
+    # The e of cafe is followed by U+0301, a combining acute accent, at code point 12. It would be left out of the underline, or underlined without its letter.
+    edit(pack, GRAMMAR, focus(start, end, "Fixture café geen."))
+    assert lines_of(pack, tmp_path) == [f"{GRAMMAR} [{RULE_KEY}]: focus-outside-example at /rules/0/examples/0/focus (splits a character)"]
+
+
+def test_a_focus_on_a_letter_with_its_combining_accent_is_accepted(pack: Path, tmp_path: Path) -> None:
+    edit(pack, GRAMMAR, focus(8, 13, "Fixture café geen."))
+    build(pack, tmp_path / "out")
+
+
 def test_a_focus_is_counted_in_code_points(pack: Path, tmp_path: Path) -> None:
     # The emoji is one code point and two UTF-16 code units, so the focus on geen ends at 14 and the text at 15.
     edit(pack, GRAMMAR, focus(10, 15, "Fixture \U0001f642 geen."))

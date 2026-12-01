@@ -200,3 +200,30 @@ def test_the_focus_and_photo_migration_keeps_rule_examples_and_lists_photos_in_u
         ("Fixture example.", None, None)
     ]
     assert connection.execute("SELECT sha256 FROM catalogue_media_in_use").fetchall() == [(photo,)]
+    # The triggers on media rights read the photos from 0007 on. The fixture version is shareable.
+    with connection:
+        connection.execute(
+            "INSERT INTO catalogue_media_asset (sha256, mime, byte_size, licence_code, rights_scope, added_at) "
+            "VALUES (?, 'image/webp', 3, 'owned-copy', 'private', '2026-12-01T08:00:00.000Z')",
+            (photo,),
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="private media"), connection:
+        connection.execute("UPDATE catalogue_pack_version SET status = 'active', activated_at = '2026-12-01T08:00:00.000Z'")
+    connection.close()
+
+
+def test_undoing_the_focus_migration_keeps_the_rule_examples(tmp_path: Path) -> None:
+    path = tmp_path / "franca.db"
+    db.upgrade(path, "0007")
+    add_rule(path, "<p>Fixture <strong>reason</strong></p>\n")
+    connection = sqlite3.connect(path)
+    with connection:
+        connection.execute(
+            "INSERT INTO catalogue_rule_example_v (pack_version_id, rule_item_id, example_no, text_tl, text_en, focus_start, focus_end) "
+            "VALUES (1, 2, 1, 'Fixture example.', 'Fixture example.', 8, 15)"
+        )
+    connection.close()
+    db.downgrade(path, "0006")
+    connection = sqlite3.connect(path)
+    assert connection.execute("SELECT example_no, text_tl FROM catalogue_rule_example_v").fetchall() == [(1, "Fixture example.")]
+    connection.close()

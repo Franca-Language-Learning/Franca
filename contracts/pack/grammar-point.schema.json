@@ -89,7 +89,7 @@
                 "default": false
               },
               "focus": {
-                "description": "The part of tl that the rule is about, which is underlined on the rule card. start is the first character and end the character after the last one, counted from 0 in Unicode code points. The pack builder checks that start is before end and that end is not past the end of tl.",
+                "description": "The part of tl that the rule is about, which is underlined on the rule card. start is the first character and end the character after the last one, counted from 0 in Unicode code points. The pack builder checks that start is before end and that end is not past the end of tl. Neither may be just before a combining mark, so that a letter is not split from its accent.",
                 "type": "object",
                 "required": ["start", "end"],
                 "additionalProperties": false,

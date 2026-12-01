@@ -5833,6 +5833,8 @@ export interface operations {
             /** @description The range is outside the file */
             416: {
                 headers: {
+                    /** @description bytes *\/<size of the file>, such as bytes *\/28411 */
+                    "Content-Range"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

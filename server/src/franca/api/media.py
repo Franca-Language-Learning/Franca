@@ -99,7 +99,10 @@ FILE_ANSWERS: dict[int | str, dict[str, object]] = {
     },
     403: {"description": "The signature is wrong or the link has expired. Ask for a new link with getMediaLink"},
     404: {"description": "There is no media file with this SHA-256"},
-    416: {"description": "The range is outside the file"},
+    416: {
+        "description": "The range is outside the file",
+        "headers": {"Content-Range": {"description": "bytes */<size of the file>, such as bytes */28411", "schema": {"type": "string"}}},
+    },
 }
 
 

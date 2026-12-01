@@ -39,9 +39,11 @@ listed.
      in don't. The id is in the lesson that the server gives the learner's device, and in the paths of the lesson run,
      so the learner could read the answer there before answering (decision record 0010). The detail is "accepted
      answer" or "production target <n>", the number of the target in the card's list, from 0.
-   - focus-outside-example: the focus of a rule example does not start before it ends ("empty"), or ends past the end
-     of the example's tl ("past the end"). The focus is counted in Unicode code points, which is what len() of a str
-     counts, and the end is the code point after the focus (story E03-008).
+   - focus-outside-example: the focus of a rule example does not start before it ends ("empty"), ends past the end
+     of the example's tl ("past the end"), or starts or ends just before a combining mark, so that the mark would be
+     left out of the underline or underlined without its letter ("splits a character"). The focus is counted in Unicode
+     code points, which is what len() of a str counts, and the end is the code point after the focus (story E03-008).
+     Other grapheme clusters, such as emoji joined with U+200D, are not checked.
 
 Between the stages, each file is read again with the limits of tools/validate_pack.py and checked against its schema
 again, so that the pack file has the documents that were checked. A file that is now a symlink, is over the size limit,
@@ -97,6 +99,7 @@ import re
 import stat
 import sys
 import tempfile
+import unicodedata
 import zipfile
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
@@ -492,9 +495,14 @@ def is_grammar(path: str) -> bool:
     return path.startswith("grammar/")
 
 
+def is_combining_mark(text: str, position: int) -> bool:
+    """True when the code point at position is a combining mark (Unicode category M). False at the end of the text."""
+    return position < len(text) and unicodedata.category(text[position]).startswith("M")
+
+
 def focus_problems(path: str, document: dict[str, Any]) -> Iterator[Problem]:
-    """The rule examples whose focus is empty or goes past the end of tl. The schema has made sure that start and end
-    are whole numbers, start from 0 and end from 1."""
+    """The rule examples whose focus is empty, goes past the end of tl or splits a letter from its combining mark. The
+    schema has checked that start and end are whole numbers, with start at least 0 and end at least 1."""
     for rule_index, rule in enumerate(document.get("rules", [])):
         for example_index, example in enumerate(rule.get("examples", [])):
             focus = example.get("focus")
@@ -504,6 +512,8 @@ def focus_problems(path: str, document: dict[str, Any]) -> Iterator[Problem]:
                 detail = "empty"
             elif focus["end"] > len(example["tl"]):
                 detail = "past the end"
+            elif is_combining_mark(example["tl"], focus["start"]) or is_combining_mark(example["tl"], focus["end"]):
+                detail = "splits a character"
             else:
                 continue
             place = pointer(("rules", rule_index, "examples", example_index, "focus"))
