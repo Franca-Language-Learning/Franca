@@ -15,14 +15,18 @@ The rehearsal:
 4. is offered 1.0.0 again, which is older and is not installed;
 5. starts the socket proxy and checks that it runs as a user other than root and that its health check passes;
 6. runs the updater's own container through the socket proxy: it can list the bundle's containers, its check of the
-   Docker API passes, and the proxy blocks docker exec.
+   Docker API passes, and the proxy blocks docker exec;
+7. starts the updater's and the backup's containers, and updates to 1.3.0, which has new updater and backup images
+   (story E01-018). The backup's container has to be made from the new backup image after the run, and the updater's
+   container from the new updater image, replaced by the hand-over container. The hand-over container has to be gone.
 """
 
 import os
 import subprocess
 import sys
 import tempfile
-from datetime import UTC, datetime
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from rehearsal import ROOT, Checks, build_image, check_hardened, copy_compose_file, docker_group, free_port, sh, tear_down, write_secrets
@@ -34,6 +38,11 @@ import franca_updater as fu  # noqa: E402
 PROJECT = f"franca-rehearsal-{os.getpid()}"
 CADDY = "franca/caddy:rehearsal"
 UPDATER = "franca/updater:rehearsal"
+BACKUP = "franca/backup:rehearsal"
+# The images of the release that has new updater and backup images. They are the same programs with another label, so
+# their image ids differ.
+NEW_UPDATER = "franca/updater:rehearsal-new"
+NEW_BACKUP = "franca/backup:rehearsal-new"
 
 
 def app_image(version: str) -> str:
@@ -50,7 +59,11 @@ ENV FRANCA_VERSION=1.2.0
 CMD ["python", "-c", "import sqlite3, sys; c = sqlite3.connect('/data/franca.db'); c.execute('ALTER TABLE rehearsal ADD COLUMN added_by_120 TEXT'); c.execute(\\"INSERT INTO rehearsal (note) VALUES ('written by 1.2.0')\\"); c.commit(); sys.exit(1)"]
 """
     sh("docker", "build", "--quiet", "-t", app_image("1.2.0"), "-", stdin=broken)
+    sh("docker", "build", "--quiet", "-t", app_image("1.3.0"), "-", stdin=f"FROM {app_image('1.1.0')}\nENV FRANCA_VERSION=1.3.0\n")
     build_image("updater", UPDATER)
+    build_image("backup", BACKUP)
+    for old, new in ((UPDATER, NEW_UPDATER), (BACKUP, NEW_BACKUP)):
+        sh("docker", "build", "--quiet", "-t", new, "-", stdin=f"FROM {old}\nLABEL org.franca.rehearsal=new-release\n")
 
 
 class LocalCompose(fu.Compose):
@@ -67,8 +80,8 @@ class AcceptLocalImages:
 
 
 class Offer(fu.GitHubReleases):
-    def __init__(self, version: str) -> None:
-        self.release = fu.Release(fu.Version.parse(version), {"app": app_image(version), "caddy": CADDY})
+    def __init__(self, version: str, images: dict[str, str] | None = None) -> None:
+        self.release = fu.Release(fu.Version.parse(version), {"app": app_image(version), "caddy": CADDY} | (images or {}))
 
     def latest(self) -> fu.Release:
         return self.release
@@ -91,6 +104,27 @@ def through_proxy(compose: fu.Compose, script: str) -> subprocess.CompletedProce
     return compose.run(compose._compose("--profile", "updates", "run", "--rm", "--no-deps", "--entrypoint", "sh", "updater", "-c", script))
 
 
+def image_of(compose: fu.Compose, service: str) -> str:
+    """The id of the image that the service's container was made from, or an empty string."""
+    container = compose.run(compose._compose("ps", "--all", "--quiet", service)).stdout.strip()
+    return sh("docker", "inspect", "--format", "{{.Image}}", container, check=False).stdout.strip() if container else ""
+
+
+def image_id(image: str) -> str:
+    return sh("docker", "image", "inspect", "--format", "{{.Id}}", image).stdout.strip()
+
+
+def hand_over_containers() -> str:
+    """The containers of the hand-over service that are left, running or stopped."""
+    labels = [
+        "--filter",
+        f"label=com.docker.compose.project={PROJECT}",
+        "--filter",
+        f"label=com.docker.compose.service={fu.HAND_OVER_SERVICE}",
+    ]
+    return sh("docker", "ps", "--all", "--quiet", *labels).stdout.strip()
+
+
 def add_row(compose: fu.Compose, note: str) -> None:
     script = (
         "import sqlite3; c = sqlite3.connect('/data/franca.db'); c.execute('CREATE TABLE IF NOT EXISTS rehearsal (note TEXT)'); "
@@ -110,6 +144,10 @@ def main() -> int:
         copy_compose_file(bundle)
         # The tailnet and monitoring profiles are not used here, and with no push token nothing is reported.
         key_folder = write_secrets(bundle / "secrets")
+        backups = bundle / "disk-j"
+        backups.mkdir()
+        backups.chmod(0o777)  # the backup container's user (10001) writes here, as it will on disk J:
+        (backups / ".franca-backup-disk").write_text("Franca backups\n", encoding="utf-8")  # the installer puts this here
         port = free_port()
         env = fu.EnvFile(bundle / ".env")
         env.write(
@@ -120,6 +158,10 @@ def main() -> int:
                 "FRANCA_PORT": str(port),
                 "FRANCA_SECRETS_DIR": str(key_folder),
                 "FRANCA_UPDATER_IMAGE": UPDATER,
+                "FRANCA_BACKUP_IMAGE": BACKUP,
+                "FRANCA_BACKUP_DIR": str(backups),
+                # The updater's container runs in step 7. Its nightly run is put twelve hours away from now.
+                "FRANCA_UPDATE_AT_UTC": f"{datetime.now(UTC) + timedelta(hours=12):%H:%M}",
                 "FRANCA_BUNDLE_DIR": str(bundle),
                 "FRANCA_DOCKER_GID": docker_group(),
                 "COMPOSE_PROJECT_NAME": PROJECT,
@@ -128,9 +170,9 @@ def main() -> int:
         (bundle / ".env").chmod(0o644)
         compose = LocalCompose(bundle, project_name=PROJECT)
 
-        def run_updater(offer: str) -> str:
+        def run_updater(offer: str, images: dict[str, str] | None = None) -> str:
             updater = fu.Updater(
-                releases=Offer(offer),
+                releases=Offer(offer, images),
                 verifier=AcceptLocalImages(),
                 env=env,
                 compose=compose,
@@ -179,8 +221,34 @@ def main() -> int:
             app_id = listed.stdout.strip().splitlines()[-1] if listed.stdout.strip() else "none"
             refused = through_proxy(compose, f"docker exec {app_id} true")
             checks.check(refused.returncode != 0, "the proxy blocks docker exec")
+
+            env.write({"COMPOSE_PROFILES": "updates,backups"})
+            started = compose.run(
+                compose._compose("up", "--detach", "--no-build", "--no-deps", "--wait", "--wait-timeout", "420", "updater", "backup")
+            )
+            checks.check(started.returncode == 0, "the updater's and the backup's containers start")
+            if started.returncode != 0:
+                print(started.stdout, started.stderr, sep="\n", file=sys.stderr)
+            result = run_updater("1.3.0", {"updater": NEW_UPDATER, "backup": NEW_BACKUP})
+            checks.check(result == "installed", f"1.3.0, with new updater and backup images, is installed ({result})")
+            if result != "installed":
+                print((bundle / "status" / "updater.json").read_text(encoding="utf-8"), file=sys.stderr)
+            checks.check(probe() == "1.3.0", "the health check answers with 1.3.0")
+            checks.check(image_of(compose, "backup") == image_id(NEW_BACKUP), "the backup's container is made from the new backup image")
+            checks.check(
+                image_of(compose, "updater") == image_id(NEW_UPDATER), "the updater's container is made from the new updater image"
+            )
+            healthy = compose.run(compose._compose("ps", "--format", "{{.Health}}", "updater")).stdout.strip()
+            checks.check(healthy == "healthy", f"the new updater's container is healthy ({healthy or 'no container'})")
+            deadline = time.monotonic() + 30
+            while hand_over_containers() and time.monotonic() < deadline:
+                time.sleep(1)
+            checks.check(not hand_over_containers(), "the hand-over container is removed when it ends")
         finally:
             tear_down(compose._compose(), show_logs=bool(checks.failures))
+            # The files written by the backup container's user are removed by root in a container, so the temporary
+            # folder can be removed.
+            sh("docker", "run", "--rm", "--user", "0", "--entrypoint", "rm", "-v", f"{backups}:/b", BACKUP, "-rf", "/b/restic", check=False)
     return checks.exit_code()
 
 

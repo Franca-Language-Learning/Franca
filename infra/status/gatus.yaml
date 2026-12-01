@@ -6,12 +6,13 @@
 # Tailscale name.
 #
 # The app, the web server and the sign-in path are checked every minute, and an alert is sent after three failures in a
-# row. The updater and the backup report their state to the external endpoints after each run and every hour, and the
-# updater reports whether it can reach Docker through the socket proxy every minute. The state is a failure
-# when the last run failed or the last success is too old (26 hours, or 32 days for the restore test). An alert is sent
-# at once for a failure, and when no report arrives for two hours, which means the updater or the backup has stopped.
-# Gatus forgets the time of the last report when it restarts, so the age of the last success is worked out by the
-# updater and the backup, not by the heartbeat.
+# row. The updater, the backup and the system updates report their state to the external endpoints after each run and
+# every hour, and the updater reports whether it can reach Docker through the socket proxy every minute. The state is
+# a failure when the last run failed or the last success is too old (26 hours, 50 hours for the system updates, or 32
+# days for the restore test). An alert is sent at once for a failure, and when no report arrives for two hours, which
+# means the updater, the backup or the timer of the system updates has stopped. Gatus forgets the time of the last
+# report when it restarts, so the age of the last success is worked out by the programs that report, not by the
+# heartbeat.
 
 web:
   port: 8080
@@ -154,3 +155,17 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
         description: The monthly restore test failed, is overdue, or the backup has stopped.
+
+  # The security updates of the Franca system and of Docker Engine (story E01-018). A systemd timer in the Franca
+  # system, outside the bundle, reports through the status container's port on the PC's loopback address: after each
+  # night's run at 05:00 UTC, and every hour.
+  - name: System updates
+    group: Nightly
+    token: ${STATUS_PUSH_TOKEN}
+    heartbeat:
+      interval: 2h
+    alerts:
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+        description: The security updates of the Franca system failed, have not succeeded for two nights, or the timer has stopped.

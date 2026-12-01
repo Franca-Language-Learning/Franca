@@ -122,11 +122,12 @@ def test_tailscale_is_checked_on_an_address_the_tailnet_cannot_reach(gatus: dict
     assert "127.0.0.1" not in entrypoint
 
 
-@pytest.mark.parametrize("name", ["Update", "Backup", "Restore test"])
+@pytest.mark.parametrize("name", ["Update", "Backup", "Restore test", "System updates"])
 def test_the_nightly_jobs_report_and_a_missed_report_is_an_alert(gatus: dict[str, Any], name: str) -> None:
     job = external(gatus, name)
     assert job["token"] == "${STATUS_PUSH_TOKEN}"  # noqa: S105 - the name of a variable, not a token
-    # The updater and the backup report every hour, so two hours without a report means that one of them has stopped.
+    # The updater, the backup and the system updates' timer (story E01-018) report every hour, so two hours without a
+    # report means that one of them has stopped.
     assert job["heartbeat"]["interval"] == "2h"
     assert [alert["type"] for alert in job["alerts"]] == ["ntfy"]
     assert job["alerts"][0]["failure-threshold"] == 1
@@ -213,3 +214,11 @@ def test_a_bad_heartbeat_setting_turns_the_heartbeat_off_and_leaves_gatus_runnin
     heartbeat_part = script[script.index('HEARTBEAT_URL="$(read_optional_secret') : script.index("export ")]
     assert "fail " not in heartbeat_part
     assert "franca-status: the heartbeat is off:" in heartbeat_part
+
+
+def test_the_system_updates_report_to_the_key_that_the_installer_uses(gatus: dict[str, Any]) -> None:
+    # Gatus makes the key from the group and the name: lower case, with a hyphen for each space.
+    job = external(gatus, "System updates")
+    assert job["group"] == "Nightly"
+    installer = (INFRA.parent / "installer" / "linux" / "franca_install.py").read_text(encoding="utf-8")
+    assert 'SYSTEM_UPDATES_KEY = "nightly_system-updates"' in installer

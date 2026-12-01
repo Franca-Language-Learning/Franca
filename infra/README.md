@@ -63,8 +63,13 @@ Each night at 02:30 UTC, the updater looks for a new release of Franca on GitHub
 3. The images are downloaded and the app is stopped. A copy of the database is saved in the `snapshots` folder of the app's volume, and the last five copies are kept.
 4. The references to the new images are written to `.env`, and the app and Caddy are started. The app brings the database up to date when it starts.
 5. If the new version does not answer the health check within three minutes, the old version and the copy of the database are put back.
+6. New images of Tailscale and Gatus are started. Then the containers of the backup, the socket proxy and the updater are compared with the images in `.env` and `compose.yaml`, and a container that was made from another image is replaced (story E01-018). The backup is replaced by the updater once restic is not running in it. The socket proxy and the updater are replaced by a one-off container, `updater-handover`, which the updater starts after it has written its status. This step is made after a night with no new release too. `docs/package-updates.md` has the order and what happens when a new image does not start.
 
-The result is in the `updater-status` volume, in `updater.json`. Health monitoring (story E01-010) sends an alert when an update fails or is rolled back.
+The result is in the `updater-status` volume, in `updater.json`. Health monitoring (story E01-010) sends an alert when an update fails or is rolled back, or when a new backup, socket proxy or updater image does not start (`partly-updated`).
+
+The `updater-handover` service reaches Docker through its socket, not through the socket proxy, because the proxy is stopped while it works. It has no network, runs as the updater's user in the group that owns the socket, and is started with `docker compose run --detach --rm`, so it is removed when it has finished. The updater can start a container like that through the proxy anyway, so the updater has no more power than before.
+
+The Franca system's own packages, and Docker Engine, are updated each night at 05:00 UTC by unattended-upgrades, which is installed by the installer (`installer/README.md`).
 
 The updater reaches Docker only through the socket proxy. Calls about containers, images, networks and volumes, and calls to start and stop containers, are let through the proxy. Exec, build, swarm, plugin, secret and system calls are blocked. There is no check on what a new container can reach, so someone who took control of the updater could still start a container with access to the PC. For that reason the updater's image is signed and checked in the same way as the app's images.
 

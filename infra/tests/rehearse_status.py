@@ -9,7 +9,8 @@ The rehearsal:
 2. checks that Gatus reports the app, the web server, the sign-in page and the API behind the sign-in as healthy,
    and that the HTTPS and Tailscale checks are off while there is no Tailscale name;
 3. checks that a report from a nightly job is accepted with the push token and refused without it;
-4. reports a failed update and checks that an alert reaches the stand-in for ntfy, on the owner's topic;
+4. reports a failed update, and failed system updates as the timer in the Franca system does (story E01-018), and
+   checks that the alerts reach the stand-in for ntfy, on the owner's topic;
 5. stops the app and checks that an alert is sent after three failed checks;
 6. checks that the start script refuses a topic that could change Gatus's configuration, and that a ping address
    that is not a plain web address turns the heartbeat off without stopping Gatus or showing the address;
@@ -28,6 +29,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +49,10 @@ from rehearsal import (
 )
 
 sys.path.insert(0, str(ROOT / "infra" / "backup"))
+sys.path[:0] = [str(ROOT / "installer" / "linux"), str(ROOT / "infra" / "updater")]
 import franca_backup  # noqa: E402 - the backup's own code sends the reports in this rehearsal
+import franca_install  # noqa: E402 - and the installer's code sends the report of the system updates
+import franca_updater  # noqa: E402
 
 PROJECT = f"franca-status-rehearsal-{os.getpid()}"
 APP = "franca/app:rehearsal-status"
@@ -207,6 +212,18 @@ def main() -> int:
             checks.check(
                 wait_for(lambda: any(a.get("topic") == TOPIC and "Update" in a.get("title", "") for a in alerts()), 60),
                 "an alert about the failed update reaches ntfy on the owner's topic",
+            )
+
+            # The timer of the system updates reports from the Franca system to the same port on the loopback address.
+            state = franca_updater.StatusFile(Path(folder) / "system-updates.json")
+            state.write(result="failed", message="rehearsal: Installing the updates failed")
+            system_updates = franca_install.SystemUpdates(
+                run=franca_install.run_command, state=state, monitor=franca_updater.Monitor(base, key_folder / "status_push_token")
+            )
+            system_updates.report_state(datetime.now(UTC))
+            checks.check(
+                wait_for(lambda: any(a.get("topic") == TOPIC and "System updates" in a.get("title", "") for a in alerts()), 60),
+                "an alert about failed system updates reaches ntfy on the owner's topic",
             )
 
             sh(*compose, "stop", "app")

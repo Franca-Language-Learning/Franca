@@ -14,6 +14,13 @@ Each run:
 7. The app has to answer the health check with the new version number within the time allowed.
 8. If anything after step 5 fails, the app is stopped, the snapshot is put back, the old .env is written again and
    the old version is started.
+9. After a successful run, with or without a new release, the containers of the backup, the socket proxy and the
+   updater are compared with the images that the bundle names (story E01-018). The updater replaces the backup's
+   container itself, once restic is not running in it. The socket proxy and the updater cannot be replaced from inside
+   the updater: stopping the proxy cuts the updater off from Docker, and stopping the updater's container ends the
+   updater. So the status file is written first, and then a one-off container, the hand-over container, is started
+   from the updater's new image. It replaces the socket proxy and then the updater. When a new image does not start,
+   the old one is put back, and the result is "partly-updated", which health monitoring reports as a failure.
 
 The result is written to the status file whether the update worked or not, for the owner and for the health
 monitoring (story E01-010). Between runs, the updater checks every minute that the Docker API answers through the
@@ -57,8 +64,8 @@ VERSION_PATTERN = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 # 450 kB, under the 1 MB limit of http_fetch.
 RELEASES_LISTED = 10
 # The .env keys that name each image. A release has to have the app and caddy images; they are started at once. New
-# updater and backup images are checked and written to .env too, and are used from the next start of the bundle. New
-# tailscale and status images are started after the app is healthy (STARTED_AFTER_THE_APP).
+# tailscale and status images are started after the app is healthy (STARTED_AFTER_THE_APP). New backup and updater
+# images are started after that (REPLACED_BY_THE_UPDATER and REPLACED_BY_THE_HAND_OVER).
 IMAGE_KEYS = {
     "app": "FRANCA_APP_IMAGE",
     "caddy": "FRANCA_CADDY_IMAGE",
@@ -79,6 +86,31 @@ REPORT_EVERY = timedelta(hours=1)
 # to be on: the private network (story E01-009), which faces the tailnet, and health monitoring (story E01-010).
 STARTED_AFTER_THE_APP = {"tailscale": "tailnet", "status": "monitoring"}
 STARTED_AFTER_THE_APP_WAIT = 120  # seconds for such a service to become healthy
+# The containers that are compared with the images that the bundle names after each successful run (story E01-018),
+# each with the Compose profile that has to be on. The updater replaces the backup's container itself. The socket
+# proxy and the updater are replaced by the hand-over container, in this order, because the updater reaches Docker
+# through the proxy and runs in its own container. The socket proxy's image is named in compose.yaml, so a new one
+# comes with a new compose.yaml from the installer.
+REPLACED_BY_THE_UPDATER = {"backup": "backups"}
+REPLACED_BY_THE_HAND_OVER = {"socket-proxy": "updates", "updater": "updates"}
+HAND_OVER_SERVICE = "updater-handover"
+# The backup is not replaced while restic runs in it. It is looked at every 30 seconds for up to 30 minutes.
+BACKUP_PROGRAM = "restic"
+BACKUP_BUSY_CHECKS = 60
+BACKUP_BUSY_PAUSE = 30  # seconds
+# Seconds for a new backup container to become healthy. Its health check runs every five minutes, and compose.yaml
+# from before story E01-018 has no shorter first check.
+BACKUP_WAIT = 420
+# Seconds for a new socket proxy or updater container to become healthy, in the hand-over container.
+HELPER_WAIT = 180
+# Seconds that the hand-over container waits before it starts, so that the run that started it can finish. The
+# updater that started it waits for its own replacement for up to HAND_OVER_TIMEOUT, looking every HAND_OVER_PAUSE.
+HAND_OVER_DELAY = 10
+HAND_OVER_TIMEOUT = HAND_OVER_DELAY + 2 * HELPER_WAIT + 60
+HAND_OVER_PAUSE = 10
+# The result of a run that installed a release, or found none, but could not start a new image of the backup, the
+# socket proxy or the updater. It is not a success, so health monitoring sends an alert.
+PARTLY_UPDATED = "partly-updated"
 # Without a successful run for this long, the state reported to health monitoring is a failure.
 STALE_AFTER = timedelta(hours=26)
 VERSION_KEY = "FRANCA_VERSION"
@@ -356,6 +388,49 @@ class Compose:
         """Starts the services. With wait, Compose waits up to that many seconds until they are healthy."""
         waiting = ["--wait", "--wait-timeout", str(wait)] if wait else []
         _check(self.run(self._compose("up", "--detach", "--no-build", "--no-deps", *waiting, *services)), "Starting " + ", ".join(services))
+
+    def out_of_date(self, services: Sequence[str]) -> list[str]:
+        """The services, of those given and in the same order, whose container was made from another image than the
+        one the bundle names now (compose.yaml with .env). A service with no container is not counted: this comparison
+        replaces containers, it does not add them. An image that is not on the PC counts as another image."""
+        found: list[str] = []
+        for service in services:
+            container = self._container(service)
+            if container is None:
+                continue
+            named = _check(self.run(self._compose("config", "--images", service)), f"Reading the image of {service}").strip()
+            made_from = _check(self.run(["docker", "inspect", "--format", "{{.Image}}", container]), f"Reading the container of {service}")
+            wanted = self.run(["docker", "image", "inspect", "--format", "{{.Id}}", named])
+            if wanted.returncode != 0 or wanted.stdout.strip() != made_from.strip():
+                found.append(service)
+        return found
+
+    def container_image(self, service: str) -> str | None:
+        """The image reference that the service's container was made with, or None when it has no container. It is
+        written back to .env when a new image does not start."""
+        container = self._container(service)
+        if container is None:
+            return None
+        reference = self.run(["docker", "inspect", "--format", "{{.Config.Image}}", container])
+        if reference.returncode != 0:
+            return None
+        return reference.stdout.strip() or None
+
+    def busy(self, service: str, program: str) -> bool:
+        """Whether the program is running in the service's container."""
+        listed = self.run(self._compose("top", service))
+        if listed.returncode != 0:
+            return False
+        processes = listed.stdout.splitlines()[1:]  # the first line has the column names
+        return any(Path(word).name == program for process in processes for word in process.split())
+
+    def start_hand_over(self) -> None:
+        """Starts the hand-over container (HAND_OVER_SERVICE) in the background. Compose removes it when it ends."""
+        _check(self.run(self._compose("run", "--detach", "--rm", "--no-deps", HAND_OVER_SERVICE)), "Starting the hand-over container")
+
+    def _container(self, service: str) -> str | None:
+        listed = _check(self.run(self._compose("ps", "--all", "--quiet", service)), f"Looking for the container of {service}").split()
+        return listed[0] if listed else None
 
     def run_in_app(self, script: str) -> None:
         """Runs Python in a one-off container of the app image, with the database volume, while the app is stopped."""
@@ -683,7 +758,7 @@ class Updater:
         except Exception as error:  # noqa: BLE001 - any failure to read the release changes nothing
             return self._report("check-failed", checked, old_version, None, str(error))
         if release.version <= newest_ever:
-            return self._report("up-to-date", checked, old_version, release.version, "No newer release")
+            return self._replace_helpers("up-to-date", checked, old_version, release.version, "No newer release")
         try:
             for image in release.images.values():
                 self.verifier.verify(image, release.version)
@@ -707,15 +782,130 @@ class Updater:
         if self.high_water is not None:
             self.high_water.raise_to(release.version)
         message = f"Installed {release.version}; snapshot {snapshot}" + self._start_new_images(old, new)
-        return self._report("installed", checked, str(release.version), release.version, message)
+        return self._replace_helpers("installed", checked, str(release.version), release.version, message)
+
+    def _replace_helpers(self, result: str, checked: str, installed: str, latest: Version, message: str) -> str:
+        """Replaces the containers of the backup, the socket proxy and the updater that were made from another image
+        than the one the bundle names, after a successful run (story E01-018). The backup is replaced here. The socket
+        proxy and the updater are replaced by the hand-over container, which is started after the status file is
+        written, because it stops this container. Returns the result, which is PARTLY_UPDATED when a new image did not
+        start."""
+        problems = ""
+        notes = ""
+        handed_over: list[str] = []
+        try:
+            profiles = _profiles(self.env.read())
+            for service in self.compose.out_of_date([s for s, profile in REPLACED_BY_THE_UPDATER.items() if profile in profiles]):
+                problem, note = self._replace_backup(service)
+                problems += problem
+                notes += note
+            handed_over = self.compose.out_of_date([s for s, profile in REPLACED_BY_THE_HAND_OVER.items() if profile in profiles])
+        except Exception as error:  # noqa: BLE001 - the run's own result is kept, and the problem is reported
+            problems += f". The containers of the backup, the socket proxy and the updater could not be compared with the bundle: {error}"
+        if handed_over:
+            notes += f". The hand-over container replaces the {' and the '.join(handed_over)} with the new image"
+        outcome = PARTLY_UPDATED if problems else result
+        message += notes + problems
+        self._report(outcome, checked, installed, latest, message)
+        if not handed_over:
+            return outcome
+        try:
+            self.compose.start_hand_over()
+        except Exception as error:  # noqa: BLE001 - reported for the owner
+            return self._report(
+                PARTLY_UPDATED, checked, installed, latest, f"{message}. The hand-over container could not be started: {error}"
+            )
+        if "updater" in handed_over:
+            return self._wait_for_replacement(outcome, checked, installed, latest, message)
+        return outcome
+
+    def _replace_backup(self, service: str) -> tuple[str, str]:
+        """Replaces the backup's container once restic is not running in it. If the new image does not start, the image
+        of the old container is written to .env again and started. Returns a problem and a note for the status message;
+        each may be empty."""
+        for _check_number in range(BACKUP_BUSY_CHECKS):
+            if not self.compose.busy(service, BACKUP_PROGRAM):
+                break
+            self.sleep(BACKUP_BUSY_PAUSE)
+        else:
+            return "", f". The {service} was still running, so its new image is started at the next run"
+        key = IMAGE_KEYS[service]
+        old_image = self.compose.container_image(service)
+        try:
+            self.compose.up(service, wait=BACKUP_WAIT)
+        except Exception as error:  # noqa: BLE001 - the update is kept and the old image is put back
+            try:
+                self.env.write(self.env.read() | ({key: old_image} if old_image else {}))
+                self.compose.up(service, wait=BACKUP_WAIT)
+            except Exception as again:  # noqa: BLE001 - reported for the owner
+                return f". The new {service} image did not start ({error}), and starting the old one failed too: {again}", ""
+            return f". The new {service} image did not start ({error}), so the old one was started again", ""
+        return "", f". The {service} was started with its new image"
+
+    def _wait_for_replacement(self, outcome: str, checked: str, installed: str, latest: Version, message: str) -> str:
+        """Waits for the hand-over container to replace the updater's container, which ends this process. In the
+        rehearsal, where the updater's code runs outside its container, the replacement is seen instead. When neither
+        happens in time and the hand-over container has not reported a problem, that is reported."""
+        for _pause in range(HAND_OVER_TIMEOUT // HAND_OVER_PAUSE):
+            self.sleep(HAND_OVER_PAUSE)
+            if self.status.read().get("result") == PARTLY_UPDATED:
+                return PARTLY_UPDATED
+            try:
+                if not self.compose.out_of_date(["updater"]):
+                    return outcome
+            except UpdateError:
+                continue  # Docker cannot be reached while the hand-over container replaces the socket proxy
+        return self._report(
+            PARTLY_UPDATED,
+            checked,
+            installed,
+            latest,
+            f"{message}. The hand-over container did not replace the updater within {HAND_OVER_TIMEOUT} seconds",
+        )
+
+    def hand_over(self) -> str:
+        """Runs in the hand-over container, which reaches Docker through its socket. Replaces the socket proxy and then
+        the updater, each when its container was made from another image than the bundle names. When a new image does
+        not start, the old updater image is put back in .env and started, the problem is added to the status file, and
+        the next report to health monitoring is a failure. The socket proxy's image is named in compose.yaml, so it
+        cannot be put back here; the updater is then left as it is."""
+        self.sleep(HAND_OVER_DELAY)
+        profiles = _profiles(self.env.read())
+        for service in self.compose.out_of_date([s for s, profile in REPLACED_BY_THE_HAND_OVER.items() if profile in profiles]):
+            old_image = self.compose.container_image(service)
+            try:
+                self.compose.up(service, wait=HELPER_WAIT)
+            except Exception as error:  # noqa: BLE001 - reported for the owner
+                problem = f"The new {service} image did not start ({error})"
+                key = IMAGE_KEYS.get(service)
+                if key and old_image:
+                    try:
+                        self.env.write(self.env.read() | {key: old_image})
+                        self.compose.up(service, wait=HELPER_WAIT)
+                        problem += ", so the old one was started again"
+                    except Exception as again:  # noqa: BLE001 - reported for the owner
+                        problem += f", and starting the old one failed too: {again}"
+                self._add_problem(problem)
+                return PARTLY_UPDATED
+        return "handed-over"
+
+    def _add_problem(self, problem: str) -> None:
+        """Adds a problem of the hand-over to the status file of the run that started it, as a PARTLY_UPDATED result."""
+        state = self.status.read()
+        line = state | {"result": PARTLY_UPDATED, "message": f"{state.get('message', 'The hand-over')}. {problem}"}
+        print(json.dumps(line), flush=True)
+        try:
+            self.status.write(**line)
+        except OSError as error:
+            print(json.dumps({"result": "status-not-written", "message": str(error)}), flush=True)
 
     def _start_new_images(self, old: dict[str, str], new: dict[str, str]) -> str:
         """Start the new tailscale and status images once the app is healthy, for the profiles that are on.
 
-        The tailscale container faces the tailnet, so its update is not left for the next start of the bundle. If a
+        The tailscale container faces the tailnet, so its new image is started straight away. If a
         new image does not start, the old one is put back and started. Returns notes for the status message, or an
         empty string."""
-        profiles = {profile.strip() for profile in old.get("COMPOSE_PROFILES", "").split(",")}
+        profiles = _profiles(old)
         notes = ""
         for service, profile in STARTED_AFTER_THE_APP.items():
             key = IMAGE_KEYS[service]
@@ -839,6 +1029,11 @@ class Updater:
             print(json.dumps({"result": "restore-check-answer-not-written", "message": str(error)}), flush=True)
 
 
+def _profiles(values: Mapping[str, str]) -> set[str]:
+    """The Compose profiles that are on, from COMPOSE_PROFILES in .env."""
+    return {profile.strip() for profile in values.get("COMPOSE_PROFILES", "").split(",") if profile.strip()}
+
+
 # The ids that the backup writes in its requests (franca_backup.Backup.check_app_on), and the most a request file may
 # hold. Anything else in the shared folder is ignored.
 REQUEST_ID_PATTERN = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00-[0-9a-f]{8}", re.ASCII)
@@ -945,6 +1140,8 @@ def from_environment(environ: Mapping[str, str]) -> Updater:
 
 def main(argv: Sequence[str] = sys.argv[1:], environ: Mapping[str, str] = os.environ) -> int:
     updater = from_environment(environ)
+    if "--hand-over" in argv:
+        return 0 if updater.hand_over() == "handed-over" else 1
     if "--once" in argv:
         result = updater.run_once(datetime.now(UTC))
         return 0 if result in SUCCESSFUL_RESULTS else 1

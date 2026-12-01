@@ -73,6 +73,71 @@ The container images are built and scanned with Grype in the pipeline. A finding
 
 When a finding does not apply to Franca and the fix is not released yet, it can be ignored in `.grype.yaml`, with a comment that says why it does not apply. A rule names the package version, so it stops applying when the package is updated. Remove a rule when the fixed version is in the image.
 
+## Updates on the owner's PC
+
+The parts of Franca on the owner's PC are updated without anything for the owner to do (story E01-018). The times are in UTC. In the Netherlands, 02:30 UTC is 03:30 in winter and 04:30 in summer, and 05:00 UTC is 06:00 in winter and 07:00 in summer.
+
+| What is updated | When | How |
+|---|---|---|
+| The app, the web server (Caddy), the private network (Tailscale) and health monitoring (Gatus) | 02:30, when there is a new release | By the updater, as described in `infra/README.md` under "Updates" |
+| The backup container | Straight after the app, when the release has a new backup image | By the updater, once no backup is running |
+| The socket proxy and the updater itself | Straight after the backup, when their image has changed | By the hand-over container, described below |
+| Debian's security updates and the fixes of Debian's point releases in the Franca system | 05:00 | By unattended-upgrades, Debian's own tool for this, started by a systemd timer |
+| Docker Engine, containerd, the docker command and its compose plugin | 05:00 | By unattended-upgrades too, from Docker's package source. Docker is restarted when Docker Engine or containerd has changed, and not otherwise |
+
+The Linux kernel of the Franca system comes with WSL, not with Debian, so it is not part of these updates. The PC is not restarted by any of them.
+
+### The backup, the socket proxy and the updater after an update
+
+After a successful night, with or without a new release, the containers of the backup, the socket proxy and the updater are compared with the images that the bundle names in `.env` and `compose.yaml`. A container that was made from another image is replaced. The steps are in this order:
+
+1. The app and Caddy are started with the new release, and the app has to answer the health check with the new version. Otherwise the old release is put back (rollback), and nothing else is changed.
+2. New Tailscale and Gatus images are started.
+3. The backup's container is replaced. If restic is running in it, the updater waits up to 30 minutes, and if the backup is still running then, the replacement is left for the next night.
+4. The updater writes the result of the night to its status file.
+5. If the socket proxy or the updater has to be replaced, the updater starts a one-off container, the hand-over container, from the new updater image. After ten seconds, the hand-over container replaces the socket proxy and then the updater, and is removed when it has finished.
+
+The updater cannot replace the socket proxy or its own container itself, because it reaches Docker through the socket proxy, and because stopping its container would end it halfway. For that reason the hand-over container reaches Docker through Docker's socket, and it has no network. The updater can start a container like that through the socket proxy anyway, so the updater has no more power than before.
+
+When a new image of the backup or the updater does not start, the old image is written back to `.env` and started again. The result of the night is then `partly-updated`, and the owner is sent an alert. The release itself stays installed. A container that was left on an old image is compared again the next night.
+
+The socket proxy's image is named in `compose.yaml`, not in the release, and the updater does not change `compose.yaml`. A new socket proxy image is therefore installed when the owner runs the installer again. A backlog story is to name `compose.yaml` in each release (audit finding OPS-08).
+
+### The security updates of the Franca system
+
+The installer installs unattended-upgrades and writes its settings to `/etc/apt/apt.conf.d/52franca-unattended-upgrades`. Debian's own list of package sources for unattended-upgrades is replaced there by Franca's list:
+
+- Debian's security updates and Debian's point releases
+- Docker's package source, which the installer added when it installed Docker
+
+apt's own timers for updates are switched off in the same file, so that the updates are installed at Franca's time.
+
+Two systemd timers are added in the Franca system:
+
+| Timer | When | What it starts |
+|---|---|---|
+| `franca-system-updates.timer` | 05:00 | `apt-get update`, then `unattended-upgrade`, then a restart of Docker if Docker Engine or containerd has changed |
+| `franca-system-updates-report.timer` | Each hour | A report of the state to health monitoring |
+
+05:00 is 90 minutes after the nightly backup starts at 03:30, and the backup can take up to an hour on the night of the monthly restore test. If the update or backup time is changed in `.env`, keep both at 03:30 or earlier.
+
+Docker has live restore switched on, so the containers keep running while Docker is restarted. The ports on the PC's loopback address, such as the dashboard at http://127.0.0.1:8081, are closed for the few seconds that Docker takes to start again.
+
+The result of the last night is in `/var/lib/franca/system-updates.json` in the Franca system. unattended-upgrades keeps its own log in `/var/log/unattended-upgrades/`.
+
+### What the owner sees
+
+When the updates work, the owner sees nothing. On the dashboard at http://127.0.0.1:8081, the group **Nightly** has a line for **Update** and a line for **System updates**.
+
+An alert is sent to the owner's phone through ntfy in these cases:
+
+| Alert | When it is sent |
+|---|---|
+| Nightly/Update | The update failed or was rolled back, a new image of the backup, the socket proxy or the updater did not start (`partly-updated`), there has been no successful night for 26 hours, or the updater has stopped |
+| Nightly/System updates | A package source could not be read, unattended-upgrade failed, Docker did not start again, there has been no successful night for 50 hours, or there has been no report for two hours |
+
+`docs/health-alerts.md` says what to do when an alert arrives.
+
 ## Images, source code, programs and the browser pinned by digest, commit or hash
 
 A tag such as `python:3.14.10-slim-trixie` or `v0.19.1` can be moved to other content after it is published. So the images, source code and programs that Franca is built with are pinned as shown here:

@@ -4,7 +4,8 @@
 #
 # The installer writes the .env file beside this file. The images of a release are named by digest there
 # (FRANCA_APP_IMAGE, FRANCA_CADDY_IMAGE, FRANCA_UPDATER_IMAGE, FRANCA_BACKUP_IMAGE, FRANCA_TAILSCALE_IMAGE and
-# FRANCA_STATUS_IMAGE), and the updater changes them (story E01-007).
+# FRANCA_STATUS_IMAGE), and the updater changes them (story E01-007). After an update, the updater replaces the
+# containers whose image changed, and the hand-over container replaces the socket proxy and the updater (story E01-018).
 # The updater and its socket proxy are in the "updates" profile, the backup is in the "backups" profile, the private
 # network is in the "tailnet" profile and health monitoring is in the "monitoring" profile. The installer switches
 # them on with COMPOSE_PROFILES=updates,backups,tailnet,monitoring.
@@ -35,7 +36,7 @@ x-hardening: &hardening
   # 39 and 17, backup 40 and 8, status 13 and 16. They are from a database that is nearly empty, and they count the
   # files that the kernel keeps in memory. The limits are at least four times these peaks. The app, the backup and the
   # restore check have more room, because they work on the whole database, which can grow to a few hundred MB. The
-  # updater has more because the rehearsals do not run cosign. In all, the limits are 3.6 GB, which leaves room for
+  # updater has more because the rehearsals do not run cosign. In all, the limits are 3.8 GB, which leaves room for
   # Docker itself in a Franca system of 4 GB (infra/tests/test_runtime_limits.py).
   pids_limit: 256
 
@@ -213,6 +214,11 @@ services:
       FRANCA_UPDATE_AT_UTC: ${FRANCA_UPDATE_AT_UTC:-02:30}
       # Each run's result is reported to the status container (story E01-010), with the token in status_push_token.
       FRANCA_STATUS_URL: http://status:8080
+    # The image checks health every minute. A new container is checked every 5 seconds in its first 30 seconds, so the
+    # hand-over container sees soon that it is healthy (story E01-018).
+    healthcheck:
+      start_period: 30s
+      start_interval: 5s
     secrets: [status_push_token]
     # The group of the restore-test folder, for the failure answer described below.
     group_add: ["10001"]
@@ -224,6 +230,37 @@ services:
       # folder's group (10001). A read-only mount would not limit the updater, which can start containers.
       - restore-test:/restore-test
     networks: [internal, docker-api]
+
+  # The hand-over container (story E01-018). The updater reaches Docker through the socket proxy and runs in its own
+  # container, so it can replace neither of them itself: stopping the proxy cuts it off from Docker, and stopping its
+  # container ends it. After an update with a new updater image, or when the socket proxy's container was made from
+  # another image than this file names, the updater writes its status and starts this one-off container with
+  # `docker compose run --detach --rm`. The container is made from the updater's new image. It waits ten seconds, then
+  # replaces the socket proxy and then the updater, each with `docker compose up --wait`. When a new image does not
+  # start, the old updater image is put back and the problem is added to the updater's status, which the updater
+  # reports to health monitoring as a failure. The container reaches Docker through its socket, because the proxy is
+  # stopped while it works, and it has no network. The updater can start a container like this through the proxy
+  # anyway (see the socket proxy above), so the updater has no more power than before.
+  updater-handover:
+    <<: *hardening
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.5
+    image: ${FRANCA_UPDATER_IMAGE:-franca/updater:${FRANCA_VERSION:-0.1.0-dev}}
+    profiles: [handover]
+    restart: "no"
+    network_mode: none
+    user: "10003:10003"
+    group_add: ["${FRANCA_DOCKER_GID:-65534}"]
+    command: ["python", "/app/franca_updater.py", "--hand-over"]
+    environment:
+      DOCKER_HOST: unix:///var/run/docker.sock
+      FRANCA_BUNDLE_DIR: ${FRANCA_BUNDLE_DIR:-/franca-bundle-not-set}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-franca}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${FRANCA_BUNDLE_DIR:-/franca-bundle-not-set}:${FRANCA_BUNDLE_DIR:-/franca-bundle-not-set}
+      - updater-status:/status
 
   # The nightly backup and the monthly restore test (story E01-008). The backups go to FRANCA_BACKUP_DIR, a folder
   # on a second disk in the PC (disk J:) until an off-site store is chosen.
@@ -242,6 +279,11 @@ services:
     # A small init process passes stop signals on, so a stop does not cut restic off mid-way.
     init: true
     stop_grace_period: 2m
+    # The image checks health every five minutes. A new container is checked every 5 seconds in its first minute, so
+    # the updater and the installer see soon that it is healthy (story E01-018).
+    healthcheck:
+      start_period: 1m
+      start_interval: 5s
     environment:
       FRANCA_BACKUP_AT_UTC: ${FRANCA_BACKUP_AT_UTC:-03:30}
       # restic, a Go program, frees memory more often as it nears this amount, below the container's limit.

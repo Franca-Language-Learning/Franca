@@ -221,9 +221,10 @@ jobs:
     steps:
       # The hosts are for the image builds (Docker Hub, ghcr.io, lscr.io, Debian, Alpine, PyPI, npm, and Go's module
       # proxy, whose downloads come from storage.googleapis.com) and for the downloads of uv, cosign, Grype and Syft.
-      # Grype's database is on anchore.io. Apart from the image pulls and builds, no host on the internet is needed by
-      # the rehearsals. The GPL source step downloads from deb.debian.org, snapshot.debian.org, gitlab.alpinelinux.org
-      # and distfiles.alpinelinux.org.
+      # Grype's database is on anchore.io. Apart from the image pulls and builds, the rehearsal of the system updates is
+      # the only one that needs the internet: it reads deb.debian.org and Docker's package source, download.docker.com.
+      # The GPL source step downloads from deb.debian.org, snapshot.debian.org, gitlab.alpinelinux.org and
+      # distfiles.alpinelinux.org.
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
@@ -234,6 +235,7 @@ jobs:
             distfiles.alpinelinux.org:443
             dl-cdn.alpinelinux.org:443
             docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            download.docker.com:443
             files.pythonhosted.org:443
             ghcr.io:443
             github.com:443
@@ -277,6 +279,8 @@ jobs:
         run: uv run --no-project --python 3.14 python infra/tests/rehearse_status.py
       - name: Rehearse the installer
         run: uv run --no-project --python 3.14 python infra/tests/rehearse_install.py
+      - name: Rehearse the security updates of the Franca system
+        run: uv run --no-project --python 3.14 python infra/tests/rehearse_system_updates.py
       # Cosign is downloaded by the installer and kept only when its hash matches, so the download is tried here.
       - name: Check the installer's cosign download against its hash
         run: >-

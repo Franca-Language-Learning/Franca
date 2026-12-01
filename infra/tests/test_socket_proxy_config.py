@@ -68,3 +68,64 @@ def test_the_calls_that_could_take_over_the_pc_without_a_container_are_refused(p
 
 def test_the_updater_waits_until_the_proxy_is_healthy(compose: dict[str, Any]) -> None:
     assert compose["services"]["updater"]["depends_on"] == {"socket-proxy": {"condition": "service_healthy"}}
+
+
+# --- the hand-over container (story E01-018)
+
+
+@pytest.fixture(scope="module")
+def hand_over(compose: dict[str, Any]) -> dict[str, Any]:
+    service: dict[str, Any] = compose["services"]["updater-handover"]
+    return service
+
+
+def test_only_the_proxy_and_the_hand_over_container_mount_dockers_socket(compose: dict[str, Any]) -> None:
+    mounting = sorted(
+        name for name, service in compose["services"].items() if any("docker.sock" in str(volume) for volume in service.get("volumes", []))
+    )
+    assert mounting == ["socket-proxy", "updater-handover"]
+
+
+def test_the_hand_over_container_runs_the_updaters_new_image_once_and_only_when_asked_for(
+    compose: dict[str, Any], hand_over: dict[str, Any]
+) -> None:
+    # The updater writes the new image to .env before it starts the hand-over container, so the new code does the
+    # hand-over. The profile is never in COMPOSE_PROFILES, so the container is started only by `docker compose run`.
+    assert hand_over["image"] == compose["services"]["updater"]["image"]
+    assert hand_over["profiles"] == ["handover"]
+    assert hand_over["restart"] == "no"
+    assert hand_over["command"] == ["python", "/app/franca_updater.py", "--hand-over"]
+
+
+def test_the_hand_over_container_has_no_network_and_reads_the_socket_through_the_docker_group(hand_over: dict[str, Any]) -> None:
+    assert hand_over["network_mode"] == "none"
+    assert "/var/run/docker.sock:/var/run/docker.sock:ro" in hand_over["volumes"]
+    assert hand_over["user"] == "10003:10003"
+    assert hand_over["group_add"] == ["${FRANCA_DOCKER_GID:-65534}"]
+    assert hand_over["environment"]["DOCKER_HOST"] == "unix:///var/run/docker.sock"
+
+
+def test_the_hand_over_container_sees_the_bundle_and_the_updaters_status_as_the_updater_does(
+    compose: dict[str, Any], hand_over: dict[str, Any]
+) -> None:
+    updater = compose["services"]["updater"]
+    for volume in ("${FRANCA_BUNDLE_DIR:-/franca-bundle-not-set}:${FRANCA_BUNDLE_DIR:-/franca-bundle-not-set}", "updater-status:/status"):
+        assert volume in updater["volumes"]
+        assert volume in hand_over["volumes"]
+    for name in ("FRANCA_BUNDLE_DIR", "COMPOSE_PROJECT_NAME"):
+        assert hand_over["environment"][name] == updater["environment"][name]
+
+
+def test_the_hand_over_container_is_hardened(hand_over: dict[str, Any]) -> None:
+    assert hand_over["read_only"] is True
+    assert hand_over["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in hand_over["security_opt"]
+
+
+@pytest.mark.parametrize("name", ["updater", "backup"])
+def test_a_new_updater_or_backup_is_checked_soon_after_it_starts(compose: dict[str, Any], name: str) -> None:
+    # Their images check health every minute and every five minutes. A shorter first check lets the updater and the
+    # hand-over container see a new container's health within seconds.
+    healthcheck = compose["services"][name]["healthcheck"]
+    assert "test" not in healthcheck  # the image's own check is kept
+    assert healthcheck["start_interval"] == "5s"

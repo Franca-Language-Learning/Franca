@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -992,3 +993,190 @@ def test_the_restore_is_one_of_the_answers(tmp_path: Path, given: object, restor
     changes = {} if given is None else {"restore_from_backup": given}
 
     assert answers(tmp_path, **changes).restore_from_backup is restore
+
+
+# --- security updates of the Franca system (story E01-018)
+
+sys.path.insert(0, str(ROOT / "infra" / "backup"))
+
+import franca_backup  # noqa: E402
+
+
+class Apt:
+    """Stands in for apt, dpkg-query and systemctl. The versions of Docker's packages change from `before` to `after`
+    when unattended-upgrade runs. A command that starts with one of `fail` exits with an error."""
+
+    def __init__(self, before: dict[str, str], after: dict[str, str] | None = None, fail: Sequence[str] = ()) -> None:
+        self.installed = dict(before)
+        self.after = dict(after if after is not None else before)
+        self.fail = list(fail)
+        self.commands: list[list[str]] = []
+
+    def __call__(self, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        command = list(command)
+        self.commands.append(command)
+        if any(" ".join(command).startswith(failing) for failing in self.fail):
+            return subprocess.CompletedProcess(command, 1, "", "E: Could not get lock /var/lib/dpkg/lock-frontend\n")
+        if command[0] == "unattended-upgrade":
+            self.installed = dict(self.after)
+        if command[0] == "dpkg-query":
+            listed = "".join(f"{name} {self.installed[name]}\n" for name in command[3:] if name in self.installed)
+            return subprocess.CompletedProcess(command, 0, listed, "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+
+DOCKER_29_1 = {"docker-ce": "5:29.1.0-1~debian.13~trixie", "containerd.io": "2.4.1-1~debian.13~trixie"}
+DOCKER_29_2 = {"docker-ce": "5:29.2.0-1~debian.13~trixie", "containerd.io": "2.4.1-1~debian.13~trixie"}
+SYSTEM_NOW = datetime(2026, 12, 7, 5, 0, tzinfo=UTC)
+
+
+def system_updates(tmp_path: Path, apt: Apt) -> tuple[fi.SystemUpdates, list[tuple[str, bool, str]]]:
+    reports: list[tuple[str, bool, str]] = []
+
+    class Monitor(fu.Monitor):
+        def __init__(self) -> None:
+            pass
+
+        def report(self, key: str, success: bool, message: str) -> None:
+            reports.append((key, success, message))
+
+    return fi.SystemUpdates(run=apt, state=fu.StatusFile(tmp_path / "system-updates.json"), monitor=Monitor()), reports
+
+
+def test_unattended_upgrades_takes_debians_security_updates_and_docker_engine() -> None:
+    settings = fi.UNATTENDED_UPGRADES_SETTINGS
+    # Debian's own list is cleared first, so that this list is the one that is used.
+    assert "#clear Unattended-Upgrade::Origins-Pattern;" in settings
+    assert '"origin=Debian,codename=${distro_codename}-security,label=Debian-Security";' in settings
+    # Docker's package source, added by ensure_docker, is named in its Release file with this origin and label.
+    assert '"origin=Docker,label=Docker CE";' in settings
+    assert 'Unattended-Upgrade::Automatic-Reboot "false";' in settings
+    # apt's own timers do nothing, so the updates run at Franca's time.
+    assert 'APT::Periodic::Unattended-Upgrade "0";' in settings
+    assert 'APT::Periodic::Update-Package-Lists "0";' in settings
+
+
+def test_the_installer_sets_up_the_nightly_system_updates(tmp_path: Path) -> None:
+    apt = Apt(DOCKER_29_1)
+    installer = Path("/opt/franca-installer/franca_install.py")
+
+    fi.configure_system_updates(
+        run=apt, apt_config=tmp_path / "apt" / "52franca", units_dir=tmp_path / "systemd", installer=installer, bundle=Path("/opt/franca")
+    )
+
+    assert ["apt-get", "install", "-y", "unattended-upgrades"] in apt.commands
+    assert (tmp_path / "apt" / "52franca").read_text(encoding="utf-8") == fi.UNATTENDED_UPGRADES_SETTINGS
+    service = (tmp_path / "systemd" / "franca-system-updates.service").read_text(encoding="utf-8")
+    assert f"ExecStart=/usr/bin/python3 {installer} --bundle-dir /opt/franca --system-updates run" in service
+    assert "Environment=DEBIAN_FRONTEND=noninteractive" in service
+    timer = (tmp_path / "systemd" / "franca-system-updates.timer").read_text(encoding="utf-8")
+    assert f"OnCalendar=*-*-* {fi.SYSTEM_UPDATES_AT_UTC}:00 UTC" in timer
+    report = (tmp_path / "systemd" / "franca-system-updates-report.timer").read_text(encoding="utf-8")
+    assert "OnCalendar=hourly" in report
+    assert apt.commands[-2:] == [
+        ["systemctl", "daemon-reload"],
+        ["systemctl", "enable", "--now", "franca-system-updates.timer", "franca-system-updates-report.timer"],
+    ]
+
+
+def minutes(at: str) -> int:
+    hour, minute = at.split(":")
+    return int(hour) * 60 + int(minute)
+
+
+@pytest.mark.parametrize("other", [fu.DEFAULT_UPDATE_TIME, franca_backup.DEFAULT_BACKUP_TIME])
+def test_the_system_updates_run_well_after_the_nightly_update_and_backup(other: str) -> None:
+    # A restart of Docker during the update or the backup would stop them. The backup at 03:30 can take an hour with the
+    # monthly restore test, and the system updates are at least 90 minutes after it.
+    assert minutes(fi.SYSTEM_UPDATES_AT_UTC) - minutes(other) >= 90
+
+
+def test_docker_is_restarted_when_its_packages_changed(tmp_path: Path) -> None:
+    apt = Apt(DOCKER_29_1, after=DOCKER_29_2)
+    updates, reports = system_updates(tmp_path, apt)
+
+    assert updates.run_once(SYSTEM_NOW) == "updated"
+
+    assert ["apt-get", "update", "--error-on=any"] in apt.commands
+    assert ["unattended-upgrade"] in apt.commands
+    assert apt.commands[-1] == ["systemctl", "restart", "docker"]
+    state = json.loads((tmp_path / "system-updates.json").read_text(encoding="utf-8"))
+    assert state["result"] == "updated"
+    assert "docker-ce" in state["message"]
+    assert state["lastSucceededAt"] == "2026-12-07T05:00:00+00:00"
+    assert reports == [("nightly_system-updates", True, state["message"])]
+
+
+def test_docker_is_not_restarted_when_its_packages_did_not_change(tmp_path: Path) -> None:
+    apt = Apt(DOCKER_29_1)
+    updates, _reports = system_updates(tmp_path, apt)
+
+    assert updates.run_once(SYSTEM_NOW) == "updated"
+
+    assert ["systemctl", "restart", "docker"] not in apt.commands
+
+
+@pytest.mark.parametrize("failing", ["apt-get update", "unattended-upgrade", "systemctl restart docker"])
+def test_a_failed_step_is_reported_to_the_health_monitoring(tmp_path: Path, failing: str) -> None:
+    apt = Apt(DOCKER_29_1, after=DOCKER_29_2, fail=[failing])
+    updates, reports = system_updates(tmp_path, apt)
+    updates.state.write(result="updated", message="", lastSucceededAt="2026-12-06T05:00:00+00:00")
+
+    assert updates.run_once(SYSTEM_NOW) == "failed"
+
+    key, success, message = reports[-1]
+    assert (key, success) == ("nightly_system-updates", False)
+    assert "Could not get lock" in message
+    assert json.loads((tmp_path / "system-updates.json").read_text(encoding="utf-8"))["lastSucceededAt"] == "2026-12-06T05:00:00+00:00"
+
+
+def test_the_state_is_reported_every_hour_and_goes_stale_after_two_missed_nights(tmp_path: Path) -> None:
+    updates, reports = system_updates(tmp_path, Apt(DOCKER_29_1))
+    updates.run_once(SYSTEM_NOW)
+
+    updates.report_state(SYSTEM_NOW + timedelta(hours=49))
+    updates.report_state(SYSTEM_NOW + timedelta(hours=51))
+
+    assert [success for _key, success, _message in reports] == [True, True, False]
+    assert "2026-12-07" in reports[-1][2]
+
+
+def test_before_the_first_night_the_state_is_reported_as_good(tmp_path: Path) -> None:
+    updates, reports = system_updates(tmp_path, Apt(DOCKER_29_1))
+
+    updates.report_state(SYSTEM_NOW)
+
+    assert reports == [("nightly_system-updates", True, "No system update has run yet")]
+
+
+def test_the_reports_go_to_the_status_container_on_the_pcs_loopback_with_the_push_token(tmp_path: Path) -> None:
+    bundle = tmp_path / "bundle"
+    (bundle / "secrets").mkdir(parents=True)
+    (bundle / ".env").write_text("FRANCA_STATUS_PORT=8181\n", encoding="utf-8")
+
+    updates = fi.SystemUpdates.for_bundle(bundle, state=tmp_path / "state.json")
+
+    assert updates.monitor is not None
+    assert updates.monitor.url == "http://127.0.0.1:8181"
+    assert updates.monitor.token_file == bundle / "secrets" / "status_push_token"
+
+
+@pytest.mark.parametrize(("mode", "result", "exit_code"), [("run", "updated", 0), ("run", "failed", 1), ("report", "", 0)])
+def test_system_updates_in_the_command_line_read_no_answers(
+    monkeypatch: pytest.MonkeyPatch, mode: str, result: str, exit_code: int
+) -> None:
+    done: list[str] = []
+
+    class Stub:
+        def run_once(self, now: datetime) -> str:
+            done.append("run")
+            return result
+
+        def report_state(self, now: datetime) -> None:
+            done.append("report")
+
+    monkeypatch.setattr(fi.SystemUpdates, "for_bundle", classmethod(lambda cls, bundle, state=fi.SYSTEM_UPDATES_STATE: Stub()))
+    monkeypatch.setattr(fi.sys, "stdin", None)
+
+    assert fi.main(["--system-updates", mode]) == exit_code
+    assert done == [mode]

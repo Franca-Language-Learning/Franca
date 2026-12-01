@@ -38,6 +38,7 @@ strict_scripts=(
     ../infra/tests/rehearse_backup.py
     ../infra/tests/rehearse_tailnet.py
     ../infra/tests/rehearse_status.py
+    ../infra/tests/rehearse_system_updates.py
     ../installer/linux/franca_install.py
     ../infra/tests/rehearse_install.py
     ../infra/tests/security_headers.py
