@@ -114,7 +114,7 @@ def test_a_right_answer_after_a_longer_gap_makes_the_memory_more_stable(
     history: list[tuple[timedelta, int]], early: int, extra: int, grade: int
 ) -> None:
     """The spacing effect in FSRS: the lower the predicted recall when a card in review is answered right, the more its
-    stability grows. A later answer finds a lower predicted recall."""
+    stability grows. At a later answer, the predicted recall is lower."""
     fsrs = memory.FsrsSettings()
     card, at = play(history + [(timedelta(minutes=1), memory.EASY)], fsrs)
     assert card.state == "review"
