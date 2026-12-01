@@ -15,7 +15,7 @@ export const settingsText = {
 export const learnersText = {
   heading: "Learners",
   intro:
-    "These are the people who have an account on your Franca. If you switch off someone’s account, they are signed out on all their devices. They cannot sign in again until you switch the account back on.",
+    "These are the people who have an account on your Franca. If you switch off someone’s account, they are signed out on all their devices. They cannot sign in until you switch the account on again.",
   loading: "Loading the learners…",
   notLoaded: "The list of learners could not be loaded. Reload the page to try again.",
   you: (name: string) => `${name} (you)`,
@@ -31,8 +31,8 @@ export const learnersText = {
   keepOn: "Keep the account on",
   switchOn: "Switch on",
   switchOnLabel: (who: string) => `Switch on the account of ${who}`,
-  switchedOffDone: (name: string) => `${name}’s account is switched off, and they are signed out on all their devices.`,
-  switchedOnDone: (name: string) => `${name}’s account is switched on. They need to sign in again on their devices.`,
+  switchedOffDone: (name: string) => `You have switched off ${name}’s account. They are signed out on all their devices.`,
+  switchedOnDone: (name: string) => `You have switched on ${name}’s account. They need to sign in again on their devices.`,
   switchOffFailed: "The account could not be switched off. Try again. If it still does not work, reload the page.",
   switchOnFailed: "The account could not be switched on. Try again. If it still does not work, reload the page.",
   notFound: "This learner’s account could not be found. Reload the page to see the current list.",
@@ -65,7 +65,7 @@ export const invitationsText = {
   },
   withdraw: "Withdraw",
   withdrawLabel: (email: string) => `Withdraw the invitation for ${email}`,
-  withdrawn: (email: string) => `The invitation for ${email} is withdrawn.`,
+  withdrawn: (email: string) => `You have withdrawn the invitation for ${email}.`,
   withdrawFailed: "The invitation could not be withdrawn. Try again. If it still does not work, reload the page.",
   notOpen: "This invitation is no longer open, so it cannot be withdrawn. Reload the page to see its current state.",
   signInAgainToWithdraw: "withdraw an invitation",
@@ -78,7 +78,7 @@ export const invitationsText = {
   addressMissing: "Type an e-mail address in the form name@gmail.com.",
   invite: "Invite",
   inviting: "Saving the invitation…",
-  invited: (email: string, expires: string) => `${email} is invited. They can sign in with Google until ${expires}.`,
+  invited: (email: string, expires: string) => `You have invited ${email}. They can sign in with Google until ${expires}.`,
   inviteFailed: "The invitation could not be saved. Check the address and try again.",
   signInAgainToInvite: "invite someone",
 };

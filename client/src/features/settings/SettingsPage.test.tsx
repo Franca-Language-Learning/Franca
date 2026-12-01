@@ -101,7 +101,7 @@ describe("settings page for the owner", () => {
     const switchOn = await screen.findByRole("button", { name: "Switch on the account of Sam (partner@example.org)" });
     expect(switchOn).toHaveFocus();
     expect(within(learnerItem("Sam")).getByText("The account is switched off.")).toBeInTheDocument();
-    expect(screen.getByText("Sam’s account is switched off, and they are signed out on all their devices.")).toHaveAttribute("role", "status");
+    expect(screen.getByText("You have switched off Sam’s account. They are signed out on all their devices.")).toHaveAttribute("role", "status");
     expect(api.calls).toEqual([`disable ${SAM.uuid}`]);
   });
 
@@ -145,7 +145,7 @@ describe("settings page for the owner", () => {
     render(<AppRoot initialPath="/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: "Switch on the account of Robin" }));
     expect(await screen.findByRole("button", { name: "Switch off the account of Robin" })).toHaveFocus();
-    expect(screen.getByText("Robin’s account is switched on. They need to sign in again on their devices.")).toBeInTheDocument();
+    expect(screen.getByText("You have switched on Robin’s account. They need to sign in again on their devices.")).toBeInTheDocument();
     expect(api.calls).toEqual([`enable ${ROBIN.uuid}`]);
   });
 
@@ -159,7 +159,7 @@ describe("settings page for the owner", () => {
 
     await userEvent.click(within(open).getByRole("button", { name: "Withdraw the invitation for friend@example.org" }));
 
-    expect(await screen.findByText("The invitation for friend@example.org is withdrawn.")).toHaveAttribute("role", "status");
+    expect(await screen.findByText("You have withdrawn the invitation for friend@example.org.")).toHaveAttribute("role", "status");
     expect(open).toHaveTextContent("Withdrawn.");
     expect(within(open).queryByRole("button")).toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: "Invitations" })).toHaveFocus();
@@ -172,7 +172,7 @@ describe("settings page for the owner", () => {
     expect(address).toHaveAccessibleDescription("For example: name@gmail.com");
     await userEvent.type(address, "  new@example.org {Enter}");
 
-    expect(await screen.findByText("new@example.org is invited. They can sign in with Google until 15 Dec 2026.")).toHaveAttribute("role", "status");
+    expect(await screen.findByText("You have invited new@example.org. They can sign in with Google until 15 Dec 2026.")).toHaveAttribute("role", "status");
     expect(await screen.findByRole("heading", { level: 3, name: "new@example.org" })).toBeInTheDocument();
     expect(address).toHaveValue("");
     expect(api.calls).toEqual(["invite new@example.org"]);
