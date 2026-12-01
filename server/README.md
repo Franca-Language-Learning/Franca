@@ -12,7 +12,7 @@ The tests in `tests/spec/` are the acceptance tests from the specification of 11
 
 ## Building a language pack
 
-The pack builder checks a pack folder, runs its answer tests and writes a pack file such as `fx-0.1.0.franca-pack.zip` (story E03-002). From this folder:
+The pack builder (story E03-002) is run on a pack folder. When the pack passes its checks and its answer tests, a pack file such as `fx-0.1.0.franca-pack.zip` is written. From this folder:
 
 ```sh
 PYTHONPATH=src uv run python -m franca.catalogue ../packs/fixture <output folder>

@@ -1,4 +1,4 @@
-"""The pack builder (story E03-002): it checks a language pack, runs its answer tests and writes a versioned pack file.
+"""The pack builder (story E03-002). A language pack that passes its checks and answer tests is written as a pack file.
 
 From the server folder of a checkout:
 

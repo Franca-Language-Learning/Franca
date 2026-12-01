@@ -1,4 +1,4 @@
-"""The pack builder (story E03-002): it checks a pack, runs its answer tests and writes a versioned pack file.
+"""The pack builder (story E03-002), which writes a versioned pack file for a pack that passes its checks.
 
 The broken packs in these tests are copies of the fixture pack in packs/fixture with one change each. The made-up
 values PACK_VALUE and PACK_KEY are written into some of them, because the problems are printed without text from the
