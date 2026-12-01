@@ -1,0 +1,387 @@
+"""The course tree, the unit overview and the lesson, served from the active pack version (story E04-002).
+
+The fixture pack fx is built with the pack builder (story E03-002), and the JSON files of the pack file are loaded into
+the catalogue tables through the models with the loader in catalogue_fixture_pack.py. That loader is a test helper; the
+importer is story E03-004. JSON is YAML, so the loader reads the built files as they are.
+"""
+
+import json
+import shutil
+import statistics
+import time
+import zipfile
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from catalogue_fixture_pack import FIXTURE, Loaded, load_pack
+from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
+
+from api_calls import client_for, sign_in, signed_in_client
+from franca.api import create_app
+from franca.api.media_links import MediaLinks
+from franca.catalogue import build_pack
+from franca.catalogue.answer_tests import check_answer_provisionally
+from franca.platform import load_settings
+
+SPEC = create_app().openapi()
+TREE = "/api/v1/courses/fx/tree"
+UNIT = "/api/v1/courses/fx/units/fx:unit:a1-u05"
+LESSON = "/api/v1/courses/fx/lessons/fx:lesson:a1-u05-l03"
+LESSON_TWO = "fx:lesson:a1-u05-l02"
+GREETING = "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9"
+BAG_PICTURE = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+BAG_WORD = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+# The time budget of a route for a unit on the home server, in seconds (story E04-002).
+BUDGET = 0.100
+
+
+def built_folder(pack: Path, out_dir: Path) -> Path:
+    """Builds the pack and writes the files of its pack file to a folder, with the names the loader looks for."""
+    built = build_pack(pack, out_dir, checker=check_answer_provisionally, now=datetime(2026, 12, 1, 9, 0, tzinfo=UTC))
+    folder = out_dir / "content"
+    with zipfile.ZipFile(built.pack_file) as pack_file:
+        for name in pack_file.namelist():
+            if name.startswith("content/"):
+                target = folder / name.removeprefix("content/").removesuffix(".json")
+                target = target.with_name(target.name + ".yaml")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(pack_file.read(name))
+    return folder
+
+
+def load_built(engine: Engine, pack: Path, out_dir: Path, *, activate: bool = True) -> Loaded:
+    with Session(engine) as session, session.begin():
+        return load_pack(session, built_folder(pack, out_dir), activate=activate)
+
+
+@pytest.fixture
+def course(engine: Engine, tmp_path: Path) -> Loaded:
+    """The built fixture pack, loaded and active."""
+    return load_built(engine, FIXTURE, tmp_path / "built")
+
+
+@pytest.fixture
+def client(database_path: Path, course: Loaded) -> TestClient:
+    return signed_in_client(database_path)
+
+
+def edited_pack(tmp_path: Path, relative: str, change: Callable[[Any], Any]) -> Path:
+    folder = tmp_path / "pack"
+    if not folder.exists():
+        shutil.copytree(FIXTURE, folder)
+    path = folder / relative
+    document = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None
+    path.write_text(yaml.safe_dump(change(document), allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return folder
+
+
+def matches_schema(body: Any, schema: str) -> list[str]:
+    """The ways in which an answer does not fit its schema in the API description."""
+    registry: Registry[Any] = Registry().with_resource(
+        "urn:franca-api", Resource.from_contents(SPEC | {"$schema": "https://json-schema.org/draft/2020-12/schema"})
+    )
+    validator = Draft202012Validator({"$ref": f"urn:franca-api#/components/schemas/{schema}"}, registry=registry)
+    return [f"{error.message} at {list(error.absolute_path)}" for error in validator.iter_errors(body)]
+
+
+def keys(refs: list[dict[str, Any]]) -> list[str]:
+    return [ref["key"] for ref in refs]
+
+
+def activity(lesson: dict[str, Any], activity_id: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(a for step in lesson["steps"] for a in step["activities"] if a["id"] == activity_id)
+    return found
+
+
+# --- the contract
+
+
+@pytest.mark.parametrize(("path", "schema"), [(TREE, "CourseTree"), (UNIT, "UnitOverview"), (LESSON, "Lesson")])
+def test_the_answer_fits_its_schema_in_the_contract(client: TestClient, path: str, schema: str) -> None:
+    answer = client.get(path)
+    assert answer.status_code == 200, answer.text
+    assert matches_schema(answer.json(), schema) == []
+
+
+@pytest.mark.parametrize("path", [TREE, UNIT, LESSON])
+def test_a_language_with_no_course_is_answered_404(client: TestClient, path: str) -> None:
+    assert client.get(path.replace("/courses/fx/", "/courses/xx/")).status_code == 404
+
+
+@pytest.mark.parametrize("path", [TREE, UNIT, LESSON])
+def test_a_pack_version_that_is_not_active_is_not_served(engine: Engine, database_path: Path, tmp_path: Path, path: str) -> None:
+    load_built(engine, FIXTURE, tmp_path / "built", activate=False)
+    assert signed_in_client(database_path).get(path).status_code == 404
+
+
+@pytest.mark.parametrize("path", [TREE, UNIT, LESSON])
+def test_the_routes_need_a_signed_in_learner(database_path: Path, course: Loaded, path: str) -> None:
+    assert client_for(database_path).get(path).status_code == 401
+
+
+# --- the course tree
+
+
+def test_the_tree_has_the_levels_units_and_lessons_in_order(client: TestClient) -> None:
+    tree = client.get(TREE).json()
+    assert (tree["language"], tree["packVersion"]) == ("fx", "0.1.0")
+    a1, a2 = tree["levels"][:2]
+    assert (a1["key"], a1["type"], a1["level"], a1["position"]) == ("fx:level:a1", "level", "a1", 0)
+    assert a2["key"] == "fx:level:a2"
+    [unit] = a1["children"]
+    assert (unit["key"], unit["title"], unit["estimatedMinutes"]) == (
+        "fx:unit:a1-u05",
+        {"tl": "Fixture boodschappen", "en": "Fixture shopping"},
+        240,
+    )
+    [lesson] = unit["children"]
+    assert (lesson["key"], lesson["role"], lesson["position"], lesson["children"]) == ("fx:lesson:a1-u05-l03", "core", 2, [])
+    assert {node["status"] for node in (a1, unit, lesson)} == {"not_started"}
+
+
+def enrol_with_progress(engine: Engine, learner_id: int, node_key: str, status: str) -> None:
+    with engine.begin() as connection:
+        pack_id, variety_id = connection.execute(text("SELECT pack_id, variety_id FROM catalogue_variety WHERE code = 'fx-north'")).one()
+        enrolment_id = connection.execute(
+            text(
+                "INSERT INTO study_enrolment (learner_id, pack_id, variety_id, started_at)"
+                " VALUES (:learner, :pack, :variety, '2026-12-01T08:00:00.000Z') RETURNING enrolment_id"
+            ),
+            {"learner": learner_id, "pack": pack_id, "variety": variety_id},
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO study_node_progress (enrolment_id, node_item_id, status, started_at, completed_at)"
+                " SELECT :enrolment, item_id, :status, '2026-12-01T08:05:00.000Z',"
+                " CASE WHEN :status = 'completed' THEN '2026-12-01T08:35:00.000Z' END FROM catalogue_item WHERE item_key = :key"
+            ),
+            {"enrolment": enrolment_id, "status": status, "key": node_key},
+        )
+
+
+def lesson_status(tree: dict[str, Any]) -> str:
+    status: str = tree["levels"][0]["children"][0]["children"][0]["status"]
+    return status
+
+
+def test_a_learner_sees_their_own_progress_and_not_another_learners(engine: Engine, database_path: Path, course: Loaded) -> None:
+    owner = client_for(database_path)
+    owner_id = sign_in(owner, database_path).learner_id
+    learner = client_for(database_path)
+    sign_in(learner, database_path, "learner@example.org")
+    enrol_with_progress(engine, owner_id, "fx:lesson:a1-u05-l03", "completed")
+    assert lesson_status(owner.get(TREE).json()) == "completed"
+    assert lesson_status(learner.get(TREE).json()) == "not_started"
+    assert learner.get(UNIT).json()["lessons"][0]["status"] == "not_started"
+    assert owner.get(UNIT).json()["lessons"][0]["status"] == "completed"
+
+
+# --- the unit overview
+
+
+def test_the_unit_overview_has_the_units_lessons_and_how_they_connect(client: TestClient) -> None:
+    unit = client.get(UNIT).json()
+    assert (unit["key"], unit["level"], unit["estimatedMinutes"]) == ("fx:unit:a1-u05", "a1", 240)
+    assert unit["canDos"] == [
+        {"key": "fx:can-do:a1-shop", "text": {"en": "Can ask for things in a shop and say how many.", "tl": "Fixture descriptor."}}
+    ]
+    [lesson] = unit["lessons"]
+    assert (lesson["key"], lesson["role"], lesson["position"], lesson["estimatedMinutes"]) == ("fx:lesson:a1-u05-l03", "core", 2, 30)
+    assert keys(lesson["teaches"]) == ["fx:grammar:niet-geen", "fx:lexeme:zakje", "fx:chunk:nodig-hebben"]
+    assert lesson["teaches"][1] == {"key": "fx:lexeme:zakje", "kind": "lexeme", "label": {"tl": "zakje", "en": "small bag"}}
+    built_on = {entry["item"]["key"]: entry for entry in lesson["buildsOn"]}
+    assert set(built_on) == {"fx:grammar:article-indefinite", "fx:grammar:word-order-v2"}
+    assert built_on["fx:grammar:article-indefinite"]["weight"] == "core"
+    assert built_on["fx:grammar:article-indefinite"]["taughtIn"] is None
+    assert keys(lesson["returnsIn"]) == ["fx:lesson:a1-u05-l04", "fx:lesson:a1-u05-l08", "fx:unit:a1-u06", "fx:unit:a1-u12"]
+
+
+def second_lesson(_document: Any) -> dict[str, Any]:
+    """A lesson before the fixture lesson that teaches a grammar point the fixture lesson builds on."""
+    return {
+        "id": LESSON_TWO,
+        "title": {"tl": "Fixture lesson two", "en": "Fixture lesson two in English"},
+        "unit": "fx:unit:a1-u05",
+        "position": 1,
+        "role": "core",
+        "level": "a1",
+        "teaches": ["fx:grammar:article-indefinite"],
+        "builds_on": [],
+        "preteach": [],
+        "activities": [{"id": "rule-card", "step": "notice", "type": "rule_card", "grammar": "fx:grammar:article-indefinite", "items": []}],
+    }
+
+
+def test_a_built_on_item_is_taught_in_the_lesson_that_teaches_it(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+    pack = edited_pack(tmp_path, "course/u05-l02.lesson.yaml", second_lesson)
+    load_built(engine, pack, tmp_path / "built")
+    unit = signed_in_client(database_path).get(UNIT).json()
+    assert keys(unit["lessons"]) == [LESSON_TWO, "fx:lesson:a1-u05-l03"]
+    built_on = {entry["item"]["key"]: entry["taughtIn"] for entry in unit["lessons"][1]["buildsOn"]}
+    assert built_on["fx:grammar:article-indefinite"] == {
+        "key": LESSON_TWO,
+        "type": "lesson",
+        "title": {"tl": "Fixture lesson two", "en": "Fixture lesson two in English"},
+    }
+
+
+@pytest.mark.parametrize("key", ["fx:level:a1", "fx:unit:a9-u99"])
+def test_a_key_that_is_not_a_unit_of_the_course_is_answered_404(client: TestClient, key: str) -> None:
+    assert client.get(f"/api/v1/courses/fx/units/{key}").status_code == 404
+
+
+# --- the lesson
+
+
+def test_the_lesson_has_its_unit_and_the_items_it_links_to(client: TestClient) -> None:
+    lesson = client.get(LESSON).json()
+    assert (lesson["key"], lesson["level"], lesson["role"], lesson["estimatedMinutes"]) == ("fx:lesson:a1-u05-l03", "a1", "core", 30)
+    assert lesson["unit"] == {"key": "fx:unit:a1-u05", "type": "unit", "title": {"tl": "Fixture boodschappen", "en": "Fixture shopping"}}
+    assert keys(lesson["teaches"]) == ["fx:grammar:niet-geen", "fx:lexeme:zakje", "fx:chunk:nodig-hebben"]
+    assert lesson["recapOf"] == "fx:lesson:a1-u05-l02"
+    assert keys(lesson["returnsIn"]) == ["fx:lesson:a1-u05-l04", "fx:lesson:a1-u05-l08", "fx:unit:a1-u06", "fx:unit:a1-u12"]
+    assert [step["step"] for step in lesson["steps"]] == ["input", "notice", "practise", "your-turn", "wrap-up"]
+    assert [a["id"] for step in lesson["steps"] for a in step["activities"]] == [
+        "listen-fixture",
+        "rule-card",
+        "fill-gap",
+        "choose-sentence",
+        "recall-word",
+        "market-role-play",
+        "wrap-up-story",
+    ]
+
+
+def test_items_the_pack_does_not_describe_are_left_out(client: TestClient) -> None:
+    # The fixture lesson names words and lessons that are not in the fixture pack (packs/CLAUDE.md). There is no label
+    # to show for them.
+    lesson = client.get(LESSON).json()
+    assert lesson["preteach"] == []
+    assert "fx:lexeme:boterham" not in json.dumps(lesson["preteach"] + lesson["teaches"] + lesson["buildsOn"])
+    exposure = {entry["item"]["key"] for entry in lesson["exposureOnly"]}
+    assert exposure == set()
+
+
+def test_a_recording_has_its_variant_speakers_transcript_and_words(client: TestClient) -> None:
+    listen = activity(client.get(LESSON).json(), "listen-fixture")
+    assert (listen["type"], listen["prompt"]) == ("graded_story", {"tl": "Fixture instruction.", "en": "Fixture instruction in English."})
+    content = listen["content"]
+    assert (content["kind"], content["variant"], content["photos"]) == ("media", "recording", [])
+    speaker = {"name": "Speaker one", "variety": "fx-north", "varietyName": "Northern fixture", "voice": "recorded"}
+    assert content["speakers"] == [speaker]
+    assert (content["media"]["sha256"], content["media"]["mime"], content["media"]["durationMs"]) == (GREETING, "audio/ogg", 2400)
+    assert content["media"]["speaker"] == speaker
+    [line] = content["transcript"]
+    assert (line["no"], line["speaker"], line["tl"], line["en"]) == (1, "A", "Fixture hallo.", "Fixture hello.")
+    assert [(t["surface"], t["start"], t["end"], t["startMs"], t["endMs"], t["itemKey"]) for t in line["tokens"]] == [
+        ("Fixture", 0, 7, 0, 500, None),
+        ("hallo", 8, 13, 500, 1200, "fx:lexeme:hallo"),
+    ]
+    assert sorted(listen["items"]) == listen["items"]
+    assert "fx:grammar:niet-geen" in listen["items"]
+
+
+def test_the_media_links_are_signed(client: TestClient) -> None:
+    media = activity(client.get(LESSON).json(), "listen-fixture")["content"]["media"]
+    path, _, query = media["url"].partition("?")
+    values = dict(part.split("=", 1) for part in query.split("&"))
+    assert path == f"/api/v1/media/{GREETING}"
+    signer = MediaLinks.for_settings(load_settings({"FRANCA_SESSION_SECRET": "x" * 32}))
+    now = datetime.now(UTC)
+    assert signer.verify(GREETING, int(values["expires"]), values["signature"], now)
+    assert not signer.verify(BAG_WORD, int(values["expires"]), values["signature"], now)
+    assert media["expiresAt"] == datetime.fromtimestamp(int(values["expires"]), UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def test_the_rule_card_activity_names_its_grammar_point(client: TestClient) -> None:
+    assert activity(client.get(LESSON).json(), "rule-card")["content"] == {"kind": "rule_card", "grammarKey": "fx:grammar:niet-geen"}
+
+
+def test_a_typed_exercise_has_its_gaps_and_help_rungs(client: TestClient) -> None:
+    fill_gap = activity(client.get(LESSON).json(), "fill-gap")
+    assert fill_gap["productionTargets"] == ["fx:grammar:niet-geen", "fx:lexeme:zakje"]
+    assert fill_gap["content"] == {
+        "kind": "typed",
+        "segments": [
+            {"text": "Fixture text before the gap ", "slot": None},
+            {"text": None, "slot": 0},
+            {"text": " fixture text after the gap.", "slot": None},
+        ],
+        "en": "Fixture sentence in English.",
+        "slots": [{"slot": 0, "rungs": [1, 2, 3]}],
+    }
+
+
+def test_a_choice_has_its_options_without_saying_which_is_right(client: TestClient) -> None:
+    choose = activity(client.get(LESSON).json(), "choose-sentence")
+    assert choose["content"] == {
+        "kind": "choice",
+        "options": [
+            {"no": 0, "text": {"tl": "Fixture option one.", "en": None}},
+            {"no": 1, "text": {"tl": "Fixture option two.", "en": None}},
+        ],
+        "multiple": False,
+        "rungs": [1, 3],
+    }
+
+
+def test_a_retrieval_card_gives_the_cue_and_not_the_word(client: TestClient) -> None:
+    recall = activity(client.get(LESSON).json(), "recall-word")["content"]
+    assert (recall["kind"], recall["itemKey"], recall["direction"]) == ("retrieval", "fx:lexeme:zakje", "recall")
+    assert recall["cue"] == {"tl": None, "en": "small bag"}
+    assert (recall["picture"]["sha256"], recall["picture"]["alt"]) == (BAG_PICTURE, {"tl": "Fixture alt text", "en": "A small paper bag"})
+    assert recall["audio"]["sha256"] == BAG_WORD
+    assert recall["audio"]["speaker"]["name"] == "Speaker one"
+    assert recall["slots"] == [{"slot": 0, "rungs": [1, 3]}]
+
+
+def test_activities_the_player_does_not_show_yet_come_later(client: TestClient) -> None:
+    lesson = client.get(LESSON).json()
+    assert activity(lesson, "market-role-play")["content"] == {"kind": "later"}
+    # A story without a recording cannot be played.
+    assert activity(lesson, "wrap-up-story")["content"] == {"kind": "later"}
+
+
+def test_the_lesson_has_no_answers_hints_or_notes(client: TestClient) -> None:
+    # The answers, and the help that leads to them, are given by submitAttempt and getHelp, not with the lesson.
+    body = client.get(LESSON).text
+    for hidden in (
+        "fixture answer",
+        "fixture northern answer",
+        "fixture word",
+        "Fixture hint",
+        "Fixture note",
+        "Fixture feedback on option",
+        "correct",
+    ):
+        assert hidden not in body, hidden
+
+
+@pytest.mark.parametrize("key", ["fx:lesson:a1-u05-l04", "fx:lesson:a9-u99-l99"])
+def test_a_lesson_that_the_course_does_not_have_is_answered_404(client: TestClient, key: str) -> None:
+    # fx:lesson:a1-u05-l04 is a placeholder node for a lesson outside the fixture pack, with no unit and no content.
+    assert client.get(f"/api/v1/courses/fx/lessons/{key}").status_code == 404
+
+
+# --- the time budget
+
+
+@pytest.mark.parametrize("path", [TREE, UNIT, LESSON])
+def test_the_answer_comes_within_the_time_budget(client: TestClient, path: str) -> None:
+    # The median of several requests, after one to warm up, so that one slow request on a busy test machine does not
+    # fail the test. The requests go through the app, including the session check.
+    assert client.get(path).status_code == 200
+    times = []
+    for _ in range(7):
+        start = time.perf_counter()
+        client.get(path)
+        times.append(time.perf_counter() - start)
+    assert statistics.median(times) < BUDGET, f"median {statistics.median(times) * 1000:.1f} ms"

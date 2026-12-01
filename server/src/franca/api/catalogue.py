@@ -2,16 +2,23 @@
 next, the unit overview, the lesson, the rule card, the word card, the pack's interface text, word lookups and the
 owner's list of pack versions.
 
-The routes are in the contract before they are built. Each one answers 501 until the story named in its docstring
-is done.
+The routes are in the contract before they are built. A route that is not built yet answers 501 until the story
+named in its docstring is done. The course tree, the unit overview and the lesson are built (story E04-002). They read
+the active version of the pack through franca.catalogue, and the learner's progress through franca.study.
 """
 
-from typing import Annotated, Literal
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Any, Literal, cast, get_args
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.config import JsonDict
+from sqlalchemy.orm import Session
 
+from franca import catalogue, study
 from franca.api import examples
 from franca.api.course_types import (
     ITEM_KEY_PATTERN,
@@ -24,6 +31,7 @@ from franca.api.course_types import (
     CardState,
     EnglishFirst,
     ItemKey,
+    ItemKind,
     ItemRef,
     Language,
     LessonKey,
@@ -42,8 +50,10 @@ from franca.api.course_types import (
     Uuid,
     not_built,
 )
-from franca.api.dependencies import NOT_SIGNED_IN, OwnerOnly, SignedIn
-from franca.api.exercises import ChoiceContent, RetrievalContent, TypedContent
+from franca.api.dependencies import NOT_SIGNED_IN, Db, OwnerOnly, SignedIn
+from franca.api.exercises import AnswerSlot, ChoiceContent, ChoiceOption, RetrievalContent, Rung, Segment, TypedContent
+from franca.api.media_links import MediaLinks, media_links
+from franca.platform import utc_now
 
 ANSWERS = {**NOT_SIGNED_IN, **NOT_FOUND}
 
@@ -874,6 +884,424 @@ class PackVersionList(BaseModel):
     versions: list[PackVersionOut] = Field(description="Newest first")
 
 
+# --- the answers of the course routes, from the active pack version (story E04-002)
+
+STEP_ORDER: tuple[str, ...] = get_args(LessonStep)
+# The node types that getUnitOverview gives: a unit, or a domain module, which has lessons in the same way.
+UNIT_TYPES = ("unit", "module")
+NO_COURSE = "There is no course in this language"
+
+
+def open_course_or_404(session: Session, language: str) -> catalogue.Course:
+    """The course of the language. A language whose pack has no active version is answered with 404."""
+    course = catalogue.open_course(session, language)
+    if course is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NO_COURSE)
+    return course
+
+
+def node_status(progress: Mapping[int, study.NodeProgress], node_id: int) -> NodeStatus:
+    return progress.get(node_id, "not_started")
+
+
+def tree_order(nodes: Iterable[catalogue.CourseNode]) -> dict[int, int]:
+    """The place of each course node when the tree is read from the top, parents before their children and siblings
+    in position order. Nodes are given in position order."""
+    children: dict[int | None, list[catalogue.CourseNode]] = defaultdict(list)
+    for node in nodes:
+        children[node.parent_item_id].append(node)
+    order: dict[int, int] = {}
+    waiting = list(reversed(children[None]))
+    while waiting:
+        node = waiting.pop()
+        if node.item_id in order:
+            continue
+        order[node.item_id] = len(order)
+        waiting += reversed(children[node.item_id])
+    return order
+
+
+@dataclass
+class CourseLinks:
+    """What the unit overview and the lesson need to name items and course nodes: the nodes of the version with their
+    keys and place in the tree, the labels of the items, and the lessons that teach each item."""
+
+    nodes: dict[int, catalogue.CourseNode]
+    keys: dict[int, str]
+    order: dict[int, int]
+    labels: dict[int, catalogue.ItemLabel]
+    teaching: dict[int, list[int]]
+
+    @classmethod
+    def read(cls, course: catalogue.Course, items: Iterable[catalogue.LessonItem], other_items: Iterable[int] = ()) -> CourseLinks:
+        all_nodes = course.nodes()
+        items = list(items)
+        item_ids = {item.item_id for item in items} | set(other_items)
+        built_on = {item.item_id for item in items if item.relation == "builds_on"}
+        return cls(
+            nodes={node.item_id: node for node in all_nodes},
+            keys=course.keys(node.item_id for node in all_nodes),
+            order=tree_order(all_nodes),
+            labels=course.labels(item_ids),
+            teaching=course.lessons_teaching(built_on),
+        )
+
+    def item_ref(self, item_id: int) -> ItemRef | None:
+        """The item with its label, or None when the version does not describe it."""
+        label = self.labels.get(item_id)
+        if label is None:
+            return None
+        return ItemRef(key=label.key, kind=cast(ItemKind, label.kind), label=Bilingual(tl=label.tl, en=label.en))
+
+    def node_ref(self, node_id: int | None) -> NodeRef | None:
+        node = self.nodes.get(node_id) if node_id is not None else None
+        if node is None:
+            return None
+        return NodeRef(
+            key=self.keys[node.item_id], type=cast(NodeType, node.node_type), title=Bilingual(tl=node.title_tl, en=node.title_en)
+        )
+
+    def first_in_tree(self, node_ids: Iterable[int]) -> int | None:
+        return min(node_ids, key=lambda node_id: (self.order.get(node_id, len(self.order)), node_id), default=None)
+
+    def taught_in(self, item: catalogue.LessonItem) -> NodeRef | None:
+        """Where an item that a lesson uses is taught: the node the lesson file names, or else the first lesson in the
+        tree that teaches it."""
+        if item.taught_in_item_id is not None:
+            return self.node_ref(item.taught_in_item_id)
+        return self.node_ref(self.first_in_tree(self.teaching.get(item.item_id, [])))
+
+    def refs(self, items: Iterable[catalogue.LessonItem], relation: str) -> list[ItemRef]:
+        return [ref for item in items if item.relation == relation and (ref := self.item_ref(item.item_id)) is not None]
+
+    def builds_on(self, items: Iterable[catalogue.LessonItem]) -> list[BuildsOn]:
+        found = []
+        for item in items:
+            ref = self.item_ref(item.item_id) if item.relation == "builds_on" else None
+            if ref is not None:
+                weight = cast(Literal["core", "support"], item.weight)
+                found.append(BuildsOn(item=ref, weight=weight, taughtIn=self.taught_in(item)))
+        return found
+
+    def exposure_only(self, items: Iterable[catalogue.LessonItem]) -> list[ExposureOnly]:
+        found = []
+        for item in items:
+            ref = self.item_ref(item.item_id) if item.relation == "exposure_only" else None
+            taught_in = self.taught_in(item) if ref is not None else None
+            if ref is not None and taught_in is not None:
+                found.append(ExposureOnly(item=ref, taughtIn=taught_in))
+        return found
+
+    def returns_in(self, returns: Iterable[catalogue.LessonReturn]) -> list[NodeRef]:
+        node_ids = sorted(
+            {r.node_item_id for r in returns}, key=lambda node_id: (self.order.get(node_id, len(self.order)), self.keys.get(node_id, ""))
+        )
+        return [ref for node_id in node_ids if (ref := self.node_ref(node_id)) is not None]
+
+    def level_of(self, node: catalogue.CourseNode) -> str | None:
+        """The node's level, or the level of the nearest node above it that has one."""
+        seen: set[int] = set()
+        current: catalogue.CourseNode | None = node
+        while current is not None and current.item_id not in seen:
+            if current.level is not None:
+                return current.level
+            seen.add(current.item_id)
+            current = self.nodes.get(current.parent_item_id) if current.parent_item_id is not None else None
+        return None
+
+
+def course_tree(course: catalogue.Course, progress: Mapping[int, study.NodeProgress]) -> CourseTree:
+    nodes = course.nodes()
+    keys = course.keys(node.item_id for node in nodes)
+    children: dict[int | None, list[catalogue.CourseNode]] = defaultdict(list)
+    for node in nodes:
+        children[node.parent_item_id].append(node)
+
+    def tree_node(node: catalogue.CourseNode) -> TreeNode:
+        # Only nodes below a top node are reached, so a parent loop in the rows cannot make this go round for ever.
+        return TreeNode(
+            key=keys[node.item_id],
+            type=cast(NodeType, node.node_type),
+            title=Bilingual(tl=node.title_tl, en=node.title_en),
+            level=cast(Level | None, node.level),
+            position=node.position,
+            estimatedMinutes=node.estimated_minutes,
+            role=cast(LessonRole | None, node.lesson_role),
+            status=node_status(progress, node.item_id),
+            children=[tree_node(child) for child in children[node.item_id]],
+        )
+
+    return CourseTree(
+        language=course.pack.language, packVersion=course.version.version, levels=[tree_node(node) for node in children[None]]
+    )
+
+
+def unit_overview(course: catalogue.Course, unit: catalogue.CourseNode, progress: Mapping[int, study.NodeProgress]) -> UnitOverview:
+    lessons = [node for node in course.nodes() if node.parent_item_id == unit.item_id and node.node_type == "lesson"]
+    lesson_ids = [lesson.item_id for lesson in lessons]
+    items = course.lesson_items(lesson_ids)
+    links = CourseLinks.read(course, items)
+    items_of: dict[int, list[catalogue.LessonItem]] = defaultdict(list)
+    for item in items:
+        items_of[item.lesson_item_id].append(item)
+    returns_of: dict[int, list[catalogue.LessonReturn]] = defaultdict(list)
+    for lesson_return in course.lesson_returns(lesson_ids):
+        returns_of[lesson_return.lesson_item_id].append(lesson_return)
+    return UnitOverview(
+        key=links.keys[unit.item_id],
+        title=Bilingual(tl=unit.title_tl, en=unit.title_en),
+        level=cast(Level | None, links.level_of(unit)),
+        estimatedMinutes=unit.estimated_minutes,
+        canDos=[
+            CanDo(key=key, text=EnglishFirst(en=can_do.descriptor_en, tl=can_do.descriptor_tl))
+            for key, can_do in course.can_dos(unit.item_id)
+        ],
+        lessons=[
+            UnitLesson(
+                key=links.keys[lesson.item_id],
+                title=Bilingual(tl=lesson.title_tl, en=lesson.title_en),
+                role=cast(LessonRole, lesson.lesson_role),
+                position=lesson.position,
+                estimatedMinutes=lesson.estimated_minutes,
+                status=node_status(progress, lesson.item_id),
+                teaches=links.refs(items_of[lesson.item_id], "teaches"),
+                buildsOn=links.builds_on(items_of[lesson.item_id]),
+                returnsIn=links.returns_in(returns_of[lesson.item_id]),
+            )
+            for lesson in lessons
+        ],
+    )
+
+
+def help_rungs(help_fields: Mapping[str, Any]) -> list[Rung]:
+    """The help ladder rungs of a gap or a choice (story E07-008): the hint when the pack has one, step by step when
+    the pack gives the path through the rule, and the answer."""
+    rungs: list[Rung] = []
+    if help_fields.get("hint"):
+        rungs.append(1)
+    if help_fields.get("steps"):
+        rungs.append(2)
+    rungs.append(3)
+    return rungs
+
+
+def answer_slots(payload: Mapping[str, Any]) -> list[AnswerSlot]:
+    gaps = sorted(payload.get("answers", []), key=lambda gap: gap.get("slot", 0))
+    return [AnswerSlot(slot=gap.get("slot", 0), rungs=help_rungs(gap)) for gap in gaps]
+
+
+def placed_words(text: str, tokens: Iterable[catalogue.AlignmentToken], keys: Mapping[int, str]) -> list[Token]:
+    """The timed words of a line with their place in its text. The pack's word timings have no character range, so
+    each word is looked for in the text after the word before it (decision record 0004). A word that is not found is
+    left out."""
+    words = []
+    cursor = 0
+    for token in tokens:
+        start = text.find(token.surface, cursor)
+        if start < 0:
+            continue
+        cursor = start + len(token.surface)
+        words.append(
+            Token(
+                no=token.token_no,
+                surface=token.surface,
+                start=start,
+                end=cursor,
+                startMs=token.start_ms,
+                endMs=token.end_ms,
+                itemKey=keys.get(token.item_id) if token.item_id is not None else None,
+                grammarKey=keys.get(token.grammar_item_id) if token.grammar_item_id is not None else None,
+            )
+        )
+    return words
+
+
+def speaker_of(info: catalogue.SpeakerInfo) -> Speaker:
+    return Speaker(
+        name=info.name, variety=info.variety_code, varietyName=info.variety_name, voice=cast(Literal["recorded", "synthetic"], info.voice)
+    )
+
+
+@dataclass
+class LessonReader:
+    """Builds the content of a lesson's activities. Media links are signed with the time of the request."""
+
+    course: catalogue.Course
+    signer: MediaLinks
+    now: datetime
+
+    def media_ref(self, asset: catalogue.MediaAsset, alt: Prompt | None = None, speaker: Speaker | None = None) -> MediaRef:
+        link = self.signer.sign(asset.sha256, self.now)
+        return MediaRef(
+            sha256=asset.sha256,
+            mime=asset.mime,
+            url=link.url,
+            expiresAt=link.expires_at,
+            durationMs=asset.duration_ms,
+            width=asset.width,
+            height=asset.height,
+            alt=alt,
+            speaker=speaker,
+        )
+
+    def activities(self, rows: list[catalogue.Activity]) -> list[Step]:
+        uses = self.course.activity_uses([row.item_id for row in rows])
+        hashes = [row.media_sha256 for row in rows] + [sha256 for row in rows for sha256 in (row.payload or {}).get("photos", [])]
+        media = self.course.media(hashes)
+        recordings = [row.media_sha256 for row in rows if row.media_sha256 is not None and row.media_sha256 in media]
+        transcripts = self.course.transcripts(recordings)
+        words = self.course.words_of_lines(recordings)
+        word_items = [token.item_id for line in words.values() for token in line] + [
+            token.grammar_item_id for line in words.values() for token in line
+        ]
+        keys = self.course.keys(
+            [row.item_id for row in rows] + [row.grammar_item_id for row in rows] + [use.item_id for use in uses] + word_items
+        )
+        speakers = self.course.speakers(key for row in rows for key in (row.payload or {}).get("speakers", []))
+        uses_of: dict[int, list[catalogue.ActivityUse]] = defaultdict(list)
+        for use in uses:
+            uses_of[use.activity_item_id].append(use)
+
+        steps: dict[str, list[Activity]] = defaultdict(list)
+        for row in rows:
+            if row.step is None:
+                continue  # an activity outside the lesson steps, such as a review exercise
+            used = uses_of[row.item_id]
+            targets = sorted(keys[use.item_id] for use in used if use.production_target)
+            content = self.content(row, keys, targets, media, transcripts, words, speakers)
+            steps[row.step].append(
+                Activity(
+                    id=keys[row.item_id].partition("#")[2],
+                    type=cast(ActivityType, row.activity_type),
+                    position=row.position,
+                    prompt=Prompt(tl=row.prompt_tl, en=row.prompt_en) if row.prompt_tl or row.prompt_en else None,
+                    items=sorted(keys[use.item_id] for use in used),
+                    productionTargets=targets,
+                    content=content,
+                )
+            )
+        return [Step(step=cast(LessonStep, step), activities=steps[step]) for step in STEP_ORDER if steps[step]]
+
+    def content(
+        self,
+        row: catalogue.Activity,
+        keys: Mapping[int, str],
+        targets: list[str],
+        media: Mapping[str, catalogue.MediaAsset],
+        transcripts: Mapping[str, list[catalogue.TranscriptLine]],
+        words: Mapping[tuple[str, int], list[catalogue.AlignmentToken]],
+        speakers: Mapping[str, catalogue.SpeakerInfo],
+    ) -> RuleCardContent | MediaContent | TypedContent | ChoiceContent | RetrievalContent | LaterContent:
+        """The content of an activity, from its type, its media and the fields in its payload. An activity that the
+        player does not show in M1, such as a role-play or a story without a recording, comes later."""
+        payload: dict[str, Any] = row.payload or {}
+        if row.activity_type == "rule_card" and row.grammar_item_id is not None:
+            return RuleCardContent(kind="rule_card", grammarKey=keys[row.grammar_item_id])
+        if row.media_sha256 is not None and row.media_sha256 in media:
+            who = [speaker_of(speakers[key]) for key in payload.get("speakers", []) if key in speakers]
+            lines = transcripts.get(row.media_sha256, [])
+            return MediaContent(
+                kind="media",
+                variant=payload.get("variant", "recording"),
+                media=self.media_ref(media[row.media_sha256], speaker=who[0] if len(who) == 1 else None),
+                photos=[self.media_ref(media[sha256]) for sha256 in payload.get("photos", []) if sha256 in media],
+                speakers=who,
+                transcript=[
+                    TranscriptLine(
+                        no=line.line_no,
+                        startMs=line.start_ms,
+                        endMs=line.end_ms,
+                        speaker=line.speaker_label,
+                        tl=line.text_tl,
+                        en=line.text_en,
+                        tokens=placed_words(line.text_tl, words.get((line.media_sha256, line.line_no), []), keys),
+                    )
+                    for line in lines
+                ],
+            )
+        if "segments" in payload:
+            return TypedContent(
+                kind="typed",
+                segments=[Segment(text=part.get("text"), slot=part.get("slot")) for part in payload["segments"]],
+                en=payload.get("en"),
+                slots=answer_slots(payload),
+            )
+        if "options" in payload:
+            # The options are given without the fields that say which are right, or the feedback on them.
+            return ChoiceContent(
+                kind="choice",
+                options=[
+                    ChoiceOption(no=no, text=Prompt(tl=option.get("tl"), en=option.get("en")))
+                    for no, option in enumerate(payload["options"])
+                ],
+                multiple=bool(payload.get("multiple", False)),
+                rungs=help_rungs(payload.get("help", {})),
+            )
+        if "direction" in payload:
+            return self.retrieval(payload, targets)
+        return LaterContent(kind="later")
+
+    def retrieval(self, payload: Mapping[str, Any], targets: list[str]) -> RetrievalContent | LaterContent:
+        """A retrieval card for the word the learner has to produce. The cue is the English for recall and the word for
+        recognition, so that the answer is not in the cue."""
+        item_id = self.course.item_id(targets[0]) if targets else None
+        words = self.course.cue_words(item_id) if item_id is not None else None
+        if item_id is None or words is None:
+            return LaterContent(kind="later")
+        direction = cast(Literal["recall", "recognise"], payload["direction"])
+        word_media = self.course.word_media(item_id)
+        hashes = [
+            word_media.picture.image_sha256 if word_media.picture else None,
+            word_media.recording.audio_sha256 if word_media.recording else None,
+        ]
+        media = self.course.media(hashes)
+        picture = audio = None
+        if word_media.picture is not None and word_media.picture.image_sha256 in media:
+            alt = Prompt(tl=word_media.picture.alt_tl, en=word_media.picture.alt_en)
+            picture = self.media_ref(media[word_media.picture.image_sha256], alt=alt)
+        if word_media.recording is not None and word_media.recording.audio_sha256 in media:
+            speaker = speaker_of(word_media.speaker) if word_media.speaker else None
+            audio = self.media_ref(media[word_media.recording.audio_sha256], speaker=speaker)
+        tl, en = words
+        return RetrievalContent(
+            kind="retrieval",
+            itemKey=targets[0],
+            direction=direction,
+            cue=Prompt(tl=None, en=en) if direction == "recall" else Prompt(tl=tl, en=None),
+            picture=picture,
+            audio=audio,
+            slots=answer_slots(payload) or [AnswerSlot(slot=0, rungs=[3])],
+        )
+
+
+def lesson_content(course: catalogue.Course, node: catalogue.CourseNode, signer: MediaLinks, now: datetime) -> Lesson:
+    items = course.lesson_items([node.item_id])
+    lesson = course.lesson(node.item_id)
+    recap_of = lesson.recap_of_item_id if lesson is not None else None
+    links = CourseLinks.read(course, items, [recap_of] if recap_of is not None else [])
+    unit = links.node_ref(node.parent_item_id)
+    level = links.level_of(node)
+    if unit is None or level is None:
+        # The pack builder refuses a lesson without a unit, so this is a pack that was not built by it.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The course has no such lesson")
+    reader = LessonReader(course, signer, now)
+    return Lesson(
+        key=links.keys[node.item_id],
+        title=Bilingual(tl=node.title_tl, en=node.title_en),
+        level=cast(Level, level),
+        unit=unit,
+        role=cast(LessonRole, node.lesson_role),
+        estimatedMinutes=node.estimated_minutes,
+        teaches=links.refs(items, "teaches"),
+        preteach=links.refs(items, "preteach"),
+        buildsOn=links.builds_on(items),
+        exposureOnly=links.exposure_only(items),
+        recapOf=links.keys.get(recap_of) if recap_of is not None else None,
+        returnsIn=links.returns_in(course.lesson_returns([node.item_id])),
+        steps=reader.activities(course.activities(node.item_id)),
+    )
+
+
 def catalogue_router() -> APIRouter:
     router = APIRouter(tags=["catalogue"])
 
@@ -911,15 +1339,18 @@ def catalogue_router() -> APIRouter:
     @router.get(
         "/courses/{language}/tree",
         operation_id="getCourseTree",
-        openapi_extra=STUB,
         summary="The course tree with the learner's progress",
         response_model=CourseTree,
         responses=ANSWERS,
     )
-    def course_tree(language: Language, learner: SignedIn) -> CourseTree:
+    def get_course_tree(language: Language, learner: SignedIn, db: Db) -> CourseTree:
         """Levels, stages, units and lessons in order, from the active pack version, with the learner's progress on
         each. Stories E04-002 and E14-001."""
-        not_built("E04-002")
+        # A node the learner has not started is not_started, and so are the nodes of a course the learner is not
+        # enrolled in. A language whose pack has no active version is answered with 404.
+        with Session(bind=db) as session:
+            course = open_course_or_404(session, language)
+            return course_tree(course, study.node_progress(db, learner.learner_id, course.pack.pack_id))
 
     @router.get(
         "/courses/{language}/up-next",
@@ -937,27 +1368,47 @@ def catalogue_router() -> APIRouter:
     @router.get(
         "/courses/{language}/units/{unitKey}",
         operation_id="getUnitOverview",
-        openapi_extra=STUB,
         summary="A unit with its lessons and how they connect",
         response_model=UnitOverview,
         responses=ANSWERS,
     )
-    def unit_overview(language: Language, unitKey: UnitKey, learner: SignedIn) -> UnitOverview:  # noqa: N803 - the name in the URL
+    def get_unit_overview(language: Language, unitKey: UnitKey, learner: SignedIn, db: Db) -> UnitOverview:  # noqa: N803 - the name in the URL
         """The unit's lessons, with what each lesson teaches, builds on and where it returns. Stories E14-002 and E04-002."""
-        not_built("E14-002")
+        # A built-on item is taught in the lesson the lesson file names, or else in the first lesson of the course tree
+        # that teaches it. An item that the active pack version does not describe is left out. A key that is not a unit
+        # or a domain module of the active version is answered with 404.
+        with Session(bind=db) as session:
+            course = open_course_or_404(session, language)
+            unit = course.node(unitKey, UNIT_TYPES)
+            if unit is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "The course has no such unit")
+            return unit_overview(course, unit, study.node_progress(db, learner.learner_id, course.pack.pack_id))
 
     @router.get(
         "/courses/{language}/lessons/{lessonKey}",
         operation_id="getLesson",
-        openapi_extra=STUB,
         summary="A lesson and its activities",
         response_model=Lesson,
         responses=ANSWERS,
     )
-    def lesson(language: Language, lessonKey: LessonKey, learner: SignedIn) -> Lesson:  # noqa: N803 - the name in the URL
+    def get_lesson(
+        language: Language,
+        lessonKey: LessonKey,  # noqa: N803 - the name in the URL
+        learner: SignedIn,
+        db: Db,
+        signer: Annotated[MediaLinks, Depends(media_links)],
+    ) -> Lesson:
         """The lesson's content from the active pack version, step by step, without the accepted answers. Stories
         E04-002 and E15-001."""
-        not_built("E04-002")
+        # The right options of a choice, the feedback on them and the help are left out as well. Media files have
+        # signed links. No lesson is locked, so a signed-in learner can open any lesson of the course. A key that is not
+        # a lesson of the active version is answered with 404.
+        with Session(bind=db) as session:
+            course = open_course_or_404(session, language)
+            node = course.node(lessonKey, ("lesson",))
+            if node is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "The course has no such lesson")
+            return lesson_content(course, node, signer, utc_now())
 
     @router.get(
         "/courses/{language}/rule-cards/{grammarKey}",
