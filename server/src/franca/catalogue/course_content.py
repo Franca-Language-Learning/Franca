@@ -6,6 +6,9 @@ grow with the number of its lessons. For a lesson it grows with the number of it
 the picture and the recording of a card are read for that card alone (a few queries each). The rows are the models in
 models.py.
 
+The rule card of a grammar point (story E15-004) is read with eight queries, whatever the number of its rules, steps
+and examples (RuleCardRows).
+
 Items are shown with a label: the words to show for the item in the course language and in English (ItemLabel). An
 item that the active version does not describe has no label. The fixture pack has such items, because its lesson
 names lessons and words that are not in the pack (packs/CLAUDE.md).
@@ -27,6 +30,7 @@ from franca.catalogue.models import (
     CanDo,
     Chunk,
     CourseNode,
+    Explanation,
     GrammarPoint,
     Item,
     Lesson,
@@ -40,7 +44,10 @@ from franca.catalogue.models import (
     Picture,
     Pronunciation,
     Rule,
+    RuleExample,
+    RuleException,
     RuleStep,
+    RuleStepOutcome,
     Scenario,
     Sense,
     Sound,
@@ -80,6 +87,23 @@ class WordMedia:
     picture: Picture | None
     recording: Pronunciation | None
     speaker: SpeakerInfo | None
+
+
+@dataclass(frozen=True, slots=True)
+class RuleCardRows:
+    """The rows of a grammar point's rule card in one pack version. The explanations are in primary key order, the
+    rules in item key order, the steps in position order within each rule, and the outcomes, examples and exceptions
+    by their numbers. keys has the item key of the grammar point, its rules and steps, the steps its outcomes and
+    examples refer to, and the words of its exceptions."""
+
+    point: GrammarPoint
+    explanations: list[Explanation]
+    rules: list[Rule]
+    steps: list[RuleStep]
+    outcomes: list[RuleStepOutcome]
+    examples: list[RuleExample]
+    exceptions: list[RuleException]
+    keys: dict[int, str]
 
 
 def open_course(session: Session, language: str) -> Course | None:
@@ -232,6 +256,58 @@ class Course:
             )
             for c in contrasts
         }
+
+    # --- rule cards
+
+    def rule_card(self, key: str) -> RuleCardRows | None:
+        """The rule card of the grammar point with this key, or None when the version has no grammar point with it.
+        A key of another kind of item, such as a word or a rule, has no rule card."""
+        pv = self.pack_version_id
+        point = self.session.scalar(
+            select(GrammarPoint)
+            .join(Item, Item.item_id == GrammarPoint.item_id)
+            .where(
+                GrammarPoint.pack_version_id == pv, Item.pack_id == self.pack.pack_id, Item.item_key == key, Item.kind == "grammar_point"
+            )
+        )
+        if point is None:
+            return None
+        explanations = self.session.scalars(
+            select(Explanation).where(Explanation.pack_version_id == pv, Explanation.grammar_item_id == point.item_id)
+        ).all()
+        rules = self.session.scalars(
+            select(Rule)
+            .join(Item, Item.item_id == Rule.item_id)
+            .where(Rule.pack_version_id == pv, Rule.grammar_item_id == point.item_id)
+            .order_by(Item.item_key)
+        ).all()
+        rule_ids = [rule.item_id for rule in rules]
+        steps = self.session.scalars(
+            select(RuleStep)
+            .where(RuleStep.pack_version_id == pv, RuleStep.rule_item_id.in_(rule_ids))
+            .order_by(RuleStep.rule_item_id, RuleStep.position)
+        ).all()
+        step_ids = [step.item_id for step in steps]
+        outcomes = self.session.scalars(
+            select(RuleStepOutcome)
+            .where(RuleStepOutcome.pack_version_id == pv, RuleStepOutcome.step_item_id.in_(step_ids))
+            .order_by(RuleStepOutcome.step_item_id, RuleStepOutcome.outcome_no)
+        ).all()
+        examples = self.session.scalars(
+            select(RuleExample)
+            .where(RuleExample.pack_version_id == pv, RuleExample.rule_item_id.in_(rule_ids))
+            .order_by(RuleExample.rule_item_id, RuleExample.example_no)
+        ).all()
+        exceptions = self.session.scalars(
+            select(RuleException)
+            .where(RuleException.pack_version_id == pv, RuleException.rule_item_id.in_(rule_ids))
+            .order_by(RuleException.rule_item_id, RuleException.exception_no)
+        ).all()
+        # The steps that outcomes and examples refer to are looked up as well, in case one is a step of another rule.
+        linked_steps = [outcome.next_step_item_id for outcome in outcomes] + [example.step_item_id for example in examples]
+        words = [exception.lexeme_item_id for exception in exceptions]
+        keys = self.keys([point.item_id, *rule_ids, *step_ids, *linked_steps, *words])
+        return RuleCardRows(point, list(explanations), list(rules), list(steps), list(outcomes), list(examples), list(exceptions), keys)
 
     # --- the course tree
 
