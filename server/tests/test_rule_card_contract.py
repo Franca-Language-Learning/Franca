@@ -1,9 +1,10 @@
 """The rule card in the API contract sends HTML that the pack builder sanitised (decision record 0009).
 
 The explanation sections and the reason for a rule are rendered from Markdown to HTML by the pack builder (story
-E03-002) and cleaned with nh3, so the client has no Markdown parser. These tests fail when a Markdown field comes back
-into the API, when the description of an HTML field stops naming what nh3 allows, and when an example has HTML that
-the pack builder would remove.
+E03-002) and cleaned with nh3, so the client has no Markdown parser. The HTML fields were added beside the Markdown
+fields, which are kept and deprecated until the API next changes version, so the change is not breaking. These tests
+fail when an HTML field is missing or optional, when a Markdown field is not deprecated, when the description of an
+HTML field stops naming what nh3 allows, and when an example has HTML that the pack builder would remove.
 """
 
 from html.parser import HTMLParser
@@ -20,6 +21,8 @@ SCHEMAS: dict[str, Any] = SPEC["components"]["schemas"]
 
 # (schema, field, required): the fields with rule-card HTML.
 HTML_FIELDS = [("Explanation", "bodyEnHtml", True), ("Explanation", "bodyTlHtml", False), ("Rule", "whyEnHtml", False)]
+# (schema, field): the Markdown fields from the M1 freeze (decision record 0004), kept and deprecated.
+MARKDOWN_FIELDS = [("Explanation", "bodyEnMd"), ("Explanation", "bodyTlMd"), ("Rule", "whyEnMd")]
 
 
 def property_names(node: Any) -> list[str]:
@@ -59,8 +62,21 @@ def example_html() -> list[str]:
     return [html for html in found if html is not None]
 
 
-def test_no_field_in_the_api_is_markdown() -> None:
-    assert [name for name in property_names(SCHEMAS) if name.endswith("Md")] == []
+def test_the_only_markdown_fields_are_the_deprecated_rule_card_fields() -> None:
+    markdown = sorted(name for name in property_names(SCHEMAS) if name.endswith("Md"))
+    assert markdown == sorted(field for _, field in MARKDOWN_FIELDS)
+
+
+@pytest.mark.parametrize(("schema", "field"), MARKDOWN_FIELDS)
+def test_the_markdown_fields_are_kept_and_deprecated(schema: str, field: str) -> None:
+    # Taking a required field out of an answer is a breaking change, so the fields stay until the next API version.
+    assert field in SCHEMAS[schema]["required"]
+    assert SCHEMAS[schema]["properties"][field]["deprecated"] is True
+    description = SCHEMAS[schema]["properties"][field]["description"]
+    assert "Markdown source" in description
+    assert "compatibility" in description
+    assert "next changes version" in description
+    assert field.removesuffix("Md") + "Html" in description
 
 
 @pytest.mark.parametrize(("schema", "field", "required"), HTML_FIELDS)

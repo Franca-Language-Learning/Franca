@@ -802,6 +802,13 @@ components:
             Trusted Types policy (decision record 0009).'
           title: Bodyenhtml
           type: string
+        bodyEnMd:
+          deprecated: true
+          description: The Markdown source of bodyEnHtml, kept for compatibility with
+            the M1 contract (decision record 0004). It will be removed when the API
+            next changes version. Use bodyEnHtml (decision record 0009).
+          title: Bodyenmd
+          type: string
         bodyTlHtml:
           anyOf:
           - type: string
@@ -817,6 +824,15 @@ components:
             removed. The client inserts the HTML through a Trusted Types policy (decision
             record 0009).'
           title: Bodytlhtml
+        bodyTlMd:
+          anyOf:
+          - type: string
+          - type: 'null'
+          deprecated: true
+          description: The Markdown source of bodyTlHtml, kept for compatibility with
+            the M1 contract (decision record 0004). It will be removed when the API
+            next changes version. Use bodyTlHtml (decision record 0009).
+          title: Bodytlmd
         depth:
           enum:
           - short
@@ -838,6 +854,8 @@ components:
       required:
       - depth
       - section
+      - bodyEnMd
+      - bodyTlMd
       - bodyEnHtml
       - bodyTlHtml
       title: Explanation
@@ -3219,10 +3237,20 @@ components:
             Pictures, scripts, styles and comments are removed. The client inserts
             the HTML through a Trusted Types policy (decision record 0009).'
           title: Whyenhtml
+        whyEnMd:
+          anyOf:
+          - type: string
+          - type: 'null'
+          deprecated: true
+          description: The Markdown source of whyEnHtml, kept for compatibility with
+            the M1 contract (decision record 0004). It will be removed when the API
+            next changes version. Use whyEnHtml (decision record 0009).
+          title: Whyenmd
       required:
       - key
       - type
       - title
+      - whyEnMd
       - whyEnHtml
       - steps
       - examples
@@ -3236,7 +3264,9 @@ components:
         - bodyEnHtml: '<p>Fixture explanation with <strong>emphasis</strong>.</p>
 
             '
+          bodyEnMd: Fixture explanation with **emphasis**.
           bodyTlHtml: null
+          bodyTlMd: null
           depth: short
           section: concept
         - bodyEnHtml: '<ul>
@@ -3246,9 +3276,11 @@ components:
             </ul>
 
             '
+          bodyEnMd: '- Fixture common error.'
           bodyTlHtml: '<p>Fixture list in the target language.</p>
 
             '
+          bodyTlMd: Fixture list in the target language.
           depth: full
           section: common_errors
         grammar: *id006
@@ -3295,6 +3327,7 @@ components:
           whyEnHtml: '<p>Fixture reason.</p>
 
             '
+          whyEnMd: Fixture reason.
       properties:
         defaultDepth:
           description: The depth the learner chose for the course
@@ -4839,7 +4872,10 @@ paths:
         sanitised HTML, which the pack
 
         builder rendered from Markdown and cleaned with nh3 when the pack was built
-        (decision record 0009). Story
+        (decision record 0009). The client
+
+        uses the HTML fields. The Markdown fields are deprecated and kept until the
+        API next changes version. Story
 
         E15-004.'
       operationId: getRuleCard

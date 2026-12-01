@@ -560,6 +560,13 @@ def rule_card_html_description() -> str:
 RULE_CARD_HTML = rule_card_html_description()
 
 
+def markdown_source(html_field: str) -> str:
+    return (
+        f"The Markdown source of {html_field}, kept for compatibility with the M1 contract (decision record 0004). It"
+        f" will be removed when the API next changes version. Use {html_field} (decision record 0009)."
+    )
+
+
 class RuleOutcome(BaseModel):
     no: int = Field(description="The outcome's number, from 1")
     answer: EnglishFirst
@@ -596,6 +603,7 @@ class Rule(BaseModel):
     key: str
     type: Literal["decision", "formation", "spelling", "sound_spelling"]
     title: Bilingual
+    whyEnMd: str | None = Field(deprecated=True, description=markdown_source("whyEnHtml"))
     whyEnHtml: str | None = Field(description="Why the rule is as it is. " + RULE_CARD_HTML)
     steps: list[RuleStep]
     examples: list[RuleExample]
@@ -605,6 +613,8 @@ class Rule(BaseModel):
 class Explanation(BaseModel):
     depth: Literal["short", "full", "technical"]
     section: Literal["concept", "elements", "how_it_works", "variations", "exceptions", "common_errors", "contrast_and_varieties"]
+    bodyEnMd: str = Field(deprecated=True, description=markdown_source("bodyEnHtml"))
+    bodyTlMd: str | None = Field(deprecated=True, description=markdown_source("bodyTlHtml"))
     bodyEnHtml: str = Field(description="The section in English. " + RULE_CARD_HTML)
     bodyTlHtml: str | None = Field(description="The section in the course language, where there is one. " + RULE_CARD_HTML)
 
@@ -621,12 +631,16 @@ class RuleCard(BaseModel):
                         {
                             "depth": "short",
                             "section": "concept",
+                            "bodyEnMd": "Fixture explanation with **emphasis**.",
+                            "bodyTlMd": None,
                             "bodyEnHtml": "<p>Fixture explanation with <strong>emphasis</strong>.</p>\n",
                             "bodyTlHtml": None,
                         },
                         {
                             "depth": "full",
                             "section": "common_errors",
+                            "bodyEnMd": "- Fixture common error.",
+                            "bodyTlMd": "Fixture list in the target language.",
                             "bodyEnHtml": "<ul>\n<li>Fixture common error.</li>\n</ul>\n",
                             "bodyTlHtml": "<p>Fixture list in the target language.</p>\n",
                         },
@@ -636,6 +650,7 @@ class RuleCard(BaseModel):
                             "key": "fx:grammar:niet-geen-rule",
                             "type": "decision",
                             "title": {"tl": "Fixture rule", "en": "Fixture rule in English"},
+                            "whyEnMd": "Fixture reason.",
                             "whyEnHtml": "<p>Fixture reason.</p>\n",
                             "steps": [
                                 {
@@ -955,7 +970,8 @@ def catalogue_router() -> APIRouter:
     def rule_card(language: Language, grammarKey: ItemKey, learner: SignedIn) -> RuleCard:  # noqa: N803 - the name in the URL
         """The grammar point's explanation at the short, full and technical depths, and its rules with their steps,
         examples and exceptions. The explanation and the reason for each rule are sanitised HTML, which the pack
-        builder rendered from Markdown and cleaned with nh3 when the pack was built (decision record 0009). Story
+        builder rendered from Markdown and cleaned with nh3 when the pack was built (decision record 0009). The client
+        uses the HTML fields. The Markdown fields are deprecated and kept until the API next changes version. Story
         E15-004."""
         not_built("E15-004")
 

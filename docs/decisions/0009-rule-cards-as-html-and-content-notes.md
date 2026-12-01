@@ -22,11 +22,12 @@ The contract is brought in line with the backlog. Record 0004 is being reviewed 
 
 ### Rule cards
 
-- In `getRuleCard`, the fields `bodyEnMd` and `bodyTlMd` of `Explanation` are now `bodyEnHtml` and `bodyTlHtml`, and `whyEnMd` of `Rule` is now `whyEnHtml`. They have the HTML that the pack builder writes. There is no Markdown field left in the API.
+- In `getRuleCard`, `Explanation` has the new required fields `bodyEnHtml` and `bodyTlHtml`, and `Rule` has `whyEnHtml`. They have the HTML that the pack builder writes. The client uses these fields.
+- The Markdown fields `bodyEnMd`, `bodyTlMd` and `whyEnMd` are kept in the answer as the Markdown source, for compatibility with record 0004. They are marked `deprecated: true` and will be removed when the API next changes version. The client does not use them. The pack file has both forms, so the server can send both once the route is built.
 - The pack builder renders the Markdown as CommonMark with markdown-it-py, with raw HTML switched off, and then cleans the HTML with nh3. The elements allowed are `p`, `br`, `em`, `strong`, `code`, `pre`, `blockquote`, `ul`, `ol`, `li`, `a`, `hr` and `h3` to `h6`. The attributes allowed are `href` on `a` and `start` on `ol`. A link keeps its address when it is an `https:` address, and it has `rel="noopener noreferrer"`. Pictures are not allowed, because the media files of a pack are named by their SHA-256 and not by an address. Scripts, styles and comments are removed.
 - The descriptions of the three fields in `contracts/openapi.yaml` give these lists. A test in `server/tests/test_rule_card_contract.py` checks that the examples keep to them. Another test there compares them with the lists in `franca.catalogue.rule_cards`. It is skipped until pull request #78 is merged.
 - In the pack file, a Markdown field has the HTML beside it, in a field whose name ends in `_html` in place of `_md`. The pack file is described in `contracts/pack/README.md`, in the section "The pack file".
-- `RuleCardSection` in `contracts/ui/components.ts` takes `bodyEnHtml` and `bodyTlHtml` in place of `bodyEnMd` and `bodyTlMd`.
+- `RuleCardSection` in `contracts/ui/components.ts` takes `bodyEnHtml` and `bodyTlHtml` in place of `bodyEnMd` and `bodyTlMd`. A test in `client/src/contracts.test.ts` fails if the Markdown fields come back.
 
 The HTML is made on the server when the pack is built, where the sanitiser is tested, and not on the learner's device. The client is smaller without a Markdown parser, and there is one place where the rule-card text is cleaned.
 
@@ -38,12 +39,13 @@ Record 0004 sent Markdown so that the client would not insert an HTML string. Th
 
 `contracts/pack/media.schema.json` has an optional field `content_note`, with one allowed value, `nudity`. Pictures with this note are left out of builds until story E16-018 is done. The places that use such a picture are left out with it, and the manifest of the pack file lists the media records that were left out. The design notes for M1 name no other value, and another value would be a change to the contract. The test is `test_a_picture_can_have_a_content_note_from_the_list` in `contracts/pack/tests/test_pack_schemas.py`.
 
-### The breaking change
+### No new API version
 
-oasdiff reports the new field names as a breaking change, because required fields are taken out of an answer. Under record 0004, a breaking change needs a new API version. `getRuleCard` has answered 501 since the freeze and is marked `x-franca-stub`, so no client has read these fields. For that reason the API stays at `v1` for this change.
+The change is additive. The HTML fields are added to the answer, and no field is taken out or changed in type, so oasdiff reports no breaking change. Under record 0004, a breaking change needs a new API version. This change is not one, so the API stays at `v1` without an exception to that rule.
 
 ### Consequences
 
 - The importer (story E03-004) reads the HTML from the pack file. The tables `catalogue_explanation_v` and `catalogue_rule_v` have no columns for the HTML. In that story, columns for the HTML are added with a migration, or the route reads the HTML from the pack file.
+- The deprecated Markdown fields are removed in the next API version.
 - Story E15-004 adds the Trusted Types policy and the change to the Content-Security-Policy, with a browser test under the policy.
 - Pull request #78 can take out the note in `franca.catalogue.pack_build` that says the media schema has no `content_note` yet.
