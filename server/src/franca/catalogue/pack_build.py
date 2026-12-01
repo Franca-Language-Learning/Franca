@@ -27,8 +27,15 @@ listed.
    - unknown-variety: a variety in an accepted answer or an answer test that pack.yaml does not list.
    - answer-test-failed and answer-test-without-gap: an answer test that gets another verdict, or another error type,
      from the answer checker, or that names a gap with no accepted answers. The answer checker is an argument of
-     build_pack (franca.catalogue.answer_tests). When the checker names no error type for a wrong answer, the expected
-     error type cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
+     build_pack (franca.catalogue.answer_tests). The command uses the provisional checker until stories E07-001 and
+     E07-002 are done, and says so. When the checker names no error type for a wrong answer, the expected error type
+     cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
+   - not-a-number: a number written as .nan, or as .inf where a schema has no limit. NaN passes the schemas, because no
+     comparison with NaN is true. JSON has no NaN and no infinity, so they cannot be written to the pack file.
+
+Between the stages, each file is read again with the limits of tools/validate_pack.py and checked against its schema
+again, so that the pack file has the documents that were checked. A file that is now a symlink, is over the size limit,
+cannot be read or fails its schema is reported as changed-during-build.
 
 The other checks across files in contracts/pack/README.md (keys that refer to other files, unique keys within lists,
 the help path through a rule and the media store) are not made yet.
@@ -53,6 +60,10 @@ The pack file is a zip file with manifest.json and, under content/, each pack fi
   is done. The media schema has no content_note yet, so a pack with one fails the schema check until the contract is
   changed.
 
+The names in the zip file are manifest.json and content/ followed by a path of the file types in tools/validate_pack.py,
+which allow lower-case letters, digits and hyphens, so that no name is a path out of the folder the zip file is
+extracted to.
+
 manifest.json has the format of the pack file (format), the pack id (the language code in pack.yaml) and the pack
 version, the schema version, the build time in UTC, the distribution, the files with the SHA-256 and size of each, the
 SHA-256 of the contents (content_sha256), and the media records that were left out. The schema version is the SHA-256 of
@@ -60,7 +71,8 @@ the lines `<SHA-256 of the file>  <file name>` for the schema files in contracts
 the SHA-256 of the same kind of lines for the files under content/, in the order of the manifest. The distribution is
 private when a media record in the pack is private, and shareable otherwise (contracts/pack/README.md).
 
-A pack built twice with the same build time has the same bytes, so a pack file can be built again and compared.
+A pack built twice with the same build time has the same bytes, so a pack file can be built again and compared. The zip
+entries have the build time, and the operating system recorded in them is Unix, whatever system the pack is built on.
 """
 
 from __future__ import annotations
@@ -68,8 +80,10 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
+import stat
 import sys
 import tempfile
 import zipfile
@@ -81,16 +95,13 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, cast
 
-import yaml
-
 from franca.catalogue.answer_tests import Accepted, AnswerChecker, check_answer_provisionally
 from franca.catalogue.rule_cards import render_markdown
 from franca.platform import iso, utc_now
 
-ROOT = Path(__file__).resolve().parents[4]
-SCHEMAS = ROOT / "contracts" / "pack"
-VALIDATE_PACK = ROOT / "tools" / "validate_pack.py"
 PACK_FORMAT = 1
+# The operating system recorded in a zip entry. 3 is Unix. The zipfile module records the system the code runs on.
+ZIP_SYSTEM_UNIX = 3
 PACK_FILE_SUFFIX = ".franca-pack.zip"
 
 USAGE = """Usage: python -m franca.catalogue <pack folder> <output folder>
@@ -162,13 +173,23 @@ class ToolReport(Protocol):
     problems: list[ToolProblem]
 
 
+def checkout() -> Path:
+    """The root of the checkout this file is in (server/src/franca/catalogue/pack_build.py).
+
+    It is worked out when the builder runs, not when the module is imported, because the server imports this module and
+    is not run from a checkout.
+    """
+    return Path(__file__).resolve().parents[4]
+
+
 @cache
 def validate_pack() -> ModuleType:
     """tools/validate_pack.py from the same checkout. It is a script, not a package, so it is loaded from its path."""
     name = "franca_validate_pack"
-    spec = importlib.util.spec_from_file_location(name, VALIDATE_PACK)
-    if not VALIDATE_PACK.is_file() or spec is None or spec.loader is None:
-        raise RuntimeError(f"{VALIDATE_PACK} was not found. The pack builder is run from a checkout of the repository.")
+    path = checkout() / "tools" / "validate_pack.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    if not path.is_file() or spec is None or spec.loader is None:
+        raise RuntimeError(f"{path} was not found. The pack builder is run from a checkout of the repository.")
     module = importlib.util.module_from_spec(spec)
     # Registered in sys.modules because dataclasses look up the module of a class.
     sys.modules[name] = module
@@ -176,11 +197,15 @@ def validate_pack() -> ModuleType:
     return module
 
 
+def pack_files(folder: Path) -> list[Path]:
+    return cast(list[Path], validate_pack().pack_files(folder))
+
+
 def schema_problems(folder: Path) -> list[Problem]:
     report = cast(ToolReport, validate_pack().check_pack(folder))
     problems: list[Problem] = []
     for found in report.problems:
-        document = None if found.rule in NOT_READ or found.rule.startswith("internal-error-") else read_yaml(folder / found.path)
+        document = None if found.rule in NOT_READ or found.rule.startswith("internal-error-") else document_or_none(folder / found.path)
         item = item_of(document)
         if found.path.startswith("media/") and found.rule == "required" and isinstance(document, dict) and "licence" not in document:
             problems.append(Problem(found.path, "missing-licence", item, "/licence"))
@@ -190,8 +215,60 @@ def schema_problems(folder: Path) -> list[Problem]:
     return list(dict.fromkeys(problems))
 
 
-def read_yaml(path: Path) -> Any:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+class FileChanged(Exception):
+    """A pack file that passed the schema check cannot be read again within the limits, or no longer passes."""
+
+
+def read_document(path: Path) -> Any:
+    """The document in a pack file, read with the limits and the YAML loader of tools/validate_pack.py.
+
+    A symlink is not followed, and a named pipe is not waited for. Raises FileChanged when the file cannot be read
+    within the limits.
+    """
+    tool = validate_pack()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError:
+        raise FileChanged from None
+    with os.fdopen(descriptor, "rb") as file:
+        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+            raise FileChanged
+        data = file.read(tool.MAX_FILE_BYTES + 1)
+    if len(data) > tool.MAX_FILE_BYTES:
+        raise FileChanged
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise FileChanged from None
+    document, found = tool.load(text, tool.schema_names())
+    if found:
+        raise FileChanged
+    return document
+
+
+def document_or_none(path: Path) -> Any:
+    try:
+        return read_document(path)
+    except FileChanged:
+        return None
+
+
+def checked_documents(folder: Path, sources: Sequence[str]) -> tuple[dict[str, Any], list[Problem]]:
+    """The documents of the pack files, each read again and checked against its schema again (see the module docstring)."""
+    tool = validate_pack()
+    documents: dict[str, Any] = {}
+    problems: list[Problem] = []
+    for source in sources:
+        try:
+            document = read_document(folder / source)
+            if not tool.validator(tool.schema_for(source)).is_valid(document):
+                raise FileChanged
+        except FileChanged, RecursionError:
+            problems.append(Problem(source, "changed-during-build"))
+            continue
+        documents[source] = document
+    return documents, problems
 
 
 def item_of(document: Any) -> str | None:
@@ -207,6 +284,18 @@ def item_of(document: Any) -> str | None:
 
 def pointer(segments: Sequence[str | int]) -> str:
     return "".join("/" + str(segment).replace("~", "~0").replace("/", "~1") for segment in segments)
+
+
+def non_finite_numbers(node: Any, segments: tuple[str | int, ...] = ()) -> Iterator[tuple[str | int, ...]]:
+    """The places of the numbers that JSON cannot hold: NaN and the infinities."""
+    if isinstance(node, float) and not math.isfinite(node):
+        yield segments
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from non_finite_numbers(value, (*segments, key))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from non_finite_numbers(value, (*segments, index))
 
 
 def is_lesson(path: str) -> bool:
@@ -341,6 +430,9 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
     varieties = {variety["code"] for variety in documents["pack.yaml"]["varieties"]}
     results = AnswerTestResults(problems=list(licence_problems(documents)))
     for path, document in documents.items():
+        results.problems.extend(
+            Problem(path, "not-a-number", item_at(document, path, segments), pointer(segments)) for segments in non_finite_numbers(document)
+        )
         results.problems.extend(translation_problems(path, document))
         if is_lesson(path):
             results.problems.extend(lesson_field_problems(path, document))
@@ -356,8 +448,7 @@ def leave_out_marked_pictures(documents: dict[str, Any]) -> tuple[dict[str, Any]
     """The documents without the pictures marked content_note: nudity, and a note for each media record left out.
 
     A place that uses such a picture is left out with it: an entry in a list of pictures (of a sense), an entry in a
-    list of photos, and a media field (of an activity). The documents given are not
-    changed.
+    list of photos, and a media field (of an activity). The documents given are not changed.
     """
     marked = {
         path: document["sha256"]
@@ -421,7 +512,8 @@ def sha256_lines(entries: Sequence[tuple[str, bytes]]) -> str:
 
 
 def schema_version() -> str:
-    return sha256_lines([(path.name, path.read_bytes()) for path in sorted(SCHEMAS.glob("*.schema.json"))])
+    schemas = checkout() / "contracts" / "pack"
+    return sha256_lines([(path.name, path.read_bytes()) for path in sorted(schemas.glob("*.schema.json"))])
 
 
 def content_path(source: str) -> str:
@@ -429,7 +521,8 @@ def content_path(source: str) -> str:
 
 
 def as_json(value: Any) -> bytes:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    """A document as compact JSON with sorted keys. Raises ValueError for NaN or an infinity, which JSON cannot hold."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
 def write_zip(target: Path, entries: Sequence[tuple[str, bytes]], built_at: datetime) -> None:
@@ -443,6 +536,7 @@ def write_zip(target: Path, entries: Sequence[tuple[str, bytes]], built_at: date
             for name, data in entries:
                 info = zipfile.ZipInfo(name, date_time=stamp)
                 info.compress_type = zipfile.ZIP_DEFLATED
+                info.create_system = ZIP_SYSTEM_UNIX
                 info.external_attr = 0o644 << 16
                 archive.writestr(info, data)
         os.replace(temporary, target)
@@ -451,15 +545,18 @@ def write_zip(target: Path, entries: Sequence[tuple[str, bytes]], built_at: date
         raise
 
 
-def build_pack(
-    folder: Path, out_dir: Path, *, checker: AnswerChecker = check_answer_provisionally, now: datetime | None = None
-) -> BuiltPack:
-    """Checks the pack in folder and writes its pack file to out_dir, or raises BuildFailed with the problems."""
+def build_pack(folder: Path, out_dir: Path, *, checker: AnswerChecker, now: datetime | None = None) -> BuiltPack:
+    """Checks the pack in folder and writes its pack file to out_dir, or raises BuildFailed with the problems.
+
+    checker runs the answer tests. There is no default, so that a caller chooses the provisional checker knowingly.
+    """
     problems = schema_problems(folder)
     if problems:
         raise BuildFailed(problems)
-    sources = [path.relative_to(folder).as_posix() for path in validate_pack().pack_files(folder)]
-    documents = {source: read_yaml(folder / source) for source in sorted(sources)}
+    sources = sorted(path.relative_to(folder).as_posix() for path in pack_files(folder))
+    documents, problems = checked_documents(folder, sources)
+    if problems:
+        raise BuildFailed(problems)
     results = cross_file_problems(documents, checker)
     if results.problems:
         raise BuildFailed(results.problems)
@@ -497,12 +594,14 @@ def main(arguments: Sequence[str]) -> int:
         print(f"{validate_pack().shown_path(arguments[0])} is not a folder.\n\n{USAGE}", file=sys.stderr)
         return 2
     try:
-        built = build_pack(folder, out_dir)
+        built = build_pack(folder, out_dir, checker=check_answer_provisionally)
     except BuildFailed as failure:
         for problem in failure.problems:
             print(problem)
         print(f"Problems: {len(failure.problems)}. No pack file was written.")
         return 1
+    print("The answer tests were run with the provisional answer checker, which gives verdicts and no error types.")
+    print("It is used until stories E07-001 and E07-002 are done.")
     for note in built.error_types_not_checked:
         print(note)
     if built.error_types_not_checked:

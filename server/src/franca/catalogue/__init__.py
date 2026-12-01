@@ -3,10 +3,11 @@
 Other modules import this module's package root only (franca.catalogue), never its submodules. The SQLAlchemy models
 of the catalogue tables are in models.py and are imported from here. The pack builder (story E03-002) is in
 pack_build.py, with the rule-card renderer in rule_cards.py and the answer tests in answer_tests.py. It is run with
-python -m franca.catalogue (__main__.py).
+python -m franca.catalogue (__main__.py). The provisional answer checker in answer_tests.py is not exported here,
+because it is for the build command alone.
 """
 
-from franca.catalogue.answer_tests import Accepted, AnswerChecker, Verdict, check_answer_provisionally
+from franca.catalogue.answer_tests import Accepted, AnswerChecker, Verdict
 from franca.catalogue.models import (
     AcceptedAnswer,
     Activity,
@@ -148,7 +149,6 @@ __all__ = [
     "Accepted",
     "AnswerChecker",
     "Verdict",
-    "check_answer_provisionally",
     "BuildFailed",
     "BuiltPack",
     "Problem",

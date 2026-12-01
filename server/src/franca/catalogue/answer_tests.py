@@ -1,12 +1,16 @@
-"""The answer checker the pack builder runs a pack's answer tests with, and the provisional checker it uses for now.
+"""The answer checker for a pack's answer tests, and the provisional checker that is used until there is a real one.
 
 A lesson file gives answer tests for its gaps: an answer and the verdict the checker has to give it (correct, almost or
 wrong), and for a wrong answer the error type it has to name. The pack builder runs them with a checker that it takes as
 an argument (AnswerChecker). franca.catalogue cannot import franca.checking, because the modules are independent of
-each other (the layers contract in server/pyproject.toml), so the checker of the answer-checking story is passed in by
-the code that calls the builder once that checker is built.
+each other (the layers contract in server/pyproject.toml), so the checker of the answer-checking stories is passed in
+by the code that calls the builder.
 
-Until then the builder uses check_answer_provisionally. It knows the verdicts and no error types:
+check_answer_provisionally is provisional. It is used by the pack builder command (python -m franca.catalogue) until
+story E07-001 (accepted answers per variety) gives the verdicts and story E07-002 (checker rules and error classes)
+gives the error types. The build command then moves to a place that can import franca.checking. The provisional checker
+is not exported from the package root, so that no other module takes it for the answer checker of the app. It knows the
+verdicts and no error types:
 
 - correct: the answer is an accepted answer, with case, spaces at the ends and runs of spaces left out of the
   comparison, and with the text in Unicode form NFC;
@@ -54,7 +58,7 @@ class AnswerChecker(Protocol):
 
 
 def check_answer_provisionally(answer: str, accepted: list[Accepted], variety: str | None) -> Verdict:
-    """The verdict on an answer by the rules in the module docstring."""
+    """The verdict on an answer by the provisional rules in the module docstring (until stories E07-001 and E07-002)."""
     given = normalised(answer)
     candidates = [normalised(entry.text) for entry in accepted if entry.variety is None or variety is None or entry.variety == variety]
     if given in candidates:

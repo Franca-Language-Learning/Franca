@@ -103,7 +103,24 @@ def test_the_markdown_of_a_rule_card_becomes_html() -> None:
     )
 
 
-def test_headings_of_the_first_and_second_level_lose_their_tag() -> None:
-    # A rule card sits under the headings of the page, so its own headings start at the third level.
-    assert render_markdown("# Heading") == "Heading\n"
-    assert render_markdown("### Heading") == "<h3>Heading</h3>\n"
+@pytest.mark.parametrize(
+    ("markdown", "html"),
+    [("# A", "<h3>A</h3>"), ("## A", "<h4>A</h4>"), ("### A", "<h5>A</h5>"), ("#### A", "<h6>A</h6>"), ("###### A", "<h6>A</h6>")],
+)
+def test_headings_are_moved_down_two_levels(markdown: str, html: str) -> None:
+    # A rule card is shown under the headings of the page, so its own headings start at the third level.
+    assert render_markdown(markdown) == html + "\n"
+
+
+def test_a_picture_in_markdown_is_shown_as_its_alt_text() -> None:
+    assert render_markdown("Look: ![a *fixture* bag](https://example.org/a.png)") == "<p>Look: a fixture bag</p>\n"
+    assert render_markdown("![<b>bold</b>](https://example.org/a.png)") == "<p>&lt;b&gt;bold&lt;/b&gt;</p>\n"
+
+
+def test_comments_are_removed() -> None:
+    assert sanitise_html("<p>one<!-- note -->two</p>") == "<p>onetwo</p>"
+
+
+def test_a_list_start_is_kept_only_when_it_is_a_number() -> None:
+    assert render_markdown("3. three") == '<ol start="3">\n<li>three</li>\n</ol>\n'
+    assert sanitise_html('<ol start="1;color:red"><li>x</li></ol>') == "<ol><li>x</li></ol>"
