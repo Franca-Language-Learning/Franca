@@ -153,6 +153,24 @@ def test_practice_after_the_end_of_the_learner_day_counts_for_the_next_day(conne
     assert next_day.schedule_updated and next_day.review_day == date(2026, 12, 3)
 
 
+def test_after_a_change_of_time_zone_the_learner_day_is_in_the_new_time_zone(connection: Connection) -> None:
+    learner = Learner(connection)
+    learner.graduate(learner.recall)
+    # 01:00 UTC on 3 December is 02:00 in Brussels, so still 2 December there, and 10:00 on 3 December in Tokyo.
+    connection.execute(
+        text(
+            "UPDATE identity_learner SET timezone = 'Asia/Tokyo' WHERE learner_id = "
+            "(SELECT learner_id FROM study_enrolment WHERE enrolment_id = :enrolment)"
+        ),
+        {"enrolment": learner.enrolment},
+    )
+
+    result = learner.answer(learner.recall, memory.GOOD, datetime(2026, 12, 3, 1, 0, tzinfo=UTC), context="practice_single")
+
+    assert result.review_day == date(2026, 12, 3)
+    assert learner.log(learner.recall)[-1]["review_day"] == "2026-12-03"
+
+
 def test_a_due_card_is_scheduled_although_the_item_was_answered_earlier_in_the_day(connection: Connection) -> None:
     learner = Learner(connection)
     learner.answer(learner.recognise, memory.GOOD, MORNING)
@@ -173,6 +191,33 @@ def test_a_card_due_later_in_the_learner_day_counts_as_due(connection: Connectio
     result = learner.answer(learner.recall, memory.GOOD, MORNING + timedelta(minutes=2), context="review")
 
     assert result.schedule_updated
+
+
+@pytest.mark.parametrize("context", ["lesson", "practice_single", "practice_mixed"])
+def test_a_redo_straight_after_the_lesson_leaves_the_learning_cards_as_they_are(
+    connection: Connection, context: memory.ReviewContext
+) -> None:
+    """As in test_practice_on_a_card_that_is_not_due_moves_it_once_in_the_day in tests/test_m1_contract.py. Outside a
+    review, a card is due when its due time has come, so a card in its learning steps is not moved by a redo a few
+    seconds after the lesson."""
+    learner = Learner(connection)
+    first = learner.answer(learner.recall, memory.GOOD, MORNING)  # due again ten minutes later
+
+    redo = learner.answer(learner.recall, memory.GOOD, MORNING + timedelta(seconds=30), context=context)
+
+    assert not redo.schedule_updated
+    assert redo.due_at == first.due_at
+    assert len(learner.log(learner.recall)) == 1
+
+
+def test_outside_a_review_a_card_in_its_learning_steps_is_moved_once_its_step_has_passed(connection: Connection) -> None:
+    learner = Learner(connection)
+    learner.answer(learner.recall, memory.GOOD, MORNING)  # due again ten minutes later
+
+    later = learner.answer(learner.recall, memory.GOOD, MORNING + timedelta(minutes=10), context="lesson")
+
+    assert later.schedule_updated
+    assert later.state == "review"
 
 
 def test_a_right_answer_after_step_by_step_is_hard_and_its_grade_cannot_be_changed(connection: Connection) -> None:

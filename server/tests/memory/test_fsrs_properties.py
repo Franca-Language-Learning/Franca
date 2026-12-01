@@ -79,17 +79,28 @@ def test_with_a_higher_target_retention_the_card_comes_back_no_later(
 def test_a_card_in_review_comes_back_when_its_predicted_recall_has_fallen_to_the_target(
     history: list[tuple[timedelta, int]], gap: timedelta, grade: int, retention: float
 ) -> None:
-    """The user story: each card returns just before the learner would forget it. FSRS rounds an interval to whole
-    days, so the predicted recall at the due time is close to the target, and closer for longer intervals. The test
-    leaves out intervals under three days, where the rounding counts for more, and the maximum interval."""
+    """The user story: each card returns just before the learner would forget it.
+
+    In FSRS-6 the predicted recall falls to the target after stability / factor * (target ** (1 / decay) - 1) days, with
+    decay = -w20 and factor = 0.9 ** (1 / decay) - 1. The interval is that time rounded to whole days, and at least one
+    day and at most the maximum interval, so it is within half a day of that time. For an interval of three days or
+    more, half a day moves the predicted recall at the due time by at most 0.018 with the py-fsrs weights, for targets
+    from 0.70 to 0.97, so the test allows 0.02. Shorter intervals are left out of that check, because the rounding
+    counts for more there."""
     fsrs = memory.FsrsSettings(target_retention=retention)
     card, at = play(history, fsrs)
     answered = at + gap
     card = fsrs.next_state(card, grade, answered)
-    assert card.due_at is not None
-    interval = card.due_at - answered
-    if card.state == "review" and timedelta(days=3) <= interval < timedelta(days=memory.MAXIMUM_INTERVAL_DAYS):
-        assert abs(fsrs.recall_probability(card, card.due_at) - retention) < 0.025
+    assert card.due_at is not None and card.stability is not None
+    days = (card.due_at - answered) / timedelta(days=1)
+    if card.state != "review":
+        return
+    decay = -memory.DEFAULT_WEIGHTS[20]
+    exact = card.stability / (0.9 ** (1 / decay) - 1) * (retention ** (1 / decay) - 1)
+    assert days == days // 1
+    assert abs(days - exact) <= 0.5 or (days == 1 and exact < 1) or days == memory.MAXIMUM_INTERVAL_DAYS
+    if 3 <= days < memory.MAXIMUM_INTERVAL_DAYS:
+        assert abs(fsrs.recall_probability(card, card.due_at) - retention) < 0.02
         assert fsrs.recall_probability(card, answered) > fsrs.recall_probability(card, card.due_at)
 
 

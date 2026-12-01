@@ -7,16 +7,18 @@ and the answer is kept as an attempt only.
 
 Whether an answer changes the schedule:
 
-- A card that is due changes, in a review or in a lesson, also when the item was answered earlier in the learner's
-  day. A card is due when it is new or falls due before the end of the learner's day, as in the review queue. The FSRS
-  learning steps therefore work within one day: a card answered wrong in the morning's lesson and due again in the
-  evening is changed by its review answer.
-- Practice on a card that is not due (a redo, a preview or a mixed run) changes the schedule when no answer has
+- The schedule of a card that is due is changed, in a review or in a lesson, also when the item was answered earlier
+  in the learner's day. A new card is due. In a review, a card is due when it falls due before the end of the
+  learner's day, because the review queue has those cards. In a lesson or in practice, a card is due when its due time
+  has come. The FSRS learning steps work within one day: a card answered wrong in the morning's lesson and due again
+  in the evening is moved by its review answer.
+- The schedule of a card that is not due is changed by practice (a redo, a preview or a mixed run) when no answer has
   changed the schedule of any card of the same item in the learner's day (query schedule_updates_today in
-  contracts/db/queries.sql). Early practice therefore does not keep pushing the card back.
+  contracts/db/queries.sql). A card in its learning steps is not due until its step has passed, so a redo straight
+  after a lesson does not move it. Early practice does not keep pushing a card back.
 
-A right answer reached with step by step is graded Hard, with grade source step_by_step. That grade cannot be changed:
-the trigger memory_review_log_step_by_step_final refuses a correction, and Scheduled.grade_changeable is false, so the
+A right answer reached with step by step is graded Hard, with grade source step_by_step. That grade cannot be changed.
+The trigger memory_review_log_step_by_step_final refuses a correction, and Scheduled.grade_changeable is false, so the
 change-grade link of story E05-011 is not shown.
 
 The FSRS columns of a card are the result of replaying its review log (replay_card), leaving out a row that a later
@@ -87,8 +89,8 @@ class Answer:
 
 @dataclass(frozen=True, slots=True)
 class Scheduled:
-    """What an answer did to the card's schedule. review_id is None when the schedule was not changed, and the card's
-    state and due time are then the ones it had."""
+    """The result of scheduling an answer. review_id is None when the schedule was not changed, and the card's state
+    and due time are then the ones it had."""
 
     card_id: int
     review_id: int | None
@@ -108,8 +110,8 @@ def target_retention(connection: Connection, enrolment_id: int) -> float:
 
 
 def set_target_retention(connection: Connection, enrolment_id: int, retention: float) -> None:
-    """Changes the learner's target retention in a course, from 0.70 to 0.97. Cards are moved by their next answer;
-    due times already given are kept."""
+    """Changes the learner's target retention in a course, from 0.70 to 0.97. Due times already given are kept, and the
+    new target is used from the next answer to each card."""
     if not TARGET_RETENTION_MIN <= retention <= TARGET_RETENTION_MAX:
         raise ValueError(f"The target retention is between {TARGET_RETENTION_MIN} and {TARGET_RETENTION_MAX}")
     connection.execute(
@@ -174,8 +176,7 @@ def schedule_answer(connection: Connection, answer: Answer, *, now: datetime) ->
     day = learner_day(connection, answer.enrolment_id)
     review_day = day.day_of(reviewed_at)
 
-    is_due = card.due_at is None or card.due_at <= day.end_of_day(reviewed_at)
-    if not is_due:
+    if not _is_due(card, answer.context, reviewed_at, day.end_of_day(reviewed_at)):
         updates_today = connection.execute(
             _SCHEDULE_UPDATES_TODAY, {"enrolment_id": answer.enrolment_id, "item_id": row.item_id, "today": review_day.isoformat()}
         ).scalar_one()
@@ -204,6 +205,14 @@ def schedule_answer(connection: Connection, answer: Answer, *, now: datetime) ->
     ).scalar_one()
     _write_card(connection, answer.card_id, after)
     return Scheduled(answer.card_id, int(review_id), True, answer.grade_source != "step_by_step", after.state, after.due_at, review_day)
+
+
+def _is_due(card: CardState, context: ReviewContext, reviewed_at: datetime, end_of_day: datetime) -> bool:
+    """Whether the card is due for this answer. A new card is due. In a review, a card is due when it falls due before
+    the end of the learner's day, as in the review queue. Elsewhere it is due when its due time has come."""
+    if card.due_at is None:
+        return True
+    return card.due_at <= (end_of_day if context == "review" else reviewed_at)
 
 
 def _to_milliseconds(moment: datetime) -> datetime:

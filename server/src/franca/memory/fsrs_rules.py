@@ -4,9 +4,9 @@ A card's state is what memory_card holds: new, learning, review or relearning, w
 difficulty (1 to 10), the learning step and the next due time. py-fsrs has no state for a card that has never been
 answered, so a new card is given to it as a card at the first learning step with no stability.
 
-The learning steps are py-fsrs's own: 1 and 10 minutes, and 10 minutes after a lapse. A wrong answer in a lesson
-therefore brings the card back in the same lesson, and the FSRS short-term stability is used for answers given on the
-same day.
+The learning steps are py-fsrs's own: 1 and 10 minutes, and 10 minutes after a lapse. After a wrong answer in a lesson,
+the card comes back in the same lesson. py-fsrs counts the time since the last answer in whole periods of 24 hours, and
+for an answer given less than 24 hours after the last one it uses the FSRS short-term stability.
 
 py-fsrs can add a small random change ("fuzz") to an interval. It is left out here, because the schedule of a card
 is worked out again by replaying its review log (see the data model in contracts/db/tables.sql), and a replay with
@@ -120,7 +120,7 @@ class FsrsSettings:
 
 def _to_fsrs(card: CardState, reviewed_at: datetime) -> Card:
     if card.state == "new":
-        # card_id is given so that py-fsrs does not make one from the clock; Franca does not use it.
+        # card_id is given, so that py-fsrs does not make one from the clock. Franca does not use it.
         return Card(card_id=0, state=State.Learning, step=0, due=reviewed_at)
     return Card(
         card_id=0,

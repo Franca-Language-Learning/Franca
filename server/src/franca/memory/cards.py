@@ -16,7 +16,7 @@ The directions that an item gets when it is first met depend on its kind:
 A rule and its steps are reviewed through their grammar point, so they get no card of their own unless the activity
 that practises them asks for one. A spelling card (spell) is made when a word is first met in an activity that asks
 for its spelling, such as a dictation, and a conjugation card (conjugate, with its form type) when a verb form is first
-met in a conjugation activity. The activity names these cards with the also argument of meet_item.
+met in a conjugation activity. These cards are asked for in the also argument of meet_item.
 """
 
 import re

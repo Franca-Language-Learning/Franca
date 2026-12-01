@@ -40,6 +40,41 @@ def test_the_end_of_the_day_is_in_summer_time_after_the_clocks_change() -> None:
     assert BRUSSELS.day_of(utc(2026, 3, 29, 12, 0)) == date(2026, 3, 29)
 
 
+def test_the_learner_day_over_the_night_the_clocks_go_back_is_twenty_five_hours_long() -> None:
+    # In the night to 25 October 2026 the clocks in Brussels go back at 03:00. 04:00 local on 24 October is 02:00 UTC,
+    # and on 25 October it is 03:00 UTC.
+    start = utc(2026, 10, 24, 2, 0)
+    end = BRUSSELS.end_of_day(start)
+    assert end - start == timedelta(hours=25)
+    assert BRUSSELS.day_of(end - timedelta(milliseconds=1)) == date(2026, 10, 24)
+    assert BRUSSELS.day_of(end) == date(2026, 10, 25)
+
+
+def test_a_start_hour_that_the_clocks_skip_ends_the_day_when_the_clocks_change() -> None:
+    # On 8 March 2026 the clocks in New York go from 02:00 to 03:00, which is 07:00 UTC.
+    new_york = memory.LearnerDay("America/New_York", 2)
+    end = new_york.end_of_day(utc(2026, 3, 7, 23, 0))
+    assert end == utc(2026, 3, 8, 7, 0)
+    assert new_york.day_of(end) == date(2026, 3, 8)
+    assert new_york.day_of(end - timedelta(milliseconds=1)) == date(2026, 3, 7)
+
+
+def test_a_start_hour_that_comes_twice_starts_the_day_the_first_time() -> None:
+    # On 1 November 2026 the clocks in New York go back from 02:00 to 01:00, so 01:00 comes at 05:00 and 06:00 UTC.
+    new_york = memory.LearnerDay("America/New_York", 1)
+    assert new_york.end_of_day(utc(2026, 10, 31, 23, 0)) == utc(2026, 11, 1, 5, 0)
+    assert new_york.day_of(utc(2026, 11, 1, 5, 30)) == date(2026, 11, 1)
+    assert new_york.day_of(utc(2026, 11, 1, 6, 30)) == date(2026, 11, 1)
+    assert new_york.end_of_day(utc(2026, 11, 1, 6, 30)) == utc(2026, 11, 2, 6, 0)
+
+
+def test_a_leap_day_is_a_learner_day_of_its_own() -> None:
+    amsterdam = memory.LearnerDay("Europe/Amsterdam", 4)
+    assert amsterdam.day_of(utc(2028, 2, 29, 2, 0)) == date(2028, 2, 28)
+    assert amsterdam.day_of(utc(2028, 2, 29, 3, 0)) == date(2028, 2, 29)
+    assert amsterdam.end_of_day(utc(2028, 2, 29, 12, 0)) == utc(2028, 3, 1, 3, 0)
+
+
 def test_with_a_start_hour_of_midnight_the_learner_day_is_the_calendar_day() -> None:
     tokyo = memory.LearnerDay("Asia/Tokyo", 0)
     assert tokyo.day_of(utc(2026, 12, 1, 15, 30)) == date(2026, 12, 2)

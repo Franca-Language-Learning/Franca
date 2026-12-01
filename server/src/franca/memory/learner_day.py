@@ -1,8 +1,9 @@
 """The learner's day, which is Franca's one day boundary for a learner (decision record 0004).
 
 The day starts at day_starts_hour, 04:00 by default, in the learner's time zone (identity_learner), as in Anki. An
-answer given at 01:00 belongs to the day before, so a lesson done in the evening comes back the next morning. The
-day of an answer is kept in the review log (review_day), and the review queue has the cards due before the day ends.
+answer given at 01:00 belongs to the day before. The review queue has the cards due before the day ends, so a card
+from a lesson done in the evening, due a day later, is in the next morning's queue. The day of an answer is kept in the
+review log (review_day). After a change of time zone, the day of a new answer is worked out in the new time zone.
 """
 
 from dataclasses import dataclass
