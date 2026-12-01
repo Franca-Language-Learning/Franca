@@ -46,6 +46,7 @@ The change is additive. The HTML fields are added to the answer, and no field is
 ### Consequences
 
 - The importer (story E03-004) reads the HTML from the pack file. The tables `catalogue_explanation_v` and `catalogue_rule_v` have no columns for the HTML. In that story, columns for the HTML are added with a migration, or the route reads the HTML from the pack file.
+  - Update of 1 December 2026: the columns were added in migration 0006. They are `body_en_html` and `body_tl_html` in `catalogue_explanation_v` and `why_en_html` in `catalogue_rule_v`. `body_en_html` is NOT NULL, because the English Markdown of an explanation is required in the pack schema and the pack builder writes its HTML. The other two are NULL when there is no Markdown beside them.
 - The deprecated Markdown fields are removed in the next API version.
 - Story E15-004 adds the Trusted Types policy and the change to the Content-Security-Policy, with a browser test under the policy.
 - Pull request #78 can take out the note in `franca.catalogue.pack_build` that says the media schema has no `content_note` yet.

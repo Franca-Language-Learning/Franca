@@ -1,15 +1,14 @@
 """The course tree, the unit overview and the lesson, served from the active pack version (story E04-002).
 
-The fixture pack fx is built with the pack builder (story E03-002), and the JSON files of the pack file are loaded into
+The fixture pack fx is built with the pack builder (story E03-002), and the documents of the pack file are loaded into
 the catalogue tables through the models with the loader in catalogue_fixture_pack.py. That loader is a test helper. The
-importer is story E03-004. JSON is YAML, so the loader reads the built files as they are.
+importer is story E03-004.
 """
 
 import json
 import shutil
 import statistics
 import time
-import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,8 +26,7 @@ from sqlalchemy.orm import Session
 from api_calls import client_for, sign_in, signed_in_client
 from franca.api import create_app
 from franca.api.media_links import MediaLinks
-from franca.catalogue import CourseNode, Item, PackVersion, build_pack
-from franca.catalogue.answer_tests import check_answer_provisionally
+from franca.catalogue import CourseNode, Item, PackVersion
 from franca.platform import load_settings
 
 SPEC = create_app().openapi()
@@ -43,29 +41,16 @@ BAG_WORD = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 BUDGET = 0.100
 
 
-def built_folder(pack: Path, out_dir: Path) -> Path:
-    """Builds the pack and writes the files of its pack file to a folder, with the names the loader looks for."""
-    built = build_pack(pack, out_dir, checker=check_answer_provisionally, now=datetime(2026, 12, 1, 9, 0, tzinfo=UTC))
-    folder = out_dir / "content"
-    with zipfile.ZipFile(built.pack_file) as pack_file:
-        for name in pack_file.namelist():
-            if name.startswith("content/"):
-                target = folder / name.removeprefix("content/").removesuffix(".json")
-                target = target.with_name(target.name + ".yaml")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(pack_file.read(name))
-    return folder
-
-
-def load_built(engine: Engine, pack: Path, out_dir: Path, *, activate: bool = True) -> Loaded:
+def load_built(engine: Engine, pack: Path, *, activate: bool = True) -> Loaded:
+    """Loads the pack. The loader builds the pack file with the pack builder and reads the built documents."""
     with Session(engine) as session, session.begin():
-        return load_pack(session, built_folder(pack, out_dir), activate=activate)
+        return load_pack(session, pack, activate=activate)
 
 
 @pytest.fixture
-def course(engine: Engine, tmp_path: Path) -> Loaded:
+def course(engine: Engine) -> Loaded:
     """The built fixture pack, loaded and active."""
-    return load_built(engine, FIXTURE, tmp_path / "built")
+    return load_built(engine, FIXTURE)
 
 
 @pytest.fixture
@@ -117,8 +102,8 @@ def test_a_language_with_no_course_is_answered_404(client: TestClient, path: str
 
 
 @pytest.mark.parametrize("path", [TREE, UNIT, LESSON])
-def test_a_pack_version_that_is_not_active_is_not_served(engine: Engine, database_path: Path, tmp_path: Path, path: str) -> None:
-    load_built(engine, FIXTURE, tmp_path / "built", activate=False)
+def test_a_pack_version_that_is_not_active_is_not_served(engine: Engine, database_path: Path, path: str) -> None:
+    load_built(engine, FIXTURE, activate=False)
     assert signed_in_client(database_path).get(path).status_code == 404
 
 
@@ -280,7 +265,7 @@ def second_lesson(_document: Any) -> dict[str, Any]:
 
 def test_a_built_on_item_is_taught_in_the_lesson_that_teaches_it(engine: Engine, database_path: Path, tmp_path: Path) -> None:
     pack = edited_pack(tmp_path, "course/u05-l02.lesson.yaml", second_lesson)
-    load_built(engine, pack, tmp_path / "built")
+    load_built(engine, pack)
     unit = signed_in_client(database_path).get(UNIT).json()
     assert keys(unit["lessons"]) == [LESSON_TWO, "fx:lesson:a1-u05-l03"]
     built_on = {entry["item"]["key"]: entry["taughtIn"] for entry in unit["lessons"][1]["buildsOn"]}
@@ -411,7 +396,7 @@ def grammar_target_first(document: Any) -> Any:
 
 def test_a_retrieval_card_is_for_the_first_target_that_is_a_word(engine: Engine, database_path: Path, tmp_path: Path) -> None:
     pack = edited_pack(tmp_path, "course/u05-l03.lesson.yaml", grammar_target_first)
-    load_built(engine, pack, tmp_path / "built")
+    load_built(engine, pack)
     recall = activity(signed_in_client(database_path).get(LESSON).json(), "recall-word")["content"]
     assert (recall["kind"], recall["itemKey"], recall["cue"]) == ("retrieval", "fx:lexeme:zakje", {"tl": None, "en": "small bag"})
 

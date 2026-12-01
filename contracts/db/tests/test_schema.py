@@ -777,6 +777,41 @@ def test_rollback_brings_retired_items_back(world, db):
     assert zakje in live() and world["brood"] in live()
 
 
+def test_rule_card_markdown_is_stored_with_its_html(db):
+    # The pack builder writes sanitised HTML beside a Markdown field (decision record 0009), so there is HTML in a row
+    # where there is Markdown, and nowhere else.
+    pack_id = make_pack(db, "fx")
+    pv = make_version(db, pack_id)
+    point = item(db, pack_id, "fx:grammar:niet-geen", "grammar_point")
+    db.execute(
+        "INSERT INTO catalogue_grammar_point_v (pack_version_id, item_id, title_tl, title_en) VALUES (?, ?, 'Fixture', 'Fixture')",
+        (pv, point),
+    )
+    explanation = (
+        "INSERT INTO catalogue_explanation_v (pack_version_id, grammar_item_id, depth, section, body_en_md, body_tl_md, "
+        "body_en_html, body_tl_html) VALUES (?, ?, 'short', ?, 'Fixture', ?, ?, ?)"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+        db.execute(explanation, (pv, point, "concept", None, None, None))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        db.execute(explanation, (pv, point, "concept", "Fixture tl", "<p>Fixture</p>", None))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        db.execute(explanation, (pv, point, "concept", None, "<p>Fixture</p>", "<p>Fixture tl</p>"))
+    db.execute(explanation, (pv, point, "concept", None, "<p>Fixture</p>", None))
+    db.execute(explanation, (pv, point, "elements", "Fixture tl", "<p>Fixture</p>", "<p>Fixture tl</p>"))
+
+    rule = (
+        "INSERT INTO catalogue_rule_v (pack_version_id, item_id, grammar_item_id, rule_type, title_tl, title_en, why_en_md, "
+        "why_en_html) VALUES (?, ?, ?, 'decision', 'Fixture', 'Fixture', ?, ?)"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        db.execute(rule, (pv, item(db, pack_id, "fx:grammar:niet-geen-rule", "rule"), point, "Fixture reason", None))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        db.execute(rule, (pv, item(db, pack_id, "fx:grammar:niet-geen-rule", "rule"), point, None, "<p>Fixture reason</p>"))
+    db.execute(rule, (pv, item(db, pack_id, "fx:grammar:niet-geen-rule", "rule"), point, "Fixture reason", "<p>Fixture reason</p>"))
+    db.execute(rule, (pv, item(db, pack_id, "fx:grammar:kofschip-rule", "rule"), point, None, None))
+
+
 def test_content_cannot_mix_packs_or_kinds(db):
     nl, fr = make_pack(db, "nl"), make_pack(db, "fr")
     pv = make_version(db, nl)

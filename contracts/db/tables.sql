@@ -769,7 +769,9 @@ CREATE TABLE catalogue_grammar_prerequisite_v (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX catalogue_grammar_prerequisite_v_requires ON catalogue_grammar_prerequisite_v (pack_version_id, requires_item_id);
 
--- Explanation sections from the template, at three depths.
+-- Explanation sections from the template, at three depths. The *_html columns have the sanitised HTML of the
+-- Markdown beside them, as the pack builder writes it when the pack is built (decision record 0009). There is HTML
+-- in a row where there is Markdown, and nowhere else.
 CREATE TABLE catalogue_explanation_v (
     pack_version_id   INTEGER NOT NULL,
     grammar_item_id   INTEGER NOT NULL,
@@ -778,11 +780,15 @@ CREATE TABLE catalogue_explanation_v (
                                                         'exceptions', 'common_errors', 'contrast_and_varieties')),
     body_en_md        TEXT    NOT NULL,
     body_tl_md        TEXT,
+    body_en_html      TEXT    NOT NULL,
+    body_tl_html      TEXT    CHECK ((body_tl_html IS NULL) = (body_tl_md IS NULL)),
     PRIMARY KEY (pack_version_id, grammar_item_id, depth, section),
     FOREIGN KEY (pack_version_id, grammar_item_id) REFERENCES catalogue_grammar_point_v (pack_version_id, item_id) ON DELETE CASCADE
 ) STRICT;
 
 -- Rules with decision or formation steps, for example niet and geen, 't kofschip and the spelling rules.
+-- why_en_html is the sanitised HTML of why_en_md, written by the pack builder when the pack is built (decision record
+-- 0009). It comes after review_status because it was added to the table later.
 CREATE TABLE catalogue_rule_v (
     pack_version_id   INTEGER NOT NULL REFERENCES catalogue_pack_version ON DELETE CASCADE,
     item_id           INTEGER NOT NULL REFERENCES catalogue_item,
@@ -792,6 +798,7 @@ CREATE TABLE catalogue_rule_v (
     title_en          TEXT    NOT NULL,
     why_en_md         TEXT,
     review_status     TEXT    NOT NULL DEFAULT 'draft' CHECK (review_status IN ('draft', 'native_checked')),
+    why_en_html       TEXT    CHECK ((why_en_html IS NULL) = (why_en_md IS NULL)),
     PRIMARY KEY (pack_version_id, item_id),
     FOREIGN KEY (pack_version_id, grammar_item_id) REFERENCES catalogue_grammar_point_v (pack_version_id, item_id)
 ) STRICT;
