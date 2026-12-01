@@ -4918,7 +4918,6 @@ paths:
       summary: The rule card of a grammar point at its three depths
       tags:
       - catalogue
-      x-franca-stub: true
   /api/v1/courses/{language}/tree:
     get:
       description: 'Levels, stages, units and lessons in order, from the active pack

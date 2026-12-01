@@ -246,6 +246,7 @@ def test_a_uuid_that_belongs_to_another_learner_is_answered_409_with_no_content(
         ("getLesson", {"lessonKey": "Fixture Lesson"}),
         ("getLesson", {"language": "FX"}),
         ("getUnitOverview", {"unitKey": "fx:lexeme:zakje"}),
+        ("getRuleCard", {"grammarKey": "fx:grammar:Niet Geen"}),
         ("getWordCard", {"itemKey": "fx:lexeme:Word"}),
         ("getMediaLink", {"sha256": "abc"}),
         ("getHelp", {"rung": "4"}),

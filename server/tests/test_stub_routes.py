@@ -23,7 +23,6 @@ STUBS = {
     "getPreferences",
     "updatePreferences",
     "getUpNext",
-    "getRuleCard",
     "getWordCard",
     "getInterfaceText",
     "addLookup",
