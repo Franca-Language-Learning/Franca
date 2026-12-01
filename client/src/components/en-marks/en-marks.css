@@ -1,0 +1,173 @@
+/*
+ * The EN marks, the text they belong to and the header switch (story E13-003), from the design tokens in
+ * src/theme/tokens.css. There are no style attributes, because the Content-Security-Policy allows style sheets from
+ * Franca's own origin and nothing inline.
+ */
+
+.content-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A label and its mark wrap as one unit. */
+.content-text--label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-3xs);
+  max-width: 100%;
+}
+
+.content-text__target,
+.content-text__english {
+  min-width: 0;
+}
+
+.content-text__target {
+  font-family: var(--font-course);
+}
+
+.content-text__english,
+.sentence-english {
+  color: var(--color-english);
+  font-family: var(--font-interface);
+}
+
+/* The English of a sentence is on its own line under the sentence. */
+.sentence-english {
+  display: block;
+  margin-block-start: var(--space-3xs);
+}
+
+.content-text--sentence > .en-mark {
+  margin-inline-start: var(--space-3xs);
+}
+
+/* The mark is at least 24 by 24 CSS pixels, the target size of WCAG 2.5.8. */
+.en-mark {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  padding: 0 var(--space-3xs);
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--color-english);
+  font-family: var(--font-interface);
+  font-size: var(--text-s);
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+/* A faded mark has no frame. Its text keeps the English colour, so that it stays readable at 4.5:1. */
+.en-mark--faded {
+  border-color: transparent;
+}
+
+.en-mark[data-selected] {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+}
+
+.en-mark[data-disabled] {
+  cursor: default;
+}
+
+.en-mark[data-focus-visible],
+.tappable-word[data-focus-visible],
+.english-switch__control[data-focus-visible] .english-switch__track {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+@media (forced-colors: active) {
+  .en-mark[data-selected] {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* A word with a word card: the dotted blue underline of the design language. */
+.tappable-word {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: var(--underline-tappable-word);
+  text-underline-offset: var(--underline-offset);
+  cursor: pointer;
+}
+
+/* The header switch, its name and its mark wrap as one unit. */
+.english-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+}
+
+.english-switch__control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-block-size: 1.5rem;
+  cursor: pointer;
+}
+
+.english-switch__track {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  inline-size: 2.25rem;
+  block-size: 1.25rem;
+  padding: 0.125rem;
+  border: var(--line-width) solid var(--color-line);
+  border-radius: 0.625rem;
+}
+
+.english-switch__handle {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border-radius: 50%;
+  background: var(--color-ink);
+  transition: transform 120ms ease-out;
+}
+
+.english-switch__control[data-selected] .english-switch__track {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+}
+
+.english-switch__control[data-selected] .english-switch__handle {
+  background: var(--color-on-ink);
+  transform: translateX(1rem);
+}
+
+.english-switch__control[data-selected] .english-switch__handle:dir(rtl) {
+  transform: translateX(-1rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .english-switch__handle {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .english-switch__control[data-selected] .english-switch__track {
+    background: Highlight;
+  }
+
+  .english-switch__control[data-selected] .english-switch__handle {
+    background: HighlightText;
+  }
+}
