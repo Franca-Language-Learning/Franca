@@ -10,6 +10,7 @@ The tests are in two groups:
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import subprocess
@@ -810,6 +811,99 @@ def test_rule_card_markdown_is_stored_with_its_html(db):
         db.execute(rule, (pv, item(db, pack_id, "fx:grammar:niet-geen-rule", "rule"), point, None, "<p>Fixture reason</p>"))
     db.execute(rule, (pv, item(db, pack_id, "fx:grammar:niet-geen-rule", "rule"), point, "Fixture reason", "<p>Fixture reason</p>"))
     db.execute(rule, (pv, item(db, pack_id, "fx:grammar:kofschip-rule", "rule"), point, None, None))
+
+
+def add_activity(db, pv, pack_id, key, payload) -> int:
+    activity = item(db, pack_id, key, "activity")
+    db.execute(
+        "INSERT INTO catalogue_activity_v (pack_version_id, item_id, position, activity_type, purpose, payload) "
+        "VALUES (?, ?, 0, 'scene_video', 'practice', ?)",
+        (pv, activity, payload),
+    )
+    return activity
+
+
+def test_media_in_use_has_the_photos_named_in_activities(db):
+    # Photos are named in the payload of an audio-with-photos activity and in no column, so catalogue_version_media
+    # does not have them. A purge job that reads catalogue_media_in_use must not delete them (story E04-007).
+    pack_id = make_pack(db, "fx")
+    pv = make_version(db, pack_id)
+    photos = add_activity(
+        db, pv, pack_id, "fx:lesson:a#photos", json.dumps({"variant": "audio_with_photos", "photos": ["c" * 64, "d" * 64]})
+    )
+    add_activity(db, pv, pack_id, "fx:lesson:a#other", json.dumps({"note": "e" * 64}))
+    add_activity(db, pv, pack_id, "fx:lesson:a#empty", None)
+    assert sorted(db.execute("SELECT pack_version_id, item_id, sha256 FROM catalogue_version_photo")) == [
+        (pv, photos, "c" * 64),
+        (pv, photos, "d" * 64),
+    ]
+    activate(db, pv)
+    retire(db, pv)
+    # A retired version is kept for a rollback, so its photos stay in use.
+    assert {sha for (sha,) in db.execute("SELECT sha256 FROM catalogue_media_in_use")} == {"c" * 64, "d" * 64}
+
+
+def test_photos_that_are_not_sha256_strings_in_an_array_are_not_listed(db):
+    # The pack schema allows none of these, but the importer is not built yet. A NULL in catalogue_media_in_use would
+    # make a purge query with NOT IN (SELECT sha256 ...) find no files at all, without an error.
+    pack_id = make_pack(db, "fx")
+    pv = make_version(db, pack_id)
+    for no, photos in enumerate([None, "c" * 64, {"a": "c" * 64}, [1, None, ["c" * 64], "C" * 64, "c" * 63, "g" * 64]]):
+        add_activity(db, pv, pack_id, f"fx:lesson:a#odd-{no}", json.dumps({"photos": photos}))
+    assert db.execute("SELECT * FROM catalogue_version_photo").fetchall() == []
+    assert db.execute("SELECT * FROM catalogue_media_in_use").fetchall() == []
+
+
+def photo_activity(db, pv, pack_id, sha) -> None:
+    add_activity(db, pv, pack_id, "fx:lesson:a#photos", json.dumps({"variant": "audio_with_photos", "photos": [sha]}))
+
+
+def test_shareable_version_cannot_use_a_private_photo(db):
+    # A photo is named in an activity's payload and in no column, so the trigger reads catalogue_version_photo as well.
+    pack_id = make_pack(db, "fx")
+    pv = make_version(db, pack_id, distribution="shareable")
+    photo_activity(db, pv, pack_id, media(db, scope="private"))
+    with pytest.raises(sqlite3.IntegrityError, match="private media"):
+        activate(db, pv)
+
+
+def test_the_rights_of_a_photo_cannot_be_changed_after_import(db):
+    pack_id = make_pack(db, "fx")
+    pv = make_version(db, pack_id, distribution="shareable")
+    sha = media(db, scope="shareable", licence="CC0-1.0")
+    photo_activity(db, pv, pack_id, sha)
+    activate(db, pv)
+    with pytest.raises(sqlite3.IntegrityError, match="cannot be changed"):
+        db.execute("UPDATE catalogue_media_asset SET rights_scope = 'private' WHERE sha256 = ?", (sha,))
+
+
+def test_a_rule_example_focus_lies_inside_its_text(db):
+    # The focus is the part of the example that the rule is about, from focus_start up to focus_end, in Unicode code
+    # points of text_tl (story E03-008). SQLite's length() counts code points.
+    pack_id = make_pack(db, "fx")
+    pv = make_version(db, pack_id)
+    point = item(db, pack_id, "fx:grammar:niet-geen", "grammar_point")
+    db.execute(
+        "INSERT INTO catalogue_grammar_point_v (pack_version_id, item_id, title_tl, title_en) VALUES (?, ?, 'Fixture', 'Fixture')",
+        (pv, point),
+    )
+    rule = item(db, pack_id, "fx:grammar:niet-geen-rule", "rule")
+    db.execute(
+        "INSERT INTO catalogue_rule_v (pack_version_id, item_id, grammar_item_id, rule_type, title_tl, title_en) "
+        "VALUES (?, ?, ?, 'decision', 'Fixture', 'Fixture')",
+        (pv, rule, point),
+    )
+    example = (
+        "INSERT INTO catalogue_rule_example_v (pack_version_id, rule_item_id, example_no, text_tl, text_en, focus_start, focus_end) "
+        "VALUES (?, ?, ?, ?, 'Fixture', ?, ?)"
+    )
+    text = "Fixture \U0001f642 geen."  # 15 code points, with one outside the Basic Multilingual Plane
+    for start, end in [(10, None), (None, 14), (-1, 4), (4, 4), (5, 4), (10, 16)]:
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            db.execute(example, (pv, rule, 1, text, start, end))
+    db.execute(example, (pv, rule, 1, text, 10, 15))
+    db.execute(example, (pv, rule, 2, text, 0, 1))
+    db.execute(example, (pv, rule, 3, text, None, None))
 
 
 def test_content_cannot_mix_packs_or_kinds(db):

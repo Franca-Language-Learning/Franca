@@ -3419,7 +3419,10 @@ components:
             type: array
           - type: 'null'
           description: Start and end, in Unicode code points of tl, of the part the
-            rule is about, for the grammar-focus underline
+            rule is about, for the grammar-focus underline. The start is the first
+            code point of the part and the end is the one after it, counted from 0,
+            so [8, 15] is 'example' in 'Fixture example.' It is null when the example
+            has no focus in the pack
           title: Focus
         'no':
           title: 'No'
@@ -5733,13 +5736,13 @@ paths:
       x-franca-stub: true
   /api/v1/media/{sha256}:
     get:
-      description: 'Serves the file with Accept-Ranges, ETag (the SHA-256) and a long
-        cache time, and answers a Range request
+      description: 'Serves the file with its media type, Accept-Ranges, ETag (the
+        SHA-256) and a private cache time that ends
 
-        with 206. The browser sends the session cookie with it, so the link works
-        for the signed-in learner. Story
+        when the link expires, and answers a Range request with 206. The browser sends
+        the session cookie with it, so
 
-        E04-004.'
+        the link works for the signed-in learner. Stories E04-004 and E04-007.'
       operationId: getMediaFile
       parameters:
       - description: The SHA-256 of the media file
@@ -5785,30 +5788,156 @@ paths:
       responses:
         '200':
           content:
+            application/epub+zip:
+              schema:
+                format: binary
+                type: string
             application/octet-stream:
               schema:
                 format: binary
                 type: string
-          description: The whole file
+            application/pdf:
+              schema:
+                format: binary
+                type: string
+            audio/mp4:
+              schema:
+                format: binary
+                type: string
+            audio/mpeg:
+              schema:
+                format: binary
+                type: string
+            audio/ogg:
+              schema:
+                format: binary
+                type: string
+            audio/wav:
+              schema:
+                format: binary
+                type: string
+            image/jpeg:
+              schema:
+                format: binary
+                type: string
+            image/png:
+              schema:
+                format: binary
+                type: string
+            image/svg+xml:
+              schema:
+                format: binary
+                type: string
+            image/webp:
+              schema:
+                format: binary
+                type: string
+            text/vtt:
+              schema:
+                format: binary
+                type: string
+            video/mp4:
+              schema:
+                format: binary
+                type: string
+            video/webm:
+              schema:
+                format: binary
+                type: string
+          description: The whole file. The Content-Type is the media type of the file,
+            one of those listed. application/octet-stream is listed for compatibility
+            and is not sent
           headers:
             Accept-Ranges:
               description: bytes
+              schema:
+                type: string
+            Cache-Control:
+              description: private, max-age=<seconds until the link expires>. The
+                browser may keep the file until then
+              schema:
+                type: string
+            ETag:
+              description: The file's SHA-256 in quotes
               schema:
                 type: string
         '206':
           content:
+            application/epub+zip:
+              schema:
+                format: binary
+                type: string
             application/octet-stream:
               schema:
                 format: binary
                 type: string
-          description: The part of the file that the Range header asked for
+            application/pdf:
+              schema:
+                format: binary
+                type: string
+            audio/mp4:
+              schema:
+                format: binary
+                type: string
+            audio/mpeg:
+              schema:
+                format: binary
+                type: string
+            audio/ogg:
+              schema:
+                format: binary
+                type: string
+            audio/wav:
+              schema:
+                format: binary
+                type: string
+            image/jpeg:
+              schema:
+                format: binary
+                type: string
+            image/png:
+              schema:
+                format: binary
+                type: string
+            image/svg+xml:
+              schema:
+                format: binary
+                type: string
+            image/webp:
+              schema:
+                format: binary
+                type: string
+            text/vtt:
+              schema:
+                format: binary
+                type: string
+            video/mp4:
+              schema:
+                format: binary
+                type: string
+            video/webm:
+              schema:
+                format: binary
+                type: string
+          description: The part of the file that the Range header asked for. The Content-Type
+            is the media type of the file, one of those listed. application/octet-stream
+            is listed for compatibility and is not sent
           headers:
             Accept-Ranges:
               description: bytes
               schema:
                 type: string
+            Cache-Control:
+              description: private, max-age=<seconds until the link expires>. The
+                browser may keep the file until then
+              schema:
+                type: string
             Content-Range:
               description: The part given, such as bytes 0-65535/28411
+              schema:
+                type: string
+            ETag:
+              description: The file's SHA-256 in quotes
               schema:
                 type: string
         '401':
@@ -5820,6 +5949,11 @@ paths:
           description: There is no media file with this SHA-256
         '416':
           description: The range is outside the file
+          headers:
+            Content-Range:
+              description: bytes */<size of the file>, such as bytes */28411
+              schema:
+                type: string
         '422':
           content:
             application/json:
@@ -5878,7 +6012,21 @@ paths:
           title: Range
       responses:
         '200':
-          description: The headers of the whole file or of the range, with no content
+          description: The headers of the whole file, with no content
+          headers:
+            Accept-Ranges:
+              description: bytes
+              schema:
+                type: string
+            Cache-Control:
+              description: private, max-age=<seconds until the link expires>. The
+                browser may keep the file until then
+              schema:
+                type: string
+            ETag:
+              description: The file's SHA-256 in quotes
+              schema:
+                type: string
         '401':
           description: Not signed in
         '403':

@@ -1,4 +1,5 @@
-# A fixture grammar point with two explanation sections, a decision rule with two steps, an example, an exception and a checker rule.
+# A fixture grammar point with two explanation sections, a decision rule with two steps, an example with a grammar focus,
+# an exception and a checker rule.
 key: fx:grammar:niet-geen
 title: {tl: Fixture niet of geen, en: Fixture not or no}
 level: a1
@@ -36,6 +37,7 @@ rules:
         en: Fixture example with no.
         step: ng-1
         worked: true
+        focus: {start: 21, end: 25}
     exceptions:
       - lexeme: fx:lexeme:zakje
         note_en: Fixture exception note.
