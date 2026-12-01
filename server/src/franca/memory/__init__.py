@@ -2,8 +2,9 @@
 
 Cards for each item type are made when the learner first meets the item (cards.py, story E05-001). Answers are
 scheduled with FSRS-6 through py-fsrs, with a target retention per learner and course (fsrs_rules.py and
-scheduling.py, story E05-002). The grade of an answer is inferred from correctness, help and time, with the learner's
-usual time for each card kind (grading.py, story E05-003). The learner's day, which starts at day_starts_hour in their time zone, is in
+scheduling.py, story E05-002). The grade of an answer is inferred from whether it is right and the help the learner
+opened. For a right answer with no help, the time is compared with the learner's usual time for the card kind
+(grading.py, story E05-003). The learner's day, which starts at day_starts_hour in their time zone, is in
 learner_day.py.
 
 Other modules import this module's package root only (franca.memory), never its submodules.

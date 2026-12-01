@@ -91,13 +91,28 @@ def test_the_factor_for_a_slow_answer_is_one_and_a_half() -> None:
 
 
 @pytest.mark.parametrize("input_mode", ["tapped", "spoken", "handwritten"])
-@pytest.mark.parametrize("help_rung", [0, 1, 2, 3])
+@pytest.mark.parametrize("help_rung", [0, 1, 3])
 @pytest.mark.parametrize("correct", [True, False])
 def test_an_answer_that_was_not_typed_needs_a_manual_grade(input_mode: str, help_rung: int, correct: bool) -> None:
     result = grade(correct=correct, help_rung=help_rung, input_mode=input_mode)
 
     assert result.manual_grade_needed
     assert (result.grade, result.grade_source, result.rule) == (None, None, "manual_grade_needed")
+    assert not result.grade_changeable
+
+
+@pytest.mark.parametrize("input_mode", ["typed", "tapped", "spoken", "handwritten"])
+@pytest.mark.parametrize(
+    ("correct", "expected"),
+    [(True, (memory.HARD, "step_by_step", "after_step_by_step")), (False, (memory.AGAIN, "step_by_step", "wrong_after_step_by_step"))],
+)
+def test_an_answer_after_step_by_step_is_graded_in_any_input_mode(input_mode: str, correct: bool, expected: tuple[int, str, str]) -> None:
+    """Decision record 0004: the help ladder is the same in every exercise, choices included, and a right answer reached
+    with step by step is Hard. The lead session decided on 1 December 2026 that this applies to every input mode."""
+    result = grade(correct=correct, help_rung=2, input_mode=input_mode)
+
+    assert (result.grade, result.grade_source, result.rule) == expected
+    assert not result.manual_grade_needed
     assert not result.grade_changeable
 
 

@@ -1,6 +1,9 @@
-"""The grade of an answer, inferred from correctness, help and time (story E05-003). The learner does not rate the card.
+"""The grade of an answer (story E05-003). The learner does not rate the card. The grade depends on whether the answer
+is right and on the help the learner opened. The time the learner took is used when a right answer was given with no
+help.
 
-The rule table is from the design ("The grade is inferred, never asked for", design/backend-and-technology-decisions.md):
+The rule table is from the design ("The grade is inferred, never asked for", in backend-and-technology-decisions.md
+in the design notes, which are kept outside this repository):
 
 | What happened                                                                         | Grade |
 |---------------------------------------------------------------------------------------|-------|
@@ -9,26 +12,28 @@ The rule table is from the design ("The grade is inferred, never asked for", des
 | Right first time, slower than 1.5 times the learner's usual time for that kind of card | Good  |
 | Right first time and quick                                                            | Easy  |
 
-The design says the factor of 1.5 is a starting value, to be tuned on the review data. From the owner's decision of
-11 November (design/whole-app-review.md): a right answer reached with step by step (Stap voor stap) counts as Hard, and
-time is a rough signal, so it only moves an answer between Good and Easy. Handwritten and spoken answers, and choices
-where nothing is typed, keep a manual grade until their recognisers are tested. The manual grade buttons and the link
-to change a grade are story E05-011.
+The design says the factor of 1.5 is a starting value, to be tuned on the review data. The owner decided on 11 November
+(whole-app-review.md in the design notes) that a right answer reached with step by step (Stap voor stap) counts as
+Hard. Time is a rough signal, so it is used to choose between Good and Easy and for nothing else. The learner chooses
+the grade of a handwritten or spoken answer until the recognisers for them are tested. The same is true of a choice
+where nothing is typed. The manual grade buttons and the link to change a grade are story E05-011.
 
 The lead session decided the following points on 1 December 2026, where the design does not say:
 
 - The help rung is the one the device sends with the answer (study_attempt.help_rung): 0 no help, 1 the hint, 2 step by
   step, 3 the model answer shown.
+- A right answer after step by step is Hard with source step_by_step, and a wrong one is Again with source
+  step_by_step. This is the case in any input mode, because decision record 0004 says that the help ladder is the same
+  in every exercise, choices included. A grade with source step_by_step cannot be changed.
 - After the model answer was shown, the answer is Again with source auto, also when it is right. A wrong answer with
   rung 0 or 1 is Again with source auto.
-- A right answer after the hint is Hard with source auto. A right answer after step by step is Hard with source
-  step_by_step, and a wrong one is Again with source step_by_step. A grade with source step_by_step cannot be changed.
+- A right answer after the hint is Hard with source auto.
 - A right answer with no help is Good when its time is more than SLOW_FACTOR times the learner's usual time, and Easy
   otherwise, so an answer at exactly the threshold is Easy. An answer with no time is Good.
 - The grade is inferred from is_correct alone. Whether an answer the checker calls "almost" counts as right is the
   answer checker's decision.
-- Grades are inferred for typed answers. For tapped, spoken and handwritten answers there is no grade, and the result
-  says that a manual grade is needed.
+- Apart from step by step, grades are inferred for typed answers. For a tapped, spoken or handwritten answer at rung
+  0, 1 or 3 there is no grade, and the result says that a manual grade is needed.
 - The usual time for a card kind is the median time of the learner's latest USUAL_TIME_ATTEMPTS answers in the same
   enrolment with the same direction and input mode that were right with no help and have a time. With fewer than
   USUAL_TIME_MIN_ATTEMPTS such answers, the usual time is USUAL_TIME_START_MS, the same 15 seconds as the default
@@ -47,7 +52,7 @@ from franca.memory.fsrs_rules import AGAIN, EASY, GOOD, HARD, check_moment
 from franca.platform import iso
 
 SLOW_FACTOR: Final = 1.5
-"""A right first-time answer slower than this many times the usual time is Good, not Easy. A starting value."""
+"""A right first-time answer slower than this many times the usual time is Good, not Easy. It is a starting value."""
 USUAL_TIME_ATTEMPTS: Final = 50
 """The usual time is worked out from at most this many of the learner's latest answers of the card kind."""
 USUAL_TIME_MIN_ATTEMPTS: Final = 10
@@ -124,16 +129,16 @@ def infer_grade(*, correct: bool, help_rung: int, input_mode: InputMode, latency
     if usual_time_ms < 0:
         raise ValueError("The usual time cannot be below 0")
 
-    if input_mode != "typed":
-        return InferredGrade(None, None, "manual_grade_needed")
-    if help_rung == _MODEL_ANSWER:
-        return InferredGrade(AGAIN, "auto", "model_answer_shown")
     if help_rung == _STEP_BY_STEP:
         return (
             InferredGrade(HARD, "step_by_step", "after_step_by_step")
             if correct
             else InferredGrade(AGAIN, "step_by_step", "wrong_after_step_by_step")
         )
+    if input_mode != "typed":
+        return InferredGrade(None, None, "manual_grade_needed")
+    if help_rung == _MODEL_ANSWER:
+        return InferredGrade(AGAIN, "auto", "model_answer_shown")
     if not correct:
         return InferredGrade(AGAIN, "auto", "wrong")
     if help_rung == _HINT:
