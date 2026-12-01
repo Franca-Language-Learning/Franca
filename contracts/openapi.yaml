@@ -4680,7 +4680,6 @@ paths:
       summary: A lesson and its activities
       tags:
       - catalogue
-      x-franca-stub: true
   /api/v1/courses/{language}/lessons/{lessonKey}/runs:
     post:
       description: 'Starts a run of the lesson (201), or picks up the learner''s unfinished
@@ -4957,7 +4956,6 @@ paths:
       summary: The course tree with the learner's progress
       tags:
       - catalogue
-      x-franca-stub: true
   /api/v1/courses/{language}/units/{unitKey}:
     get:
       description: The unit's lessons, with what each lesson teaches, builds on and
@@ -5003,7 +5001,6 @@ paths:
       summary: A unit with its lessons and how they connect
       tags:
       - catalogue
-      x-franca-stub: true
   /api/v1/courses/{language}/up-next:
     get:
       description: 'The lesson to do next: an unfinished run first, otherwise the
