@@ -5788,7 +5788,6 @@ paths:
       summary: A media file, whole or in part, through a signed link
       tags:
       - catalogue
-      x-franca-stub: true
     head:
       description: 'The headers that getMediaFile gives, with no content. Safari asks
         for these before it plays audio. Story
@@ -5855,7 +5854,6 @@ paths:
       summary: The headers of a media file, without its content
       tags:
       - catalogue
-      x-franca-stub: true
   /api/v1/media/{sha256}/link:
     get:
       description: 'A signed link to a media file that the learner''s courses use.
@@ -5893,7 +5891,6 @@ paths:
       summary: A new signed link to a media file
       tags:
       - catalogue
-      x-franca-stub: true
   /api/v1/packs/versions:
     get:
       description: 'The pack versions that were imported, newest first, with their
