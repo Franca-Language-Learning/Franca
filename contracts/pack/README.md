@@ -62,6 +62,7 @@ Each file is checked against its schema on its own, with the format checker, and
 - Each answer test gives the verdict it expects (story E03-002).
 - The id and the prompt of a recall card (a `retrieval_card` with `direction: recall`) do not have its answer in them as whole words. The answer is an accepted answer, or the last part of a production target's key, its lemma or text, or one of its forms. An apostrophe inside a word is part of the word, so `'t` is not found in `don't`. The id is seen by the learner before the answer (decision record 0010).
 - A speaker named by an activity is one that `pack.yaml` lists, and a photo is a picture with a media record.
+- The focus of a rule example starts before it ends, and does not end past the end of the example's `tl`. The start and the end are counted in Unicode code points, from 0, and the end is the character after the focus (story E03-008).
 
 ## The pack file
 

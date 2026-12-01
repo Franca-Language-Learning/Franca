@@ -171,3 +171,32 @@ def test_undoing_the_rule_card_html_migration_keeps_the_markdown(tmp_path: Path)
     assert connection.execute("SELECT why_en_md FROM catalogue_rule_v").fetchall() == [("Fixture **reason**",)]
     triggers = connection.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'catalogue_explanation_v'")
     assert len(triggers.fetchall()) == 3
+
+
+def test_the_focus_and_photo_migration_keeps_rule_examples_and_lists_photos_in_use(tmp_path: Path) -> None:
+    # Revision 0007 (stories E03-008 and E04-007) adds the focus of a rule example and the photos of activities to
+    # catalogue_media_in_use. A rule example of an earlier import keeps its row, with no focus.
+    path = tmp_path / "franca.db"
+    db.upgrade(path, "0006")
+    add_rule(path, "<p>Fixture <strong>reason</strong></p>\n")
+    photo = "c" * 64
+    connection = sqlite3.connect(path)
+    with connection:
+        connection.execute(
+            "INSERT INTO catalogue_rule_example_v (pack_version_id, rule_item_id, example_no, text_tl, text_en) "
+            "VALUES (1, 2, 1, 'Fixture example.', 'Fixture example.')"
+        )
+        connection.execute("INSERT INTO catalogue_item (item_id, pack_id, item_key, kind) VALUES (3, 1, 'fx:lesson:a#photos', 'activity')")
+        connection.execute(
+            "INSERT INTO catalogue_activity_v (pack_version_id, item_id, position, activity_type, purpose, payload) "
+            "VALUES (1, 3, 0, 'scene_video', 'practice', ?)",
+            (f'{{"variant": "audio_with_photos", "photos": ["{photo}"]}}',),
+        )
+    assert connection.execute("SELECT sha256 FROM catalogue_media_in_use").fetchall() == []
+    connection.close()
+    db.upgrade(path, "0007")
+    connection = sqlite3.connect(path)
+    assert connection.execute("SELECT text_tl, focus_start, focus_end FROM catalogue_rule_example_v").fetchall() == [
+        ("Fixture example.", None, None)
+    ]
+    assert connection.execute("SELECT sha256 FROM catalogue_media_in_use").fetchall() == [(photo,)]

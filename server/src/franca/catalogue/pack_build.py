@@ -39,6 +39,9 @@ listed.
      in don't. The id is in the lesson that the server gives the learner's device, and in the paths of the lesson run,
      so the learner could read the answer there before answering (decision record 0010). The detail is "accepted
      answer" or "production target <n>", the number of the target in the card's list, from 0.
+   - focus-outside-example: the focus of a rule example does not start before it ends ("empty"), or ends past the end
+     of the example's tl ("past the end"). The focus is counted in Unicode code points, which is what len() of a str
+     counts, and the end is the code point after the focus (story E03-008).
 
 Between the stages, each file is read again with the limits of tools/validate_pack.py and checked against its schema
 again, so that the pack file has the documents that were checked. A file that is now a symlink, is over the size limit,
@@ -485,6 +488,28 @@ def recall_answer_problems(path: str, document: dict[str, Any], written: dict[st
                 yield Problem(path, "answer-in-recall-card", item_at(document, path, segments), pointer(segments), found)
 
 
+def is_grammar(path: str) -> bool:
+    return path.startswith("grammar/")
+
+
+def focus_problems(path: str, document: dict[str, Any]) -> Iterator[Problem]:
+    """The rule examples whose focus is empty or goes past the end of tl. The schema has made sure that start and end
+    are whole numbers, start from 0 and end from 1."""
+    for rule_index, rule in enumerate(document.get("rules", [])):
+        for example_index, example in enumerate(rule.get("examples", [])):
+            focus = example.get("focus")
+            if focus is None:
+                continue
+            if focus["start"] >= focus["end"]:
+                detail = "empty"
+            elif focus["end"] > len(example["tl"]):
+                detail = "past the end"
+            else:
+                continue
+            place = pointer(("rules", rule_index, "examples", example_index, "focus"))
+            yield Problem(path, "focus-outside-example", item_of(document), place, detail)
+
+
 def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> AnswerTestResults:
     varieties = {variety["code"] for variety in documents["pack.yaml"]["varieties"]}
     written = answer_words(documents)
@@ -494,6 +519,8 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
             Problem(path, "not-a-number", item_at(document, path, segments), pointer(segments)) for segments in non_finite_numbers(document)
         )
         results.problems.extend(translation_problems(path, document))
+        if is_grammar(path):
+            results.problems.extend(focus_problems(path, document))
         if is_lesson(path):
             results.problems.extend(lesson_field_problems(path, document))
             results.problems.extend(gap_problems(path, document, varieties))

@@ -721,6 +721,8 @@ Domain module fields (a module is a course node). Terminology is offered from th
 | `text_en` | TEXT | yes |  |  |
 | `step_item_id` | INTEGER |  | FK | `catalogue_rule_step_v` |
 | `worked` | INTEGER | yes |  |  |
+| `focus_start` | INTEGER |  |  |  |
+| `focus_end` | INTEGER |  |  |  |
 
 ### `catalogue_rule_exception_v`
 

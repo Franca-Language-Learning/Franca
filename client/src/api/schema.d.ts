@@ -677,9 +677,9 @@ export interface paths {
         };
         /**
          * A media file, whole or in part, through a signed link
-         * @description Serves the file with Accept-Ranges, ETag (the SHA-256) and a long cache time, and answers a Range request
-         *     with 206. The browser sends the session cookie with it, so the link works for the signed-in learner. Story
-         *     E04-004.
+         * @description Serves the file with its media type, Accept-Ranges, ETag (the SHA-256) and a private cache time that ends
+         *     when the link expires, and answers a Range request with 206. The browser sends the session cookie with it, so
+         *     the link works for the signed-in learner. Stories E04-004 and E04-007.
          */
         get: operations["getMediaFile"];
         put?: never;
@@ -3517,7 +3517,7 @@ export interface components {
             en: string;
             /**
              * Focus
-             * @description Start and end, in Unicode code points of tl, of the part the rule is about, for the grammar-focus underline
+             * @description Start and end, in Unicode code points of tl, of the part the rule is about, for the grammar-focus underline. The start is the first code point of the part and the end is the one after it, counted from 0, so [8, 15] is 'example' in 'Fixture example.' It is null when the example has no focus in the pack
              */
             focus: [
                 number,
@@ -5751,28 +5751,62 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The whole file */
+            /** @description The whole file. The Content-Type is the media type of the file, one of those listed. application/octet-stream is listed for compatibility and is not sent */
             200: {
                 headers: {
                     /** @description bytes */
                     "Accept-Ranges"?: string;
+                    /** @description private, max-age=<seconds until the link expires>. The browser may keep the file until then */
+                    "Cache-Control"?: string;
+                    /** @description The file's SHA-256 in quotes */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
                     "application/octet-stream": string;
+                    "application/pdf": string;
+                    "audio/mp4": string;
+                    "audio/mpeg": string;
+                    "audio/ogg": string;
+                    "audio/wav": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/svg+xml": string;
+                    "image/webp": string;
+                    "text/vtt": string;
+                    "video/mp4": string;
+                    "video/webm": string;
                 };
             };
-            /** @description The part of the file that the Range header asked for */
+            /** @description The part of the file that the Range header asked for. The Content-Type is the media type of the file, one of those listed. application/octet-stream is listed for compatibility and is not sent */
             206: {
                 headers: {
                     /** @description bytes */
                     "Accept-Ranges"?: string;
+                    /** @description private, max-age=<seconds until the link expires>. The browser may keep the file until then */
+                    "Cache-Control"?: string;
                     /** @description The part given, such as bytes 0-65535/28411 */
                     "Content-Range"?: string;
+                    /** @description The file's SHA-256 in quotes */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
                     "application/octet-stream": string;
+                    "application/pdf": string;
+                    "audio/mp4": string;
+                    "audio/mpeg": string;
+                    "audio/ogg": string;
+                    "audio/wav": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/svg+xml": string;
+                    "image/webp": string;
+                    "text/vtt": string;
+                    "video/mp4": string;
+                    "video/webm": string;
                 };
             };
             /** @description Not signed in */
@@ -5834,9 +5868,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The headers of the whole file or of the range, with no content */
+            /** @description The headers of the whole file, with no content */
             200: {
                 headers: {
+                    /** @description bytes */
+                    "Accept-Ranges"?: string;
+                    /** @description private, max-age=<seconds until the link expires>. The browser may keep the file until then */
+                    "Cache-Control"?: string;
+                    /** @description The file's SHA-256 in quotes */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

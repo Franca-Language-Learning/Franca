@@ -869,7 +869,7 @@ class RuleStepOutcome(CatalogueBase):
 
 
 class RuleExample(CatalogueBase):
-    """An example of a rule, linked to the step it shows."""
+    """An example of a rule, linked to the step it shows, with the part of text_tl that the rule is about."""
 
     __tablename__ = "catalogue_rule_example_v"
     __table_args__ = (
@@ -888,6 +888,8 @@ class RuleExample(CatalogueBase):
     text_en: Mapped[str]
     step_item_id: Mapped[int | None]
     worked: Mapped[bool] = mapped_column(Boolean, server_default=text("0"))
+    focus_start: Mapped[int | None]
+    focus_end: Mapped[int | None]
 
 
 class RuleException(CatalogueBase):

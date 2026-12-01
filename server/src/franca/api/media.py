@@ -64,20 +64,38 @@ class MediaLink(BaseModel):
     byteSize: int
 
 
+# The media types that an asset row can have (the CHECK constraint of catalogue_media_asset.mime). The file is sent
+# with the type of its asset row. application/octet-stream is not sent, but it stays in the contract, because taking
+# a media type out of an answer is a breaking change for oasdiff (decision record 0011). It is taken out in the next
+# API version.
+MEDIA_TYPES = (
+    "audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "video/mp4", "video/webm", "image/webp", "image/png",
+    "image/jpeg", "image/svg+xml", "application/epub+zip", "text/vtt", "application/pdf",
+)  # fmt: skip
+FILE_CONTENT = {media_type: {"schema": {"type": "string", "format": "binary"}} for media_type in (*MEDIA_TYPES, "application/octet-stream")}
+TYPE_NOTE = (
+    "The Content-Type is the media type of the file, one of those listed. application/octet-stream is listed for "
+    "compatibility and is not sent"
+)
+FILE_HEADERS: dict[str, object] = {
+    "Accept-Ranges": {"description": "bytes", "schema": {"type": "string"}},
+    "ETag": {"description": "The file's SHA-256 in quotes", "schema": {"type": "string"}},
+    "Cache-Control": {
+        "description": "private, max-age=<seconds until the link expires>. The browser may keep the file until then",
+        "schema": {"type": "string"},
+    },
+}
+
 FILE_ANSWERS: dict[int | str, dict[str, object]] = {
     **NOT_SIGNED_IN,
-    200: {
-        "description": "The whole file",
-        "headers": {"Accept-Ranges": {"description": "bytes", "schema": {"type": "string"}}},
-        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
-    },
+    200: {"description": f"The whole file. {TYPE_NOTE}", "headers": FILE_HEADERS, "content": FILE_CONTENT},
     206: {
-        "description": "The part of the file that the Range header asked for",
+        "description": f"The part of the file that the Range header asked for. {TYPE_NOTE}",
         "headers": {
             "Content-Range": {"description": "The part given, such as bytes 0-65535/28411", "schema": {"type": "string"}},
-            "Accept-Ranges": {"description": "bytes", "schema": {"type": "string"}},
+            **FILE_HEADERS,
         },
-        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        "content": FILE_CONTENT,
     },
     403: {"description": "The signature is wrong or the link has expired. Ask for a new link with getMediaLink"},
     404: {"description": "There is no media file with this SHA-256"},
@@ -202,9 +220,9 @@ def media_router() -> APIRouter:
         range_: RangeHeader = None,
         if_range: Annotated[str | None, Header(alias="If-Range", max_length=200, include_in_schema=False)] = None,
     ) -> Response:
-        """Serves the file with Accept-Ranges, ETag (the SHA-256) and a long cache time, and answers a Range request
-        with 206. The browser sends the session cookie with it, so the link works for the signed-in learner. Story
-        E04-004."""
+        """Serves the file with its media type, Accept-Ranges, ETag (the SHA-256) and a private cache time that ends
+        when the link expires, and answers a Range request with 206. The browser sends the session cookie with it, so
+        the link works for the signed-in learner. Stories E04-004 and E04-007."""
         # The cache time ends when the link expires (see the module docstring). The link is checked before the
         # database is read, so a file's use cannot be probed without a link that the server signed.
         seconds_left = checked_link(links, sha256, expires, signature)
@@ -227,7 +245,7 @@ def media_router() -> APIRouter:
         response_class=Response,
         responses={
             **NOT_SIGNED_IN,
-            200: {"description": "The headers of the whole file or of the range, with no content"},
+            200: {"description": "The headers of the whole file, with no content", "headers": FILE_HEADERS},
             403: FILE_ANSWERS[403],
             404: FILE_ANSWERS[404],
         },

@@ -429,6 +429,48 @@ def test_a_word_that_has_the_answer_inside_it_is_not_the_answer(pack: Path, tmp_
     build(pack, tmp_path / "out")
 
 
+# --- the focus of a rule example (story E03-008)
+
+GRAMMAR = "grammar/niet-geen.yaml"
+RULE_KEY = "fx:grammar:niet-geen"
+
+
+def focus(start: int, end: int, tl: str | None = None) -> Callable[[Any], None]:
+    """A change to the first example of the fixture rule: this focus, and this text when one is given."""
+
+    def change(document: Any) -> None:
+        example = document["rules"][0]["examples"][0]
+        example["focus"] = {"start": start, "end": end}
+        if tl is not None:
+            example["tl"] = tl
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "detail"),
+    [(25, 25, "empty"), (25, 21, "empty"), (21, 27, "past the end"), (26, 27, "past the end")],
+    ids=["start at the end", "start after the end", "end past the text", "start at the end of the text"],
+)
+def test_a_focus_that_is_empty_or_outside_its_example_is_a_problem(pack: Path, tmp_path: Path, start: int, end: int, detail: str) -> None:
+    # The fixture example has 26 code points. The problem line has no text from the pack.
+    edit(pack, GRAMMAR, focus(start, end))
+    assert lines_of(pack, tmp_path) == [f"{GRAMMAR} [{RULE_KEY}]: focus-outside-example at /rules/0/examples/0/focus ({detail})"]
+
+
+def test_a_focus_is_counted_in_code_points(pack: Path, tmp_path: Path) -> None:
+    # The emoji is one code point and two UTF-16 code units, so the focus on geen ends at 14 and the text at 15.
+    edit(pack, GRAMMAR, focus(10, 15, "Fixture \U0001f642 geen."))
+    build(pack, tmp_path / "first")
+    edit(pack, GRAMMAR, focus(10, 16, "Fixture \U0001f642 geen."))
+    assert lines_of(pack, tmp_path) == [f"{GRAMMAR} [{RULE_KEY}]: focus-outside-example at /rules/0/examples/0/focus (past the end)"]
+
+
+def test_the_focus_of_a_rule_example_is_in_the_pack_file(built: BuiltPack) -> None:
+    point = json.loads(read_zip(built.pack_file)["content/grammar/niet-geen.json"])
+    assert point["rules"][0]["examples"][0]["focus"] == {"start": 21, "end": 25}
+
+
 # --- rule cards (criterion 3)
 
 

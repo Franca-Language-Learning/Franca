@@ -759,6 +759,8 @@ def _load_rule(loader: _Loader, point_key: str, rule: dict[str, Any]) -> None:
                 text_en=example["en"],
                 step_item_id=step_id(example.get("step")),
                 worked=example.get("worked", False),
+                focus_start=example.get("focus", {}).get("start"),
+                focus_end=example.get("focus", {}).get("end"),
             )
         )
     for exception_no, exception in enumerate(rule.get("exceptions", []), start=1):
@@ -1370,7 +1372,16 @@ def _read_rule(reader: _Reader, rule: Rule) -> dict[str, Any]:
         ]
         steps.append({"id": step_id(step.item_id), "question": bilingual(step.question_tl, step.question_en), "outcomes": outcomes})
     examples = [
-        without_defaults({"tl": e.text_tl, "en": e.text_en, "step": step_id(e.step_item_id), "worked": e.worked}, {"worked": False})
+        without_defaults(
+            {
+                "tl": e.text_tl,
+                "en": e.text_en,
+                "step": step_id(e.step_item_id),
+                "worked": e.worked,
+                "focus": None if e.focus_start is None else {"start": e.focus_start, "end": e.focus_end},
+            },
+            {"worked": False},
+        )
         for e in reader.rows(RuleExample, RuleExample.example_no, rule_item_id=rule.item_id)
     ]
     exceptions = [
@@ -1567,10 +1578,16 @@ def _read_can_do(reader: _Reader, row: CanDo) -> dict[str, Any]:
 
 
 def _media_of_version(reader: _Reader) -> list[str]:
-    """The media assets the pack version uses: the ones its content refers to and the ones with a transcript in it."""
+    """The media assets the pack version uses: the ones its content refers to, the photos of its activities and the ones
+    with a transcript in it."""
     from sqlalchemy import text
 
-    used = reader.session.execute(text("SELECT sha256 FROM catalogue_version_media WHERE pack_version_id = :pv"), {"pv": reader.pv})
+    used = reader.session.execute(
+        text(
+            "SELECT sha256 FROM catalogue_version_media WHERE pack_version_id = :pv UNION SELECT sha256 FROM catalogue_version_photo WHERE pack_version_id = :pv"
+        ),
+        {"pv": reader.pv},
+    )
     return sorted({sha for (sha,) in used} | {line.media_sha256 for line in reader.rows(TranscriptLine)})
 
 

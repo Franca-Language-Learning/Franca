@@ -104,6 +104,30 @@ def test_the_media_file_answers_with_the_whole_file_or_a_range() -> None:
     assert "head" in SPEC["paths"]["/api/v1/media/{sha256}"]
 
 
+def asset_media_types() -> set[str]:
+    """The media types that a media asset can have, from the CHECK constraint of catalogue_media_asset.mime."""
+    table = re.search(r"CREATE TABLE catalogue_media_asset \((.*?)\n\) STRICT", DATABASE, re.DOTALL)
+    assert table, "catalogue_media_asset is not in schema.sql"
+    found = re.search(r"\bmime\s+TEXT\s+NOT NULL CHECK \(mime IN \((.*?)\)\)", table.group(1), re.DOTALL)
+    assert found, "catalogue_media_asset.mime has no CHECK ... IN (...) list"
+    return set(re.findall(r"'([^']*)'", found.group(1)))
+
+
+def test_the_media_file_is_described_with_the_media_type_and_cache_time_that_the_route_sends() -> None:
+    # The route sends the media type of the file's asset row, and a private cache time that ends when the link
+    # expires (story E04-007). application/octet-stream is not sent. It is kept in the description because taking it
+    # out is a breaking change for oasdiff (decision record 0011).
+    operation = SPEC["paths"]["/api/v1/media/{sha256}"]["get"]
+    for status in ("200", "206"):
+        answer = operation["responses"][status]
+        assert set(answer["content"]) == asset_media_types() | {"application/octet-stream"}
+        assert {"ETag", "Cache-Control"} <= set(answer["headers"])
+        assert "private" in answer["headers"]["Cache-Control"]["description"]
+    assert "long cache time" not in operation["description"]
+    head = SPEC["paths"]["/api/v1/media/{sha256}"]["head"]["responses"]["200"]
+    assert {"ETag", "Cache-Control", "Accept-Ranges"} <= set(head["headers"])
+
+
 def test_the_examples_match_their_schemas() -> None:
     # The mock API answers with these examples, so an example that does not fit its schema would mislead the client.
     registry: Registry[Any] = Registry().with_resource(

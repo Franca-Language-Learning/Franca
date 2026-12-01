@@ -226,6 +226,25 @@ def test_a_picture_can_have_a_content_note_from_the_list() -> None:
     assert ("content_note", "enum") in errors("media.schema.json", picture | {"content_note": ""})
 
 
+def test_a_rule_example_can_have_a_focus_with_a_start_and_an_end() -> None:
+    # The focus is in Unicode code points of the example's tl text (story E03-008). That it lies inside the text, with
+    # the start before the end, is checked by the pack builder, because a schema cannot compare two values.
+    point = fixture("grammar/niet-geen.yaml")
+    assert point["rules"][0]["examples"][0]["focus"] == {"start": 21, "end": 25}
+    assert errors("grammar-point.schema.json", point) == set()
+    example = point["rules"][0]["examples"][0]
+    place = "rules/0/examples/0/focus"
+    for focus, keyword in [
+        ({"start": 21}, "required"),
+        ({"start": -1, "end": 25}, "minimum"),
+        ({"start": 0, "end": 0}, "minimum"),
+        ({"start": 1.5, "end": 25}, "type"),
+        ({"start": 21, "end": 25, "length": 4}, "additionalProperties"),
+    ]:
+        example["focus"] = focus
+        assert any(found[0].startswith(place) and found[1] == keyword for found in errors("grammar-point.schema.json", point)), focus
+
+
 def test_a_picture_has_no_transcript() -> None:
     picture = fixture("media/fixture-bag-picture.yaml") | {"transcript": [{"start_ms": 0, "end_ms": 1, "text_tl": "x"}]}
     assert ("", "not") in errors("media.schema.json", picture)
