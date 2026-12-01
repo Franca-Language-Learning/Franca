@@ -20,12 +20,18 @@ export default defineConfig({
     trace: "retain-on-failure",
     launchOptions: chromium ? { executablePath: chromium } : {},
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // Firefox and WebKit run the media tests (story E04-004), because audio and video are fetched and sought differently in
+  // each engine. The other tests use Chromium's virtual passkeys and run in Chromium.
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] }, testMatch: "media.spec.ts" },
+    { name: "webkit", use: { ...devices["Desktop Safari"] }, testMatch: "media.spec.ts" },
+  ],
   webServer: [
     {
-      // A new database for each run, in the server folder (database files are ignored by Git).
+      // A new database and media store for each run, in the server folder (both are ignored by Git).
       command:
-        "cd ../server && rm -f e2e.db && export PYTHONPATH=src FRANCA_DATABASE_PATH=e2e.db FRANCA_PUBLIC_URL=http://localhost:4173 FRANCA_OWNER_EMAIL=owner@example.org && uv run python -m franca.platform.migrate && uv run uvicorn franca.api:create_app --factory --host 127.0.0.1 --port 8000",
+        "cd ../server && rm -rf e2e.db e2e-media && export PYTHONPATH=src FRANCA_DATABASE_PATH=e2e.db FRANCA_MEDIA_PATH=e2e-media FRANCA_PUBLIC_URL=http://localhost:4173 FRANCA_OWNER_EMAIL=owner@example.org && uv run python -m franca.platform.migrate && uv run uvicorn franca.api:create_app --factory --host 127.0.0.1 --port 8000",
       url: "http://127.0.0.1:8000/api/v1/health",
       reuseExistingServer: !process.env.CI,
     },
