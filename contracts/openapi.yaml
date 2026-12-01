@@ -5117,7 +5117,6 @@ paths:
       summary: Withdraws an open invitation (owner only)
       tags:
       - identity
-      x-franca-stub: true
   /api/v1/learners:
     get:
       description: The owner and the learners who accepted an invitation, with their
@@ -5137,7 +5136,6 @@ paths:
       summary: The learners of this installation (owner only)
       tags:
       - identity
-      x-franca-stub: true
   /api/v1/learners/{learnerUuid}/disable:
     post:
       description: 'The owner disables a learner, who then cannot sign in. The learner''s
@@ -5180,7 +5178,6 @@ paths:
       summary: Disables a learner (owner only)
       tags:
       - identity
-      x-franca-stub: true
   /api/v1/learners/{learnerUuid}/enable:
     post:
       description: 'The owner enables a learner again. The sessions that were ended
@@ -5223,7 +5220,6 @@ paths:
       summary: Enables a learner who was disabled (owner only)
       tags:
       - identity
-      x-franca-stub: true
   /api/v1/lesson-runs/{runUuid}:
     get:
       description: The run with the state of each activity the learner has started.

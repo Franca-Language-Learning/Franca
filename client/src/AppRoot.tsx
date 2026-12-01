@@ -15,6 +15,7 @@ import { DevicesPage } from "./features/devices";
 import { HomePage } from "./features/home";
 import { PasskeysPage } from "./features/passkeys";
 import { RecoveryCodeSignInPage, RecoveryCodesPage } from "./features/recovery-codes";
+import { SettingsPage } from "./features/settings";
 import { SignInPage } from "./features/sign-in";
 
 function NotFound() {
@@ -43,7 +44,8 @@ const passkeysRoute = createRoute({ getParentRoute: () => rootRoute, path: "/pas
 const recoveryCodesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/recovery-codes", component: RecoveryCodesPage });
 const recoverySignInRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sign-in/recovery-code", component: RecoveryCodeSignInPage });
 const devicesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/devices", component: DevicesPage });
-const routeTree = rootRoute.addChildren([homeRoute, signInRoute, passkeysRoute, recoveryCodesRoute, recoverySignInRoute, devicesRoute]);
+const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: SettingsPage });
+const routeTree = rootRoute.addChildren([homeRoute, signInRoute, passkeysRoute, recoveryCodesRoute, recoverySignInRoute, devicesRoute, settingsRoute]);
 
 function makeRouter(initialPath?: string) {
   const history = initialPath ? createMemoryHistory({ initialEntries: [initialPath] }) : createBrowserHistory();
