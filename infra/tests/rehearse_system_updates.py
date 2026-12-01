@@ -50,8 +50,10 @@ ALLOWED = (
 )
 
 
-def line_starting(output: str, start: str) -> str:
-    return next((line for line in output.splitlines() if line.startswith(start)), "")
+def logged(output: str, label: str) -> str:
+    """The text after the label on the first line of the output that has it, or an empty string. The line may start
+    with a time and a level, depending on the version of unattended-upgrades."""
+    return next((line.split(label, 1)[1].strip() for line in output.splitlines() if label in line), "")
 
 
 def main() -> int:
@@ -69,12 +71,12 @@ def main() -> int:
         )  # fmt: skip
     output = ran.stdout + ran.stderr
     checks.check(ran.returncode == 0, "unattended-upgrades and Docker's package source are set up as the installer does")
-    allowed = line_starting(output, "Allowed origins are:")
+    allowed = logged(output, "Allowed origins are:")
     checks.check(
         all(origin in allowed for origin in ALLOWED) and allowed.count("origin=") == len(ALLOWED),
         f"the allowed origins are Franca's list ({allowed or 'not listed'})",
     )
-    upgraded = line_starting(output, "Packages that will be upgraded:")
+    upgraded = logged(output, "Packages that will be upgraded:")
     checks.check("docker-ce-cli" in upgraded.split(), f"the older docker-ce-cli would be upgraded ({upgraded or 'nothing listed'})")
     if checks.failures:
         print(output[-6000:])
