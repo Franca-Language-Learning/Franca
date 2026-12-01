@@ -60,6 +60,7 @@ Each file is checked against its schema on its own, with the format checker, and
 - A gap in a typed activity has one preferred answer, each gap in the segments has an entry in answers, and a variety named in an accepted answer is one that `pack.yaml` lists.
 - The steps on the help path of a gap are steps of the activity's rule, in an order that the rule allows, and each outcome number is one that the step has.
 - Each answer test gives the verdict it expects (story E03-002).
+- The id and the prompt of a recall card (a `retrieval_card` with `direction: recall`) do not have its answer in them as whole words. The answer is an accepted answer, or the last part of a production target's key, its lemma or text, or one of its forms. An apostrophe inside a word is part of the word, so `'t` is not found in `don't`. The id is seen by the learner before the answer (decision record 0010).
 - A speaker named by an activity is one that `pack.yaml` lists, and a photo is a picture with a media record.
 
 ## The pack file

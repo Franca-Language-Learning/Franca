@@ -16,6 +16,8 @@ GRAMMAR_POINT: JsonDict = {
     "label": {"tl": "Fixture grammar point", "en": "Fixture grammar point in English"},
 }
 WORD: JsonDict = {"key": "fx:lexeme:zakje", "kind": "lexeme", "label": {"tl": "fixture word", "en": "Fixture gloss"}}
+# The opaque key of fx:lexeme:zakje on a recall card (franca.api.recall_keys, decision record 0010). It is made up.
+RECALL_KEY = "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi"
 RULE_KEY = "fx:grammar:niet-geen-rule"
 STEP_KEY = "fx:grammar:niet-geen-rule#ng-1"
 SPEAKER: JsonDict = {"name": "Speaker one", "variety": "fx-north", "varietyName": "Northern fixture", "voice": "recorded"}
@@ -40,6 +42,18 @@ PICTURE: JsonDict = {
     "height": 600,
     "alt": {"tl": "Fixture alt text", "en": "Fixture picture description"},
     "speaker": None,
+}
+# A recall card has the description of its picture in English alone (decision record 0010).
+RECALL_PICTURE: JsonDict = PICTURE | {"alt": {"tl": None, "en": "Fixture picture description"}}
+# A recall card for fx:lexeme:zakje, in a lesson or a review.
+RECALL: JsonDict = {
+    "kind": "retrieval",
+    "itemKey": RECALL_KEY,
+    "direction": "recall",
+    "cue": {"tl": None, "en": "Fixture gloss"},
+    "picture": RECALL_PICTURE,
+    "audio": None,
+    "slots": [{"slot": 0, "rungs": [1, 3]}],
 }
 TYPED: JsonDict = {
     "kind": "typed",
@@ -71,7 +85,7 @@ SCHEDULED: JsonDict = {
 }
 WRONG_ANSWER: JsonDict = {
     "verdict": "wrong",
-    "slots": [{"slot": 0, "verdict": "wrong", "expected": None}],
+    "slots": [{"slot": 0, "verdict": "wrong", "expected": None, "expectedAudio": None}],
     "choices": [],
     "steps": [],
     "feedback": [

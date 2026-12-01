@@ -374,6 +374,61 @@ def test_an_accepted_answer_with_an_unknown_variety_is_a_problem(pack: Path, tmp
     assert lines_of(pack, tmp_path) == [f"{LESSON} [{LESSON_KEY}#fill-gap]: unknown-variety at /activities/2/answers/0/accepted/1/variety"]
 
 
+# --- recall cards that name their answer (story E04-006, decision record 0010)
+
+
+@pytest.mark.parametrize(
+    ("change", "place", "found"),
+    [
+        ({"id": "recall-zakje"}, "/id", "production target 0"),
+        ({"id": "zakjes-recall"}, "/id", "production target 0"),
+        ({"id": "recall-fixture-word"}, "/id", "accepted answer"),
+        ({"prompt": {"tl": "Fixture instruction for Zakje.", "en": "Fixture instruction."}}, "/prompt/tl", "production target 0"),
+        ({"prompt": {"en": "Fixture: the fixture word?"}}, "/prompt/en", "accepted answer"),
+    ],
+    ids=["lemma in the id", "form in the id", "accepted answer in the id", "lemma in the prompt", "accepted answer in the prompt"],
+)
+def test_a_recall_card_whose_id_or_prompt_has_its_answer_is_a_problem(
+    pack: Path, tmp_path: Path, change: dict[str, Any], place: str, found: str
+) -> None:
+    # The id is in the lesson, in the lesson run paths and in the exercise key of a review card, so a word in it is
+    # seen before the learner answers. The detail says where the answer comes from, without the pack's text.
+    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(change))
+    card = change.get("id", "recall-word")
+    assert lines_of(pack, tmp_path) == [f"{LESSON} [{LESSON_KEY}#{card}]: answer-in-recall-card at /activities/4{place} ({found})"]
+
+
+def short_form_answer(document: Any) -> None:
+    """A recall card whose accepted answer is a short form written with an apostrophe, such as 't."""
+    activity(document, "recall-word")["answers"][0]["accepted"] = [{"text": "'t", "preferred": True}]
+
+
+def test_an_apostrophe_inside_a_word_is_part_of_the_word(pack: Path, tmp_path: Path) -> None:
+    # 't is not in don't, so an English prompt with a short form like it is not a problem.
+    edit(pack, LESSON, short_form_answer)
+    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(prompt={"en": "Don't look it up."}))
+    build(pack, tmp_path / "out")
+
+
+def test_a_short_form_with_an_apostrophe_is_found_on_its_own(pack: Path, tmp_path: Path) -> None:
+    edit(pack, LESSON, short_form_answer)
+    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(prompt={"tl": "Fixture 't."}))
+    assert lines_of(pack, tmp_path) == [
+        f"{LESSON} [{LESSON_KEY}#recall-word]: answer-in-recall-card at /activities/4/prompt/tl (accepted answer)"
+    ]
+
+
+def test_a_recognition_card_may_have_its_word_in_its_id(pack: Path, tmp_path: Path) -> None:
+    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(id="recognise-zakje", direction="recognise"))
+    build(pack, tmp_path / "out")
+
+
+def test_a_word_that_has_the_answer_inside_it_is_not_the_answer(pack: Path, tmp_path: Path) -> None:
+    change = {"id": "recall-zakjeswinkel", "prompt": {"tl": "Fixture zakjeswinkel."}}
+    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(change))
+    build(pack, tmp_path / "out")
+
+
 # --- rule cards (criterion 3)
 
 

@@ -32,6 +32,13 @@ listed.
      cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
    - not-a-number: a number written as .nan, or as .inf where a schema has no limit. NaN passes the schemas, because no
      comparison with NaN is true. JSON has no NaN and no infinity, so they cannot be written to the pack file.
+   - answer-in-recall-card: a recall card (a retrieval_card with direction recall) whose id or prompt has its answer
+     in it. The answer is an accepted answer, or for a production target in lexicon/ or chunks/ the last part of its
+     item key, its lemma or text, or one of its forms. The answer has to be there as whole words, so zakje is found in
+     recall-zakje and not in recall-zakjeswinkel. An apostrophe inside a word is part of the word, so 't is not found
+     in don't. The id is in the lesson that the server gives the learner's device, and in the paths of the lesson run,
+     so the learner could read the answer there before answering (decision record 0010). The detail is "accepted
+     answer" or "production target <n>", the number of the target in the card's list, from 0.
 
 Between the stages, each file is read again with the limits of tools/validate_pack.py and checked against its schema
 again, so that the pack file has the documents that were checked. A file that is now a symlink, is over the size limit,
@@ -44,7 +51,8 @@ the help path through a rule and the media store) are not made yet.
 
 A problem is printed as one line: `<path> [<item>]: <rule> at <place> (<detail>)`. The path is relative to the pack
 folder, the item is the key of the file or of the activity (`<lesson key>#<activity id>`), and the place is a JSON
-pointer. The item is printed only when it has the form of a key, and the detail has verdicts and error types only.
+pointer. The item is printed only when it has the form of a key. The detail has verdicts and error types, and for
+answer-in-recall-card it says where the answer comes from.
 There is no text from the pack in the output, for the reason given in tools/validate_pack.py: the log of the content
 repository's pipeline can then be shared without sharing course text.
 
@@ -426,8 +434,60 @@ def run_answer_tests(path: str, document: dict[str, Any], varieties: set[str], c
                 results.problems.append(Problem(path, "answer-test-failed", item, place, detail))
 
 
+# A word is a run of letters and digits. An apostrophe between two of them is part of the word, as in don't or
+# auto's, and an apostrophe at the start or the end is not, so the Dutch short form 't is the word t.
+WORD = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
+
+
+def words(text: str) -> tuple[str, ...]:
+    """The words of a text or an id, in lower case. Anything that is not a letter, a digit or an apostrophe inside a
+    word is a break between words."""
+    return tuple(WORD.findall(text.casefold()))
+
+
+def has_words(text: str, phrase: tuple[str, ...]) -> bool:
+    found = words(text)
+    return bool(phrase) and any(found[start : start + len(phrase)] == phrase for start in range(len(found) - len(phrase) + 1))
+
+
+def answer_words(documents: dict[str, Any]) -> dict[str, list[tuple[str, ...]]]:
+    """The ways of writing each word and chunk of the pack, by item key: the last part of the key, the lemma or the
+    text, and the forms."""
+    found: dict[str, list[tuple[str, ...]]] = {}
+    for path, document in documents.items():
+        if path.startswith(("lexicon/", "chunks/")):
+            texts = [document["key"].rpartition(":")[2], document.get("lemma", ""), document.get("text_tl", "")]
+            # A cell that has no form is written with nonexistent: true and no form.
+            texts += [form.get("form", "") for form in document.get("forms", [])]
+            found[document["key"]] = [phrase for text in texts if (phrase := words(text))]
+    return found
+
+
+def recall_answer_problems(path: str, document: dict[str, Any], written: dict[str, list[tuple[str, ...]]]) -> Iterator[Problem]:
+    for index, activity in enumerate(document["activities"]):
+        if activity.get("type") != "retrieval_card" or activity.get("direction") != "recall":
+            continue
+        # Each way of writing the answer, with where it comes from. The pack's text is not put in the problem.
+        answers = [
+            ("accepted answer", words(accepted["text"])) for answer in activity.get("answers", []) for accepted in answer["accepted"]
+        ]
+        answers += [
+            (f"production target {number}", phrase)
+            for number, target in enumerate(activity.get("production_targets", []))
+            for phrase in written.get(target, [])
+        ]
+        prompt = activity.get("prompt", {})
+        fields: list[tuple[tuple[str | int, ...], str]] = [(("activities", index, "id"), activity["id"])]
+        fields += [(("activities", index, "prompt", language), prompt[language]) for language in ("tl", "en") if language in prompt]
+        for segments, text in fields:
+            found = next((source for source, answer in answers if has_words(text, answer)), None)
+            if found is not None:
+                yield Problem(path, "answer-in-recall-card", item_at(document, path, segments), pointer(segments), found)
+
+
 def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> AnswerTestResults:
     varieties = {variety["code"] for variety in documents["pack.yaml"]["varieties"]}
+    written = answer_words(documents)
     results = AnswerTestResults(problems=list(licence_problems(documents)))
     for path, document in documents.items():
         results.problems.extend(
@@ -437,6 +497,7 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
         if is_lesson(path):
             results.problems.extend(lesson_field_problems(path, document))
             results.problems.extend(gap_problems(path, document, varieties))
+            results.problems.extend(recall_answer_problems(path, document, written))
             run_answer_tests(path, document, varieties, checker, results)
     return results
 

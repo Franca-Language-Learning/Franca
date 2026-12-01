@@ -179,8 +179,9 @@ export interface paths {
         };
         /**
          * A lesson and its activities
-         * @description The lesson's content from the active pack version, step by step, without the accepted answers. Stories
-         *     E04-002 and E15-001.
+         * @description The lesson's content from the active pack version, step by step, without the accepted answers. On a recall
+         *     card the word is named by an opaque key, and the word is not in the lesson's lists of items (decision record
+         *     0010). Stories E04-002, E04-006 and E15-001.
          */
         get: operations["getLesson"];
         put?: never;
@@ -943,7 +944,7 @@ export interface components {
             id: string;
             /**
              * Items
-             * @description The keys of the items the activity uses
+             * @description The keys of the items the activity uses, sorted. An item that a recall card of the lesson asks for has its opaque key here, as on the card (decision record 0010)
              */
             items: string[];
             /**
@@ -953,7 +954,7 @@ export interface components {
             position: number;
             /**
              * Productiontargets
-             * @description The keys of the items the learner has to produce
+             * @description The keys of the items the learner has to produce, sorted. An item that a recall card of the lesson asks for has its opaque key here, as on the card
              */
             productionTargets: string[];
             /** @description The instruction for the activity */
@@ -1136,6 +1137,7 @@ export interface components {
          *       "slots": [
          *         {
          *           "expected": null,
+         *           "expectedAudio": null,
          *           "slot": 0,
          *           "verdict": "wrong"
          *         }
@@ -1157,7 +1159,7 @@ export interface components {
          *           "grade": 3,
          *           "gradeChangeable": true,
          *           "gradeSource": "auto",
-         *           "itemKey": "fx:lexeme:zakje",
+         *           "itemKey": "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi",
          *           "nextDueAt": "2026-12-04T09:00:00.000Z",
          *           "scheduleUpdated": false
          *         }
@@ -1165,6 +1167,7 @@ export interface components {
          *       "slots": [
          *         {
          *           "expected": "fixture answer",
+         *           "expectedAudio": null,
          *           "slot": 0,
          *           "verdict": "correct"
          *         }
@@ -2072,7 +2075,7 @@ export interface components {
          *               "id": "fill-gap",
          *               "items": [
          *                 "fx:grammar:niet-geen",
-         *                 "fx:lexeme:zakje"
+         *                 "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi"
          *               ],
          *               "position": 2,
          *               "productionTargets": [
@@ -2123,33 +2126,18 @@ export interface components {
          *             },
          *             {
          *               "content": {
-         *                 "audio": {
-         *                   "alt": null,
-         *                   "durationMs": 1800,
-         *                   "expiresAt": "2026-12-01T10:00:00.000Z",
-         *                   "height": null,
-         *                   "mime": "audio/ogg",
-         *                   "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-         *                   "speaker": {
-         *                     "name": "Speaker one",
-         *                     "variety": "fx-north",
-         *                     "varietyName": "Northern fixture",
-         *                     "voice": "recorded"
-         *                   },
-         *                   "url": "/api/v1/media/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08?expires=1764583200&signature=fixture",
-         *                   "width": null
-         *                 },
+         *                 "audio": null,
          *                 "cue": {
          *                   "en": "Fixture gloss",
          *                   "tl": null
          *                 },
          *                 "direction": "recall",
-         *                 "itemKey": "fx:lexeme:zakje",
+         *                 "itemKey": "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi",
          *                 "kind": "retrieval",
          *                 "picture": {
          *                   "alt": {
          *                     "en": "Fixture picture description",
-         *                     "tl": "Fixture alt text"
+         *                     "tl": null
          *                   },
          *                   "durationMs": null,
          *                   "expiresAt": "2026-12-01T10:00:00.000Z",
@@ -2172,11 +2160,11 @@ export interface components {
          *               },
          *               "id": "recall-word",
          *               "items": [
-         *                 "fx:lexeme:zakje"
+         *                 "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi"
          *               ],
          *               "position": 4,
          *               "productionTargets": [
-         *                 "fx:lexeme:zakje"
+         *                 "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi"
          *               ],
          *               "prompt": null,
          *               "type": "retrieval_card"
@@ -2212,14 +2200,6 @@ export interface components {
          *           "label": {
          *             "en": "Fixture grammar point in English",
          *             "tl": "Fixture grammar point"
-         *           }
-         *         },
-         *         {
-         *           "key": "fx:lexeme:zakje",
-         *           "kind": "lexeme",
-         *           "label": {
-         *             "en": "Fixture gloss",
-         *             "tl": "fixture word"
          *           }
          *         }
          *       ],
@@ -2276,7 +2256,10 @@ export interface components {
              * @description The lesson's steps in order, each with its activities in order
              */
             steps: components["schemas"]["Step"][];
-            /** Teaches */
+            /**
+             * Teaches
+             * @description What the lesson teaches. An item that a recall card of the lesson asks for is left out of teaches, preteach, buildsOn and exposureOnly, so that the word is not named before the learner answers (decision record 0010). It is in newItems of the end-of-lesson summary
+             */
             teaches: components["schemas"]["ItemRef"][];
             title: components["schemas"]["Bilingual"];
             unit: components["schemas"]["NodeRef"];
@@ -2942,10 +2925,12 @@ export interface components {
         };
         /**
          * RetrievalContent
-         * @description A retrieval card for a word: the learner recalls the word, types it, then sees it.
+         * @description A retrieval card for a word: the learner recalls the word, types it, then sees it. On a recall card the word is
+         *     not named before the learner answers (decision record 0010). The word and its recording are in the result of the
+         *     answer, in expected and expectedAudio.
          */
         RetrievalContent: {
-            /** @description Played after the answer */
+            /** @description The recording of the word, played after the answer. Null on a recall card. There the recording is in expectedAudio of the result of the answer */
             audio: components["schemas"]["MediaRef"] | null;
             cue: components["schemas"]["Prompt"];
             /**
@@ -2953,13 +2938,17 @@ export interface components {
              * @enum {string}
              */
             direction: "recall" | "recognise";
-            /** Itemkey */
+            /**
+             * Itemkey
+             * @description For a recognition card, the item key of the word. For a recall card, an opaque key in its place, of the form <language>:recall:<26 letters and digits>, which stays the same when the learner opens the lesson again. A recognition card for the word of a recall card in the same lesson has the opaque key too. No item has an opaque key as its item key
+             */
             itemKey: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             kind: "retrieval";
+            /** @description On a recall card, the description of the picture is in English alone (alt.tl is null) */
             picture: components["schemas"]["MediaRef"] | null;
             /** Slots */
             slots: components["schemas"]["AnswerSlot"][];
@@ -3043,7 +3032,10 @@ export interface components {
              * @description The lesson activity the exercise comes from, <lesson key>#<activity id>. A card can have more than one, so the client sends it back with the answer and the help request
              */
             exerciseKey: string;
-            /** Itemkey */
+            /**
+             * Itemkey
+             * @description The item key. For a card whose exercise is a recall card (a retrieval card with direction recall), the opaque key of the item in the lesson the exercise comes from, as in the lesson's content (decision record 0010)
+             */
             itemKey: string;
             /**
              * Kind
@@ -3071,9 +3063,22 @@ export interface components {
          *               "tl": null
          *             },
          *             "direction": "recall",
-         *             "itemKey": "fx:lexeme:zakje",
+         *             "itemKey": "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi",
          *             "kind": "retrieval",
-         *             "picture": null,
+         *             "picture": {
+         *               "alt": {
+         *                 "en": "Fixture picture description",
+         *                 "tl": null
+         *               },
+         *               "durationMs": null,
+         *               "expiresAt": "2026-12-01T10:00:00.000Z",
+         *               "height": 600,
+         *               "mime": "image/webp",
+         *               "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+         *               "speaker": null,
+         *               "url": "/api/v1/media/2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae?expires=1764583200&signature=fixture",
+         *               "width": 800
+         *             },
          *             "slots": [
          *               {
          *                 "rungs": [
@@ -3087,7 +3092,7 @@ export interface components {
          *           "direction": "recall",
          *           "dueAt": "2026-12-02T08:00:00.000Z",
          *           "exerciseKey": "fx:lesson:a1-u05-l03#recall-word",
-         *           "itemKey": "fx:lexeme:zakje",
+         *           "itemKey": "fx:recall:jcdzcioxfrr33zvlnhc4bdstyi",
          *           "kind": "lexeme",
          *           "prompt": null,
          *           "state": "review"
@@ -3183,6 +3188,22 @@ export interface components {
          *       "slots": [
          *         {
          *           "expected": "fixture word",
+         *           "expectedAudio": {
+         *             "alt": null,
+         *             "durationMs": 1800,
+         *             "expiresAt": "2026-12-01T10:00:00.000Z",
+         *             "height": null,
+         *             "mime": "audio/ogg",
+         *             "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+         *             "speaker": {
+         *               "name": "Speaker one",
+         *               "variety": "fx-north",
+         *               "varietyName": "Northern fixture",
+         *               "voice": "recorded"
+         *             },
+         *             "url": "/api/v1/media/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08?expires=1764583200&signature=fixture",
+         *             "width": null
+         *           },
          *           "slot": 0,
          *           "verdict": "correct"
          *         }
@@ -3583,7 +3604,10 @@ export interface components {
              * @enum {string}
              */
             gradeSource: "auto" | "step_by_step";
-            /** Itemkey */
+            /**
+             * Itemkey
+             * @description The item key. In a lesson run, an item that a recall card of the lesson asks for has its opaque key here, as in the lesson's content, whichever activity was answered. The result of a cloze before the recall card then does not name the word (decision record 0010). The item is in newItems of the end-of-lesson summary
+             */
             itemKey: string;
             /**
              * Nextdueat
@@ -3730,6 +3754,8 @@ export interface components {
              * @description The preferred answer. Given when the answer is right, or after the answer rung
              */
             expected: string | null;
+            /** @description The recording of the preferred answer of a recall card, given with expected when the pack has one. Null for other exercises (decision record 0010) */
+            expectedAudio: components["schemas"]["MediaRef"] | null;
             /** Slot */
             slot: number;
             /**
