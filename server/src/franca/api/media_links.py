@@ -5,15 +5,20 @@ A link is the path of getMediaFile with the time it expires and a signature:
     /api/v1/media/<sha256>?expires=<seconds since 1970, UTC>&signature=<signature>
 
 The signature is an HMAC-SHA256 of the file's SHA-256 and the expiry time, written in base64url without padding. Its
-key is derived from the session secret, so links still work after the service restarts. Without a session secret, as
+key is derived from the session secret with franca.platform.derive_key, so links still work after the service
+restarts. Without a session secret, as
 in development, a random key is made when the service starts, and links made before a restart stop working.
 
 A link expires LINK_HOURS after the start of the hour in which it is made. The links made within one hour are then the
 same, so the browser can keep a file in its cache, and a link lasts between three and four hours. When a link has
 expired, the client asks getMediaLink for a new one.
 
-The media routes are not built yet. Story E04-004 checks links with verify() and can change how links are signed, as
-long as sign() and verify() are changed together.
+A link that claims to last longer than LINK_HOURS from now is refused, because sign() does not make one.
+
+The media routes are not built yet. They are story E04-004, which will use verify(). How links are signed can be
+changed in that story, if sign() and verify() are changed together. The link is not bound to a learner: getMediaFile
+needs a signed-in session as well, and pack media is the same for every learner. A file that belongs to one learner,
+such as a recording, needs a check in the route that the learner may have it.
 """
 
 import base64
@@ -26,11 +31,11 @@ from datetime import UTC, datetime, timedelta
 from fastapi import Request
 
 from franca.api.dependencies import API_PREFIX
-from franca.platform import Settings, iso
+from franca.platform import Settings, derive_key, iso
 
 LINK_HOURS = 4
-# The key of the links is derived from the session secret with this label, so that it is not the session key itself.
-KEY_LABEL = b"franca media links"
+# The label of the links' key (franca.platform.keys), so that it is not the session secret or the key of another purpose.
+KEY_LABEL = "franca media links"
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,7 +59,7 @@ class MediaLinks:
     def for_settings(cls, settings: Settings) -> MediaLinks:
         if settings.session_secret is None:
             return cls(secrets.token_bytes(32))
-        return cls(hmac.new(settings.session_secret.encode("utf-8"), KEY_LABEL, hashlib.sha256).digest())
+        return cls(derive_key(settings.session_secret, KEY_LABEL))
 
     def sign(self, sha256: str, now: datetime) -> SignedLink:
         expires_at = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0) + timedelta(hours=LINK_HOURS)
@@ -63,10 +68,12 @@ class MediaLinks:
         return SignedLink(url, iso(expires_at))
 
     def verify(self, sha256: str, expires: int, given: str, now: datetime) -> bool:
-        """Whether the signature is the one sign() makes for the file and the time, and the time has not passed."""
-        if expires <= now.timestamp():
+        """Whether the signature is the one sign() makes for the file and the time, and the time is between now and
+        LINK_HOURS from now. The signature is compared as bytes, because it comes from the query string and can have
+        characters outside ASCII, which hmac.compare_digest does not take in a str."""
+        if not now.timestamp() < expires <= now.timestamp() + LINK_HOURS * 3600:
             return False
-        return hmac.compare_digest(signature(self._key, sha256, expires), given)
+        return hmac.compare_digest(signature(self._key, sha256, expires).encode("ascii"), given.encode("utf-8"))
 
 
 def media_links(request: Request) -> MediaLinks:

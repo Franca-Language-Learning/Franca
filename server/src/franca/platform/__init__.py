@@ -3,12 +3,14 @@
 from franca.platform.access_log import leave_out_query_strings
 from franca.platform.clock import iso, utc_now
 from franca.platform.db import database_answers, make_engine
+from franca.platform.keys import derive_key
 from franca.platform.settings import GoogleSignIn, Settings, load_settings
 
 __all__ = [
     "GoogleSignIn",
     "Settings",
     "database_answers",
+    "derive_key",
     "iso",
     "leave_out_query_strings",
     "load_settings",

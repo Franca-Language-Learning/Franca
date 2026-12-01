@@ -1242,12 +1242,16 @@ class LessonReader:
         return LaterContent(kind="later")
 
     def retrieval(self, payload: Mapping[str, Any], targets: list[str]) -> RetrievalContent | LaterContent:
-        """A retrieval card for the word the learner has to produce. The cue is the English for recall and the word for
-        recognition, so that the answer is not in the cue."""
-        item_id = self.course.item_id(targets[0]) if targets else None
-        words = self.course.cue_words(item_id) if item_id is not None else None
-        if item_id is None or words is None:
-            return LaterContent(kind="later")
+        """A retrieval card for the word the learner has to produce: the first production target that is a word or a
+        chunk. The cue is the English for recall and the word for recognition, so that the answer is not in the cue."""
+        for target in targets:
+            item_id = self.course.item_id(target)
+            words = self.course.cue_words(item_id) if item_id is not None else None
+            if item_id is not None and words is not None:
+                return self.retrieval_card(payload, target, item_id, words)
+        return LaterContent(kind="later")
+
+    def retrieval_card(self, payload: Mapping[str, Any], target: str, item_id: int, words: tuple[str, str]) -> RetrievalContent:
         direction = cast(Literal["recall", "recognise"], payload["direction"])
         word_media = self.course.word_media(item_id)
         hashes = [
@@ -1265,7 +1269,7 @@ class LessonReader:
         tl, en = words
         return RetrievalContent(
             kind="retrieval",
-            itemKey=targets[0],
+            itemKey=target,
             direction=direction,
             cue=Prompt(tl=None, en=en) if direction == "recall" else Prompt(tl=tl, en=None),
             picture=picture,

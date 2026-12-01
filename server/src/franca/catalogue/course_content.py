@@ -1,8 +1,10 @@
 """Reading the active version of a pack, for the course routes (story E04-002).
 
 A course is the active version of a language's pack (view catalogue_active_version). Course has a method for each
-kind of row a route needs. A method reads its rows with one query, so the number of queries for a unit or a lesson does
-not grow with its size. The rows are the models in models.py.
+kind of row a route needs, and most methods read their rows with one query. The number of queries for a unit does not
+grow with the number of its lessons. For a lesson it grows with the number of its retrieval cards, because the word,
+the picture and the recording of a card are read for that card alone (a few queries each). The rows are the models in
+models.py.
 
 Items are shown with a label: the words to show for the item in the course language and in English (ItemLabel). An
 item that the active version does not describe has no label. The fixture pack has such items, because its lesson

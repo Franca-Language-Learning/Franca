@@ -1,7 +1,7 @@
 """The course tree, the unit overview and the lesson, served from the active pack version (story E04-002).
 
 The fixture pack fx is built with the pack builder (story E03-002), and the JSON files of the pack file are loaded into
-the catalogue tables through the models with the loader in catalogue_fixture_pack.py. That loader is a test helper; the
+the catalogue tables through the models with the loader in catalogue_fixture_pack.py. That loader is a test helper. The
 importer is story E03-004. JSON is YAML, so the loader reads the built files as they are.
 """
 
@@ -21,13 +21,13 @@ from catalogue_fixture_pack import FIXTURE, Loaded, load_pack
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from api_calls import client_for, sign_in, signed_in_client
 from franca.api import create_app
 from franca.api.media_links import MediaLinks
-from franca.catalogue import build_pack
+from franca.catalogue import CourseNode, Item, PackVersion, build_pack
 from franca.catalogue.answer_tests import check_answer_provisionally
 from franca.platform import load_settings
 
@@ -120,6 +120,64 @@ def test_a_language_with_no_course_is_answered_404(client: TestClient, path: str
 def test_a_pack_version_that_is_not_active_is_not_served(engine: Engine, database_path: Path, tmp_path: Path, path: str) -> None:
     load_built(engine, FIXTURE, tmp_path / "built", activate=False)
     assert signed_in_client(database_path).get(path).status_code == 404
+
+
+def add_version_with_a_unit(engine: Engine, status: str) -> None:
+    """Adds a second version of the fx pack, next to the active one, with level a1 under another title and a unit that
+    the active version does not have. A retired version is made by activating it and then going back to the fixture
+    version, as a rollback would."""
+    with Session(engine) as session, session.begin():
+        level = session.scalars(
+            select(CourseNode).join(Item, Item.item_id == CourseNode.item_id).where(Item.item_key == "fx:level:a1")
+        ).one()
+        active = session.scalars(select(PackVersion).where(PackVersion.status == "active")).one()
+        version = PackVersion(
+            pack_id=active.pack_id,
+            version="0.2.0",
+            content_sha256="1" * 64,
+            signature=b"fixture",
+            distribution="shareable",
+            built_at="2026-12-01T09:00:00.000Z",
+            imported_at="2026-12-01T09:00:00.000Z",
+        )
+        unit = Item(pack_id=active.pack_id, item_key="fx:unit:a1-u99", kind="course_node")
+        session.add_all([version, unit])
+        session.flush()
+        other = {"title_tl": "Fixture node in another version", "title_en": "Fixture node in another version", "level": "a1", "position": 0}
+        session.add(
+            CourseNode(pack_version_id=version.pack_version_id, item_id=level.item_id, parent_item_id=None, node_type="level", **other)
+        )
+        session.flush()
+        session.add(
+            CourseNode(
+                pack_version_id=version.pack_version_id, item_id=unit.item_id, parent_item_id=level.item_id, node_type="unit", **other
+            )
+        )
+        session.flush()
+        later = "2026-12-01T10:00:00.000Z"
+        if status == "failed":
+            version.status = "failed"
+        elif status == "retired":
+            for changed, values in [
+                (active, {"status": "retired", "retired_at": later}),
+                (version, {"status": "active", "activated_at": later}),
+                (version, {"status": "retired", "retired_at": later}),
+                (active, {"status": "active", "retired_at": None}),
+            ]:
+                for name, value in values.items():
+                    setattr(changed, name, value)
+                session.flush()
+
+
+@pytest.mark.parametrize("status", ["importing", "failed", "retired"])
+def test_rows_of_a_version_that_is_not_active_stay_out_of_the_answers(engine: Engine, client: TestClient, status: str) -> None:
+    add_version_with_a_unit(engine, status)
+    tree = client.get(TREE)
+    assert tree.status_code == 200
+    assert "another version" not in tree.text
+    assert "fx:unit:a1-u99" not in tree.text
+    assert client.get("/api/v1/courses/fx/units/fx:unit:a1-u99").status_code == 404
+    assert "another version" not in client.get(UNIT).text + client.get(LESSON).text
 
 
 @pytest.mark.parametrize("path", [TREE, UNIT, LESSON])
@@ -343,6 +401,21 @@ def test_a_retrieval_card_gives_the_cue_and_not_the_word(client: TestClient) -> 
     assert recall["slots"] == [{"slot": 0, "rungs": [1, 3]}]
 
 
+def grammar_target_first(document: Any) -> Any:
+    """The fixture lesson with a recall card whose production targets have a grammar point before the word."""
+    card = next(a for a in document["activities"] if a["id"] == "recall-word")
+    card["items"] = ["fx:grammar:niet-geen", "fx:lexeme:zakje"]
+    card["production_targets"] = ["fx:grammar:niet-geen", "fx:lexeme:zakje"]
+    return document
+
+
+def test_a_retrieval_card_is_for_the_first_target_that_is_a_word(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+    pack = edited_pack(tmp_path, "course/u05-l03.lesson.yaml", grammar_target_first)
+    load_built(engine, pack, tmp_path / "built")
+    recall = activity(signed_in_client(database_path).get(LESSON).json(), "recall-word")["content"]
+    assert (recall["kind"], recall["itemKey"], recall["cue"]) == ("retrieval", "fx:lexeme:zakje", {"tl": None, "en": "small bag"})
+
+
 def test_activities_the_player_does_not_show_yet_come_later(client: TestClient) -> None:
     lesson = client.get(LESSON).json()
     assert activity(lesson, "market-role-play")["content"] == {"kind": "later"}
@@ -359,7 +432,7 @@ def test_the_lesson_has_no_answers_hints_or_notes(client: TestClient) -> None:
         "fixture word",
         "Fixture hint",
         "Fixture note",
-        "Fixture feedback on option",
+        "Fixture feedback",
         "correct",
     ):
         assert hidden not in body, hidden
