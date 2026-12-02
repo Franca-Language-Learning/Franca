@@ -67,6 +67,7 @@ Each file is checked against its schema on its own, with the format checker, and
 - When `pack.yaml` has `definite_articles`, each gender of a noun (a `Gender` value in a lexicon file with `upos: NOUN`) has an article under `by_gender`. A pack without `definite_articles` is not checked, because a language can have gender and no articles (story E03-009).
 - The focus of a rule example starts before it ends, and does not end past the end of the example's `tl`. The start and the end are counted in Unicode code points, from 0, and the end is the character after the focus. Neither is just before a combining mark, so a letter is not split from its accent (story E03-008).
 - The hint and the steps of a gap do not have an answer of the activity in them in the course language (story E03-010). See the next section.
+- The key of a word (a lexicon file) is the one that the key rule in `server/src/franca/catalogue/item_keys.py` gives it. A word in an earlier version keeps its key, and a key that an earlier version used is not given to a new word. The earlier versions are known from their pack files, which are named on the builder's command line. A lemma with no automatic key stops the build and is named, and there are not two lexicon files with the same lemma and part of speech (story E03-007).
 
 ## The answer in hints and steps
 

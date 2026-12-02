@@ -82,7 +82,8 @@ listed.
      code points, which is what len() of a str counts, and the end is the code point after the focus (story E03-008).
      Other grapheme clusters, such as emoji joined with U+200D, are not checked.
    - no-automatic-key, lexeme-key-rule and lexeme-key-changed: a word whose key is not the one that the key rule gives
-     it (story E03-007). See "The word keys" below.
+     it (story E03-007). duplicate-lexeme: a second lexicon file for a word, with the same lemma and part of speech.
+     See "The word keys" below.
 
 Between the stages, each file is read again with the limits of tools/validate_pack.py and checked against its schema
 again, so that the pack file has the documents that were checked. A file that is now a symlink, is over the size limit,
@@ -119,15 +120,20 @@ key that each word should have and stops the build when the lexicon file has ano
   of the earlier versions has used is not given to a new word, even when the word that had it was removed. When two new
   words have the same plain key, the words are numbered in frequency order: by frequency_rank, then the words with no
   rank, and then by the path of the file.
-- A new word whose lemma has no automatic key (a full stop in an abbreviation, another script than Latin, or a key
-  longer than the 139 characters that a pack file can hold) stops the build with no-automatic-key and the lemma as the
-  detail. The lexicon schema has no field for a romanised key yet, so such a word cannot be added until the contract
-  has one.
+- A new word whose lemma has no automatic key stops the build with no-automatic-key and the lemma as the detail. A
+  lemma has no automatic key when characters are left that a key cannot hold, such as the full stops in an
+  abbreviation or letters of another script than Latin. It has none either when its key, with the number, would be
+  longer than the 139 characters that a pack file can hold. The lexicon schema has no field for a romanised key yet,
+  so such a word cannot be added until the contract has one.
+- Two lexicon files for the same word (lemma in NFC and part of speech) stop the build with duplicate-lexeme. The
+  second file in frequency order is reported, with the path of the first as the detail.
 
 The builder has no record of earlier versions of its own. What it knows about them is in their pack files, which are
 named after the output folder: the keys, lemmas and parts of speech of the words in content/lexicon/, checked against
 the SHA-256 of their files in the manifest. A key is reserved when one of the named pack files has it, so the pack files
-of all earlier versions need to be named. A pack built with no earlier pack files is checked as a first version.
+of all earlier versions need to be named. A pack built with no earlier pack files is checked as a first version. The
+command prints the earlier versions that it compared, or a line saying that none were named, so that a pack file left
+off the command line can be seen in the log.
 
 A word whose lemma had another part of speech in the newest earlier version, which no word of the new version has, is
 listed for review as part-of-speech-changed, with the old part of speech as the detail ("was NOUN"). It is not a
@@ -258,13 +264,15 @@ class BuildFailed(Exception):
 
 @dataclass(frozen=True)
 class BuiltPack:
-    """A pack file that was written, its manifest, the answer tests whose error type could not be compared, and the
-    words whose part of speech is not the one they had in the previous version."""
+    """A pack file that was written, its manifest, the answer tests whose error type could not be compared, the words
+    whose part of speech is not the one they had in the previous version, and the earlier versions that the word keys
+    were compared with, from the oldest."""
 
     pack_file: Path
     manifest: dict[str, Any]
     error_types_not_checked: list[Problem] = field(default_factory=list)
     part_of_speech_changes: list[Problem] = field(default_factory=list)
+    earlier_versions: list[str] = field(default_factory=list)
 
 
 # --- the schema check, by tools/validate_pack.py
@@ -917,11 +925,13 @@ class EarlierWords:
 
     keys has the key of each word (lemma in NFC, part of speech) in the earlier versions, from the newest version that
     has the word. reserved has each word key of the earlier versions. newest has the words of the newest version.
+    versions has the version numbers that were read, from the oldest.
     """
 
     keys: dict[tuple[str, str], str] = field(default_factory=dict)
     reserved: frozenset[str] = frozenset()
     newest: tuple[EarlierWord, ...] = ()
+    versions: tuple[str, ...] = ()
 
 
 class EarlierPackProblem(Exception):
@@ -1041,6 +1051,7 @@ def read_earlier_versions(pack_files: Sequence[Path], pack: dict[str, Any]) -> t
         keys={(word.lemma, word.upos): word.key for earlier in versions for word in earlier.words},
         reserved=frozenset(word.key for earlier in versions for word in earlier.words),
         newest=versions[-1].words if versions else (),
+        versions=tuple(".".join(str(part) for part in earlier.version) for earlier in versions),
     )
     return words, problems
 
@@ -1059,21 +1070,37 @@ def has_automatic_key(language: str, lexeme: Lexeme) -> bool:
         return False
 
 
+def no_automatic_key(path: str, document: dict[str, Any]) -> Problem:
+    """The problem for a word that needs a key given by hand. It names the lemma, with the escapes of a path."""
+    lemma = validate_pack().shown_path(document["lemma"])
+    return Problem(path, "no-automatic-key", item_of(document), "/lemma", f"lemma {lemma}")
+
+
 def lexeme_key_problems(documents: dict[str, Any], earlier: EarlierWords) -> Iterator[Problem]:
-    """The words whose key is not the one that the key rule in franca.catalogue.item_keys gives them, and the words
-    with no automatic key. A word in an earlier version keeps its key, and a new word is numbered in frequency order."""
+    """The words whose key is not the one that the key rule in franca.catalogue.item_keys gives them, the words with no
+    automatic key, and the words that are in two lexicon files. A word in an earlier version keeps its key, and a new
+    word is numbered in frequency order."""
     language = documents["pack.yaml"]["language"]
     numbered: list[tuple[str, dict[str, Any], Lexeme]] = []
+    first_file: dict[tuple[str, str], str] = {}
     for path, document in lexicon_in_frequency_order(documents):
         lexeme = Lexeme(document["lemma"], document["upos"])
+        if identity(lexeme) in first_file:
+            detail = f"same lemma and part of speech as {first_file[identity(lexeme)]}"
+            yield Problem(path, "duplicate-lexeme", item_of(document), "/lemma", detail)
+            continue
+        first_file[identity(lexeme)] = path
         if identity(lexeme) in earlier.keys or has_automatic_key(language, lexeme):
             numbered.append((path, document, lexeme))
         else:
-            lemma = validate_pack().shown_path(lexeme.lemma)
-            yield Problem(path, "no-automatic-key", item_of(document), "/lemma", f"lemma {lemma}")
+            yield no_automatic_key(path, document)
     keys = assign_keys(language, [lexeme for _, _, lexeme in numbered], earlier.keys, set(earlier.reserved))
     for path, document, lexeme in numbered:
         expected = keys[identity(lexeme)]
+        if identity(lexeme) not in earlier.keys and len(expected) > MAX_ITEM_KEY:
+            # The plain key fits, but the number makes it too long for a lexicon file.
+            yield no_automatic_key(path, document)
+            continue
         if document["key"] == expected:
             continue
         if identity(lexeme) in earlier.keys:
@@ -1250,7 +1277,9 @@ def build_pack(
     }
     pack_file = out_dir / f"{pack['language']}-{pack['version']}{PACK_FILE_SUFFIX}"
     write_zip(pack_file, [("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")), *contents], built_at)
-    return BuiltPack(pack_file, manifest, results.not_checked, part_of_speech_changes(documents, earlier_words))
+    return BuiltPack(
+        pack_file, manifest, results.not_checked, part_of_speech_changes(documents, earlier_words), list(earlier_words.versions)
+    )
 
 
 def main(arguments: Sequence[str]) -> int:
@@ -1281,7 +1310,11 @@ def main(arguments: Sequence[str]) -> int:
         print(note)
     if built.part_of_speech_changes:
         count = len(built.part_of_speech_changes)
-        print(f"Changes of part of speech: {count}. Each of these words has a new key. Check that the new part of speech is right.")
+        print(f"Changes of part of speech: {count}. These words have new keys. Check that the new part of speech is right for them.")
+    if built.earlier_versions:
+        print(f"Earlier versions compared: {', '.join(built.earlier_versions)}.")
+    else:
+        print("No pack files of earlier versions were named, so the word keys were checked as in a first version.")
     print(f"Wrote {built.pack_file}.")
     print(f"Files: {len(built.manifest['files'])}. Pictures left out: {len(built.manifest['left_out'])}.")
     return 0

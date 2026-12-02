@@ -178,12 +178,50 @@ def test_a_key_that_differs_from_the_previous_version_stops_the_build(pack: Path
     ]
 
 
-def test_the_same_word_in_another_unicode_form_keeps_its_key(pack: Path, tmp_path: Path) -> None:
-    add_word(pack, "fena", "fx:lexeme:fena", "féna", "NOUN")
+NFC_FENA = "féna"
+NFD_FENA = "féna"
+
+
+@pytest.mark.parametrize("before, after", [(NFD_FENA, NFC_FENA), (NFC_FENA, NFD_FENA)])
+def test_the_same_word_in_another_unicode_form_keeps_its_key(pack: Path, tmp_path: Path, before: str, after: str) -> None:
+    # fena has the plain key, so féna is numbered. If the two forms of féna were not the same word, féna would be a new
+    # word in 0.2.0, and fena-2 would be reserved.
+    add_word(pack, "fena", "fx:lexeme:fena", "fena", "NOUN", rank=1)
+    add_word(pack, "fena-accent", "fx:lexeme:fena-2", before, "NOUN", rank=2)
     earlier = release(pack, tmp_path, "0.1.0")
-    add_word(pack, "fena", "fx:lexeme:fena", "féna", "NOUN")
+    add_word(pack, "fena-accent", "fx:lexeme:fena-2", after, "NOUN", rank=2)
     set_version(pack, "0.2.0")
     build(pack, tmp_path / "out", [earlier])
+
+
+@pytest.mark.parametrize("before, after", [(NFD_FENA, NFC_FENA), (NFC_FENA, NFD_FENA)])
+def test_a_changed_key_of_a_word_in_another_unicode_form_is_named_as_changed(pack: Path, tmp_path: Path, before: str, after: str) -> None:
+    add_word(pack, "fena", "fx:lexeme:fena", "fena", "NOUN", rank=1)
+    add_word(pack, "fena-accent", "fx:lexeme:fena-2", before, "NOUN", rank=2)
+    earlier = release(pack, tmp_path, "0.1.0")
+    add_word(pack, "fena-accent", "fx:lexeme:fena-3", after, "NOUN", rank=2)
+    set_version(pack, "0.2.0")
+    assert problems_of(pack, tmp_path / "out", [earlier]) == [
+        Problem("lexicon/fena-accent.yaml", "lexeme-key-changed", "fx:lexeme:fena-3", "/key", "previous key fx:lexeme:fena-2")
+    ]
+
+
+def test_the_same_word_in_two_files_stops_the_build(pack: Path, tmp_path: Path) -> None:
+    add_word(pack, "a-pomo", "fx:lexeme:pomo", "pomo", "NOUN")
+    add_word(pack, "b-pomo", "fx:lexeme:pomo", "pomo", "NOUN")
+    assert problems_of(pack, tmp_path / "out") == [
+        Problem(
+            "lexicon/b-pomo.yaml", "duplicate-lexeme", "fx:lexeme:pomo", "/lemma", "same lemma and part of speech as lexicon/a-pomo.yaml"
+        )
+    ]
+
+
+def test_the_same_word_in_another_unicode_form_in_two_files_stops_the_build(pack: Path, tmp_path: Path) -> None:
+    add_word(pack, "a-fena", "fx:lexeme:fena", NFC_FENA, "NOUN")
+    add_word(pack, "b-fena", "fx:lexeme:fena-2", NFD_FENA, "NOUN")
+    assert [(problem.path, problem.rule) for problem in problems_of(pack, tmp_path / "out")] == [
+        ("lexicon/b-fena.yaml", "duplicate-lexeme")
+    ]
 
 
 def test_the_key_of_a_removed_word_is_not_given_out_again(pack: Path, tmp_path: Path) -> None:
@@ -251,6 +289,15 @@ def test_a_lemma_whose_key_would_be_too_long_has_no_automatic_key(pack: Path, tm
     add_word(pack, "longer", "fx:lexeme:fimo", "f" * 130, "NOUN")
     assert [(problem.path, problem.rule) for problem in problems_of(pack, tmp_path / "out")] == [
         ("lexicon/longer.yaml", "no-automatic-key")
+    ]
+
+
+def test_a_lemma_whose_numbered_key_would_be_too_long_has_no_automatic_key(pack: Path, tmp_path: Path) -> None:
+    # The plain key has 139 characters, so the numbered key of the second word, with -2, would have 141.
+    add_word(pack, "long", "fx:lexeme:" + "f" * 129, "f" * 129, "NOUN", rank=1)
+    add_word(pack, "long-verb", "fx:lexeme:fimo", "f" * 129, "VERB", rank=2)
+    assert problems_of(pack, tmp_path / "out") == [
+        Problem("lexicon/long-verb.yaml", "no-automatic-key", "fx:lexeme:fimo", "/lemma", "lemma " + "f" * 129)
     ]
 
 
@@ -390,13 +437,34 @@ def test_the_command_reads_the_earlier_pack_files_after_the_output_folder(
     assert main([str(pack), str(tmp_path / "out"), str(earlier)]) == 0
     out = capsys.readouterr().out
     assert "lexicon/fena.yaml [fx:lexeme:fena-2]: part-of-speech-changed at /upos (was NOUN)" in out
-    assert "Changes of part of speech: 1. Each of these words has a new key. Check that the new part of speech is right." in out
+    assert "Changes of part of speech: 1. These words have new keys. Check that the new part of speech is right for them." in out
     assert (tmp_path / "out" / "fx-0.2.0.franca-pack.zip").is_file()
 
 
 def test_the_command_says_nothing_about_parts_of_speech_when_none_changed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main([str(FIXTURE), str(tmp_path / "out")]) == 0
     assert "part of speech" not in capsys.readouterr().out
+
+
+def test_the_command_names_the_earlier_versions_it_compared(pack: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # A pack file that is left off the command line shows in the log as a version that is not there.
+    first = release(pack, tmp_path, "0.1.0")
+    second = release(pack, tmp_path, "0.2.0", [first])
+    set_version(pack, "0.3.0")
+    assert main([str(pack), str(tmp_path / "out"), str(second), str(first)]) == 0
+    assert "Earlier versions compared: 0.1.0, 0.2.0." in capsys.readouterr().out
+
+
+def test_the_command_says_when_no_earlier_version_was_compared(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main([str(FIXTURE), str(tmp_path / "out")]) == 0
+    assert "No pack files of earlier versions were named, so the word keys were checked as in a first version." in capsys.readouterr().out
+
+
+def test_the_built_pack_lists_the_earlier_versions_in_order(pack: Path, tmp_path: Path) -> None:
+    first = release(pack, tmp_path, "0.1.0")
+    second = release(pack, tmp_path, "0.2.0", [first])
+    set_version(pack, "0.3.0")
+    assert build(pack, tmp_path / "out", [second, first]).earlier_versions == ["0.1.0", "0.2.0"]
 
 
 def test_the_command_refuses_an_earlier_pack_file_that_is_not_a_file(
