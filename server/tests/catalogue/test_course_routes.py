@@ -680,6 +680,23 @@ def test_a_review_card_whose_exercise_is_a_cloze_has_the_opaque_key_of_the_gaps_
     assert grammar["content"] == word["content"]
 
 
+def test_a_review_card_has_the_key_that_getlesson_gives_the_same_learner(engine: Engine, database_path: Path, course: Loaded) -> None:
+    # The keys of review_exercise are made in the same way as those of getLesson, with the service's secret, so the
+    # learner's device can match a review card to the lesson. Another learner gets another key for the same card.
+    client = client_for(database_path)
+    learner = sign_in(client, database_path)
+    in_lesson = activity(client.get(LESSON).json(), "recall-word")["content"]["itemKey"]
+    with Session(engine) as session:
+        found = catalogue.open_course(session, "fx")
+        assert found is not None
+        mine = review_exercise(found, f"{LESSON_KEY}#recall-word", ZAKJE, SIGNER, datetime.now(UTC), RECALL_KEYS, learner.learner_id)
+        other = review_exercise(found, f"{LESSON_KEY}#recall-word", ZAKJE, SIGNER, datetime.now(UTC), RECALL_KEYS, learner.learner_id + 1)
+    assert mine is not None and other is not None
+    assert in_lesson.startswith("fx:recall:")
+    assert mine.item_key == in_lesson
+    assert other.item_key != in_lesson
+
+
 def test_a_review_card_whose_exercise_is_a_recall_card_has_the_opaque_key(engine: Engine, course: Loaded) -> None:
     card = review_card(engine, f"{LESSON_KEY}#recall-word", ZAKJE)
     assert card is not None

@@ -6,7 +6,7 @@ decision-makers: lead session
 
 # Recall cards without the answer in the lesson
 
-This record is for story E04-006. The lead session accepted it on 1 December 2026. It was extended for story E04-008 on 2 December 2026, for the answers of gaps and for review cards. The extension is in the sections marked E04-008, and the lead session accepts it with the pull request of that story.
+This record is for story E04-006. The lead session accepted it on 1 December 2026. It was extended for story E04-008 on 2 December 2026, for the answers of gaps and for review cards. The parts added for E04-008 say so, and the lead session accepts them with the pull request of that story.
 
 ## Context and problem statement
 
@@ -59,7 +59,7 @@ There is nothing in the pack about which item goes in which gap. A production ta
 - It is left out of `teaches`, `preteach`, `buildsOn` and `exposureOnly`.
 - A recognition card for the word has the opaque key, as for the word of a recall card.
 
-A grammar point that is a production target of a gap keeps its key. The key names the rule, such as `fx:grammar:niet-geen`, which the rule card of the lesson shows, and the rule card is opened by that key. A key like this names the choice, and not which side of it is right.
+A grammar point that is a production target of a gap keeps its key. The key names the rule, such as `fx:grammar:niet-geen`, which the rule card of the lesson shows, and the rule card is opened by that key. The rule is about both words of the choice, so its key does not say which one goes in the gap.
 
 These parts of the cloze were checked as well:
 
@@ -90,10 +90,10 @@ The activity id is in the lesson and in the paths of the lesson run, and it is p
 
 The answer has to be there as whole words, so `recall-zakje` is refused and `recall-zakjeswinkel` is not. An apostrophe inside a word is part of the word, so the Dutch short form `'t` is not found in the English "don't". The problem line says whether an accepted answer or a production target was found, without the pack's text.
 
-Two rules were added for story E04-008. The words are looked for in the same way.
+For story E04-008 there are these rules as well, and the words are found in the same way.
 
 - `answer-in-gap-activity`: an activity with gaps whose id or prompt has the answer of one of its gaps. The answer is an accepted answer of a gap, or a production target that is a word or a chunk, written in one of the ways listed above. A prompt that lists the choices of a gap, such as two articles, is refused too, because it has the answer in it.
-- `word-hidden-elsewhere`: an activity whose id or prompt names a word hidden on another card of the same lesson. The ids and prompts of a lesson are all in the response of `getLesson`, so a word hidden on one card cannot be named by another. The words are the answers of the recall cards and the production targets of the activities with gaps that are words or chunks. The accepted answers of a gap are not looked for in other activities, because the answer of a grammar gap, such as an article, is a word that ordinary prompts have in them. A recognition card may name the word that it shows as its cue. The problem line names the card on which the word is hidden.
+- `word-hidden-elsewhere`: an activity whose id or prompt names a word hidden on another card of the same lesson. The ids and prompts of a lesson are all in the response of `getLesson`, so a word hidden on one card cannot be named by another. The words are the answers of the recall cards and the production targets of the activities with gaps that are words or chunks. The accepted answers of a gap are not looked for in other activities, because the answer of a grammar gap, such as an article, is a word that ordinary prompts have in them. For the same reason, a word with a closed part of speech, such as a pronoun, an article, a preposition or an auxiliary, is not looked for in other activities, and it is looked for in the id and prompt of its own card. A recognition card may name the word that it shows as its cue. An activity with a recording is given to the learner as media and not as gaps, so it hides no word. The problem line has the id of the card on which the word is hidden.
 
 ### Recognition cards and other activities
 
@@ -108,6 +108,7 @@ The content of the other activity types is not changed. Their key lists have the
 - `getUnitOverview` lists what each lesson of the unit teaches, with the labels, and this record does not change it. The unit overview shows the unit's words on purpose, before and after the lesson, so that the learner can see what the unit is about and look back at it. The leak that this story closes is the one inside a card that the learner is answering.
 - The text of a cloze can have another form of the word in the gap, and its English sentence has the English of the word. Both are written by the pack author.
 - `teaches` has fewer words than before, because most words that a lesson teaches are practised in a gap or on a recall card. The words are in `newItems` of the end-of-lesson summary.
+- `preteach` loses a word that is typed in a gap later in the lesson, and those are the words that pre-teaching is for. The story that builds the pre-teaching step has to decide how such a word is shown before the input.
 - A learner who writes down the opaque key after answering can match it in a redo of the same lesson. After this change, the answer cannot be read in the lesson, but a learner who keeps their own list of keys can still use it.
 
 ### The contract change
