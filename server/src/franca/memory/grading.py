@@ -30,12 +30,16 @@ The lead session decided the following points on 1 December 2026, where the desi
 - A right answer after the hint is Hard with source auto.
 - A right answer with no help is Good when its time is more than SLOW_FACTOR times the learner's usual time, and Easy
   otherwise, so an answer at exactly the threshold is Easy. An answer with no time is Good.
+- A time under FASTEST_TYPED_ANSWER_MS is treated as no time, so a right answer with no help and such a time is Good
+  (story E06-012). Such a time is not used for the usual time either. An answer that took more than 10 minutes is kept
+  with no time by franca.study (MAX_LATENCY).
 - The grade is inferred from is_correct alone. Whether an answer the checker calls "almost" counts as right is the
   answer checker's decision.
 - Apart from step by step, grades are inferred for typed answers. For a tapped, spoken or handwritten answer at rung
   0, 1 or 3 there is no grade, and the result says that a manual grade is needed.
 - The usual time for a card kind is the median time of the learner's latest USUAL_TIME_ATTEMPTS answers in the same
-  enrolment with the same direction and input mode that were right with no help and have a time. With fewer than
+  enrolment with the same direction and input mode that were right with no help and have a time of at least
+  FASTEST_TYPED_ANSWER_MS. With fewer than
   USUAL_TIME_MIN_ATTEMPTS such answers, the usual time is USUAL_TIME_START_MS, the same 15 seconds as the default
   usual time of a card in franca.study.planner_rules.
 """
@@ -59,6 +63,13 @@ USUAL_TIME_MIN_ATTEMPTS: Final = 10
 """With fewer answers than this, there is no history, and the starting value is used."""
 USUAL_TIME_START_MS: Final = 15_000
 """The usual time before there is a history, in milliseconds."""
+FASTEST_TYPED_ANSWER_MS: Final = 300
+"""A typed answer timed under this many milliseconds is graded as an answer with no time (story E06-012).
+
+A person's simple reaction time, the time to press one key when a light comes on, is about 200 to 250 ms. A typed
+answer takes longer, because the learner has to read the prompt and type the answer before pressing Enter. A time under
+300 ms comes from a fault, for example a device clock that jumped, and is no measure of how quickly the learner
+remembered the answer."""
 
 HELP_RUNGS: Final = range(4)
 InputMode = Literal["typed", "tapped", "spoken", "handwritten"]
@@ -82,7 +93,7 @@ _HINT, _STEP_BY_STEP, _MODEL_ANSWER = 1, 2, 3
 _USUAL_TIME_ATTEMPTS: Final = text(
     "SELECT a.latency_ms FROM study_attempt a JOIN study_session s ON s.session_id = a.session_id "
     "WHERE s.enrolment_id = :enrolment AND a.direction = :direction AND a.input_mode = :input_mode "
-    "AND a.is_correct = 1 AND a.help_rung = 0 AND a.latency_ms IS NOT NULL AND a.answered_at < :before "
+    "AND a.is_correct = 1 AND a.help_rung = 0 AND a.latency_ms >= :fastest AND a.answered_at < :before "
     "ORDER BY a.answered_at DESC, a.attempt_id DESC LIMIT :limit"
 )
 
@@ -119,7 +130,8 @@ def infer_grade(*, correct: bool, help_rung: int, input_mode: InputMode, latency
 
     correct is the checker's verdict (study_attempt.is_correct), help_rung the highest rung of the help ladder opened
     before the answer, latency_ms the time the learner took, or None when it is not known, and usual_time_ms the
-    learner's usual time for the card kind (usual_time_ms())."""
+    learner's usual time for the card kind (usual_time_ms()). A time under FASTEST_TYPED_ANSWER_MS is graded as no
+    time."""
     if help_rung not in HELP_RUNGS:
         raise ValueError(f"A help rung is from 0 to 3, not {help_rung}")
     if input_mode not in get_args(InputMode):
@@ -143,7 +155,7 @@ def infer_grade(*, correct: bool, help_rung: int, input_mode: InputMode, latency
         return InferredGrade(AGAIN, "auto", "wrong")
     if help_rung == _HINT:
         return InferredGrade(HARD, "auto", "after_hint")
-    if latency_ms is None:
+    if latency_ms is None or latency_ms < FASTEST_TYPED_ANSWER_MS:
         return InferredGrade(GOOD, "auto", "no_time")
     if latency_ms > SLOW_FACTOR * usual_time_ms:
         return InferredGrade(GOOD, "auto", "slow")
@@ -162,6 +174,7 @@ def usual_time_ms(connection: Connection, enrolment_id: int, kind: CardKind, *, 
                 "enrolment": enrolment_id,
                 "direction": kind.direction,
                 "input_mode": kind.input_mode,
+                "fastest": FASTEST_TYPED_ANSWER_MS,
                 "before": iso(before),
                 "limit": USUAL_TIME_ATTEMPTS,
             },

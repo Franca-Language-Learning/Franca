@@ -73,7 +73,7 @@ def test_a_right_first_time_answer_slower_than_one_and_a_half_times_the_usual_ti
     assert (result.grade, result.grade_source, result.rule) == (memory.GOOD, "auto", "slow")
 
 
-@pytest.mark.parametrize("latency_ms", [0, 9_000, 15_000])
+@pytest.mark.parametrize("latency_ms", [300, 9_000, 15_000])
 def test_a_quick_right_first_time_answer_is_easy(latency_ms: int) -> None:
     result = grade(latency_ms=latency_ms)
 
@@ -83,6 +83,16 @@ def test_a_quick_right_first_time_answer_is_easy(latency_ms: int) -> None:
 def test_a_right_first_time_answer_without_a_time_is_good() -> None:
     result = grade(latency_ms=None)
 
+    assert (result.grade, result.grade_source, result.rule) == (memory.GOOD, "auto", "no_time")
+
+
+@pytest.mark.parametrize("latency_ms", [0, 1, 150, 299])
+def test_a_right_first_time_answer_quicker_than_a_person_can_type_is_graded_as_one_without_a_time(latency_ms: int) -> None:
+    """Story E06-012: a typed answer timed under FASTEST_TYPED_ANSWER_MS says nothing about how quickly the learner
+    remembered, so it is Good, as an answer with no time is."""
+    result = grade(latency_ms=latency_ms)
+
+    assert memory.FASTEST_TYPED_ANSWER_MS == 300
     assert (result.grade, result.grade_source, result.rule) == (memory.GOOD, "auto", "no_time")
 
 
@@ -155,7 +165,9 @@ def test_an_inferred_grade_is_accepted_by_the_scheduler(connection: Connection) 
 
 # --- Property tests of the time threshold -------------------------------------------------------------------------
 
-LATENCIES = st.integers(min_value=0, max_value=600_000)
+# Times a person can type in. A time under FASTEST_TYPED_ANSWER_MS is graded as no time, which has its own tests.
+LATENCIES = st.integers(min_value=memory.FASTEST_TYPED_ANSWER_MS, max_value=600_000)
+TOO_QUICK = st.integers(min_value=0, max_value=memory.FASTEST_TYPED_ANSWER_MS - 1)
 USUAL_TIMES = st.one_of(
     st.integers(min_value=0, max_value=120_000).map(float), st.integers(min_value=1, max_value=240_000).map(lambda n: n / 2)
 )
@@ -178,7 +190,17 @@ def test_a_slower_answer_never_gets_a_better_grade(faster: int, slower: int, usu
     assert slow.grade <= quick.grade
 
 
-@given(correct=st.booleans(), help_rung=st.integers(min_value=0, max_value=3), latency=st.none() | LATENCIES, usual=USUAL_TIMES)
+@given(correct=st.booleans(), help_rung=st.integers(min_value=0, max_value=3), latency=TOO_QUICK, usual=USUAL_TIMES)
+def test_an_answer_quicker_than_a_person_can_type_is_graded_as_one_without_a_time(
+    correct: bool, help_rung: int, latency: int, usual: float
+) -> None:
+    timed = memory.infer_grade(correct=correct, help_rung=help_rung, input_mode="typed", latency_ms=latency, usual_time_ms=usual)
+    untimed = memory.infer_grade(correct=correct, help_rung=help_rung, input_mode="typed", latency_ms=None, usual_time_ms=usual)
+
+    assert timed == untimed
+
+
+@given(correct=st.booleans(), help_rung=st.integers(min_value=0, max_value=3), latency=st.none() | TOO_QUICK | LATENCIES, usual=USUAL_TIMES)
 def test_time_only_moves_an_answer_between_good_and_easy(correct: bool, help_rung: int, latency: int | None, usual: float) -> None:
     timed = memory.infer_grade(correct=correct, help_rung=help_rung, input_mode="typed", latency_ms=latency, usual_time_ms=usual)
     untimed = memory.infer_grade(correct=correct, help_rung=help_rung, input_mode="typed", latency_ms=None, usual_time_ms=usual)
@@ -284,8 +306,19 @@ def test_only_right_first_time_attempts_with_a_time_count_towards_the_usual_time
         history.attempt(90_000, help_rung=2)
         history.attempt(90_000, help_rung=3)
         history.attempt(None)
+        history.attempt(memory.FASTEST_TYPED_ANSWER_MS - 1)
 
     assert history.usual() == 3_000
+
+
+def test_an_answer_quicker_than_a_person_can_type_does_not_count_towards_the_usual_time(connection: Connection) -> None:
+    history = History(connection)
+    for _ in range(10):
+        history.attempt(memory.FASTEST_TYPED_ANSWER_MS)
+    for _ in range(40):
+        history.attempt(memory.FASTEST_TYPED_ANSWER_MS - 1)
+
+    assert history.usual() == memory.FASTEST_TYPED_ANSWER_MS
 
 
 def test_each_card_kind_has_its_own_usual_time(connection: Connection) -> None:
@@ -337,7 +370,7 @@ def savepoints(engine: Engine) -> Iterator[Connection]:
 
 
 ATTEMPTS = st.lists(
-    st.tuples(st.booleans(), st.sampled_from([0, 0, 0, 1, 2, 3]), st.none() | st.integers(min_value=0, max_value=120_000)),
+    st.tuples(st.booleans(), st.sampled_from([0, 0, 0, 1, 2, 3]), st.none() | TOO_QUICK | st.integers(min_value=0, max_value=120_000)),
     max_size=80,
 )
 
@@ -352,7 +385,11 @@ def test_the_usual_time_is_the_median_of_the_latest_fifty_right_first_time_attem
         history = History(savepoints)
         for correct, help_rung, latency in attempts:
             history.attempt(latency, correct=correct, help_rung=help_rung)
-        counted = [latency for correct, rung, latency in attempts if correct and rung == 0 and latency is not None][-50:]
+        counted = [
+            latency
+            for correct, rung, latency in attempts
+            if correct and rung == 0 and latency is not None and latency >= memory.FASTEST_TYPED_ANSWER_MS
+        ][-50:]
 
         expected = statistics.median(counted) if len(counted) >= 10 else 15_000
         assert history.usual() == expected
