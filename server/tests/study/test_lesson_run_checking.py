@@ -17,10 +17,18 @@ Acceptance criteria and the tests that show them:
   test_an_answer_sent_again_after_the_learner_changes_the_setting_gives_the_same_result and
   test_the_run_keeps_the_saved_verdict_after_the_learner_changes_the_setting.
 
+Story E06-013: the tolerance used is saved with each answer (study_attempt.typo_tolerance).
+
+- submitAttempt saves the tolerance it used: test_the_answer_is_saved_with_the_tolerance_it_was_marked_with.
+- A second send marks the gaps with the saved tolerance:
+  test_a_wrong_answer_with_several_gaps_sent_again_after_a_setting_change_gives_the_same_result.
+- An answer saved before the column was added has no tolerance, and a second send gives it its saved verdict:
+  test_an_older_answer_with_no_saved_tolerance_keeps_its_saved_verdict.
+
 The gap of fill-gap in the fixture lesson has the accepted answer "fixture answer". "fixture answr" has a typo and
 "fixture ánswer" has an accent slip. The activity uses the noun zakje, and a form "answers" is added to zakje in the
 tests that need it, so that "fixture answers" is a typo of the accepted answer that makes another form of a word of
-the activity.
+the activity. In the tests of story E06-013, fill-gap has a second gap, with the accepted answer "second answer".
 """
 
 import uuid
@@ -43,6 +51,7 @@ RUN = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60"
 TYPO = "fixture answr"
 ACCENT_SLIP = "fixture ánswer"
 OTHER_FORM = "fixture answers"
+SECOND_GAP_ANSWER = "second answer"
 
 
 @dataclass
@@ -54,18 +63,17 @@ class Learner:
 
     def answer(
         self,
-        text: str,
-        *,
+        *texts: str,
         attempt_uuid: str | None = None,
         started_at: str = "2026-12-01T09:07:00.000Z",
         answered_at: str = "2026-12-01T09:07:12.000Z",
     ) -> Any:
-        """Answers the gap of fill-gap with text, with no help, and returns the result. With attempt_uuid, the answer
-        has that UUID, so that it can be sent again."""
+        """Answers the gaps of fill-gap with texts, in the order of the gaps, with no help, and returns the result. With
+        attempt_uuid, the answer has that UUID, so that it can be sent again."""
         body = {
             "attemptUuid": attempt_uuid or str(uuid.uuid4()),
             "activityId": "fill-gap",
-            "answers": [{"slot": 0, "text": text}],
+            "answers": [{"slot": slot, "text": text} for slot, text in enumerate(texts)],
             "inputMode": "typed",
             "helpRung": 0,
             "steps": [],
@@ -92,11 +100,34 @@ def choose_tolerance(engine: Engine, learner_id: int, tolerance: str) -> None:
         )
 
 
-def load_course(engine: Engine, zakje_form: str | None) -> None:
-    """Loads the fixture pack. With zakje_form, the noun zakje, which fill-gap uses, has it as a second plural. Rows are
-    added to a pack version while it is importing, so the form is added before the version is made active."""
+def saved_tolerances(engine: Engine) -> list[str | None]:
+    with engine.connect() as connection:
+        return list(connection.execute(text("SELECT typo_tolerance FROM study_attempt ORDER BY attempt_id")).scalars())
+
+
+def load_course(engine: Engine, zakje_form: str | None, *, second_gap: bool = False) -> None:
+    """Loads the fixture pack. With zakje_form, the noun zakje, which fill-gap uses, has it as a second plural. With
+    second_gap, fill-gap has a second gap (slot 1), whose accepted answer is SECOND_GAP_ANSWER. Rows are added to a
+    pack version while it is importing, so they are added before the version is made active."""
     with Session(engine) as session, session.begin():
         loaded = load_pack(session, FIXTURE, activate=False)
+        if second_gap:
+            activity = {"version": loaded.pack_version_id, "key": f"{LESSON_KEY}#fill-gap"}
+            session.execute(
+                text(
+                    "UPDATE catalogue_activity_v SET payload = json_insert(payload, '$.segments[#]', json('{\"slot\": 1}'), "
+                    "'$.answers[#]', json('{\"slot\": 1}')) WHERE pack_version_id = :version "
+                    "AND item_id = (SELECT item_id FROM catalogue_item WHERE item_key = :key)"
+                ),
+                activity,
+            )
+            session.execute(
+                text(
+                    "INSERT INTO catalogue_accepted_answer_v (pack_version_id, activity_item_id, slot, answer_no, answer_text, preferred) "
+                    "SELECT :version, item_id, 1, 0, :answer, 1 FROM catalogue_item WHERE item_key = :key"
+                ),
+                activity | {"answer": SECOND_GAP_ANSWER},
+            )
         if zakje_form is not None:
             session.execute(
                 text(
@@ -115,8 +146,8 @@ def load_course(engine: Engine, zakje_form: str | None) -> None:
 
 @pytest.fixture
 def make_learner(database_path: Path, engine: Engine) -> Callable[..., Learner]:
-    def make(tolerance: str | None = None, *, zakje_form: str | None = None) -> Learner:
-        load_course(engine, zakje_form)
+    def make(tolerance: str | None = None, *, zakje_form: str | None = None, second_gap: bool = False) -> Learner:
+        load_course(engine, zakje_form, second_gap=second_gap)
         client = client_for(database_path)
         signed_in = sign_in(client, database_path, "owner@example.org")
         with engine.begin() as connection:
@@ -209,6 +240,56 @@ def test_the_run_keeps_the_saved_verdict_after_the_learner_changes_the_setting(
     run = learner.client.get(f"/api/v1/lesson-runs/{RUN}").json()
 
     assert {state["activityId"]: state["verdict"] for state in run["activities"]}["fill-gap"] == verdict
+
+
+@pytest.mark.parametrize("tolerance", ["strict", "accents_strict", "lenient"])
+def test_the_answer_is_saved_with_the_tolerance_it_was_marked_with(
+    make_learner: Callable[..., Learner], engine: Engine, tolerance: str
+) -> None:
+    make_learner(tolerance).answer(TYPO)
+
+    assert saved_tolerances(engine) == [tolerance]
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "typo"),
+    [("accents_strict", "strict", "almost"), ("strict", "lenient", "wrong"), ("lenient", "strict", "almost")],
+)
+def test_a_wrong_answer_with_several_gaps_sent_again_after_a_setting_change_gives_the_same_result(
+    make_learner: Callable[..., Learner], engine: Engine, first: str, then: str, typo: str
+) -> None:
+    # The first gap has a typo and the second gap is wrong, so the answer is wrong with either setting, and the
+    # verdict of the first gap depends on the setting.
+    learner = make_learner(first, second_gap=True)
+    attempt = str(uuid.uuid4())
+    result = learner.answer(TYPO, "fixture wrong answer", attempt_uuid=attempt)
+    choose_tolerance(engine, learner.learner_id, then)
+
+    again = learner.answer(TYPO, "fixture wrong answer", attempt_uuid=attempt)
+
+    assert result["verdict"] == "wrong"
+    assert [slot["verdict"] for slot in result["slots"]] == [typo, "wrong"]
+    assert again == result
+    assert saved_tolerances(engine) == [first]
+
+
+@pytest.mark.parametrize(("first", "then", "verdict"), [("lenient", "strict", "correct"), ("strict", "lenient", "wrong")])
+def test_an_older_answer_with_no_saved_tolerance_keeps_its_saved_verdict(
+    make_learner: Callable[..., Learner], engine: Engine, first: str, then: str, verdict: str
+) -> None:
+    # An answer saved before migration 0008 has no tolerance. It is marked again with a setting that gives the
+    # verdict it was saved with (study_attempt.is_correct).
+    learner = make_learner(first)
+    attempt = str(uuid.uuid4())
+    result = learner.answer(TYPO, attempt_uuid=attempt)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE study_attempt SET typo_tolerance = NULL"))
+    choose_tolerance(engine, learner.learner_id, then)
+
+    again = learner.answer(TYPO, attempt_uuid=attempt)
+
+    assert result["verdict"] == verdict
+    assert again == result
 
 
 # --- the item's other forms

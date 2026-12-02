@@ -607,6 +607,22 @@ def test_card_rules(world, db):
         )  # a new card has no due date
 
 
+def test_an_attempt_takes_the_typo_tolerances_of_the_preferences(world, db):
+    # Story E06-013: study_attempt.typo_tolerance has the values of identity_preferences.typo_tolerance, and an attempt
+    # saved before the column was added has none.
+    def values(table):
+        definition = re.search(rf"CREATE TABLE {table} \((.*?)\) STRICT", SCHEMA, re.S).group(1)
+        return re.search(r"^\s*typo_tolerance\s.*CHECK \(typo_tolerance IN \(([^)]*)\)\)", definition, re.M).group(1)
+
+    assert values("study_attempt") == values("identity_preferences") == "'strict', 'accents_strict', 'lenient'"
+    a = attempt(db, session(db, world["enrolment"]), world["brood"])
+    assert db.execute("SELECT typo_tolerance FROM study_attempt WHERE attempt_id = ?", (a,)).fetchone() == (None,)
+    for tolerance in ("strict", "accents_strict", "lenient"):
+        db.execute("UPDATE study_attempt SET typo_tolerance = ? WHERE attempt_id = ?", (tolerance, a))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE study_attempt SET typo_tolerance = 'loose' WHERE attempt_id = ?", (a,))
+
+
 def test_deleting_a_learner_removes_their_data(world, db):
     s = session(db, world["enrolment"])
     a = attempt(db, s, world["brood"])
