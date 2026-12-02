@@ -46,8 +46,8 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   "lesson.mode_redo": "You are doing this lesson again.",
   "lesson.mode_preview": "This is a preview. Your answers are checked, and no new words are added to your reviews.",
 
-  // The typed answer and the help ladder (stories E15-005 and E07-008). The names of the rungs and of the Check
-  // button are interface elements.
+  // The typed answer, the choice activity and the help ladder (stories E15-005, E15-006 and E07-008). The names of the
+  // rungs and of the Check button are interface elements.
   "element.check": "Check",
   "element.hint": "Hint",
   "element.step_by_step": "Step by step",
@@ -71,4 +71,13 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   "help.right_choice": "The right choice",
   "help.also_accepted": "Also accepted",
   "help.open_rule_card": "Open the rule card",
+  // The name of the group of options when the choice has no instruction.
+  "choice.options": "Answers to choose from",
+  "choice.several": "Choose all the answers that are right.",
+  "choice.correct": "Right",
+  "choice.wrong": "Not right yet. Change your answer and check it again, or open the help.",
+  // A wrong answer given after the answer rung was opened. The activity is finished, and the right options are marked.
+  "choice.answer_shown": "Not right. The right answer is marked.",
+  "choice.option_right": "Right answer",
+  "choice.option_not_right": "Not right",
 };

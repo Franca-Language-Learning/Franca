@@ -41,9 +41,9 @@ const CLOSED: LadderState = { rung: 0, chosen: {} };
 type Problem = "no_run" | "check_failed" | "help_failed";
 
 const PROBLEM_TEXT = {
-  no_run: "lesson.typed_no_run",
-  check_failed: "lesson.typed_check_failed",
-  help_failed: "lesson.typed_help_failed",
+  no_run: "lesson.answer_no_run",
+  check_failed: "lesson.check_failed",
+  help_failed: "lesson.help_failed",
 } as const;
 
 export interface TypedActivityProps {

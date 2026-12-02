@@ -193,6 +193,11 @@ test.describe("with a saved run", () => {
     await next.click();
     await page.getByRole("button", { name: "Previous activity" }).click();
     await next.click();
+    // The choice is off until it is answered as well (story E15-006). The attempts route gives a right answer.
+    await expect(next).toBeDisabled();
+    await page.getByText("Fixture option one.").click();
+    await page.getByRole("button", { name: "Check" }).click();
+    await expect(next).toBeEnabled();
     await next.click();
     await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 5 of 6");
     const runUuid = (RUN as { runUuid: string }).runUuid;

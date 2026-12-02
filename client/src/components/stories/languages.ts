@@ -80,6 +80,16 @@ export const ENGLISH = {
   "help.step_of": "Step {number} of {count}",
   "help.your_choice": "Your choice",
   "help.right_choice": "The right choice",
+  // The choice activity (story E15-006).
+  "story.choose_sentence": "Choose the sentence that goes with the big house.",
+  "story.house_small": "The house is small.",
+  "story.houses_big": "The houses are big.",
+  "story.small_house_feedback": "This sentence is about a small house.",
+  "choice.several": "Choose all the answers that are right.",
+  "choice.correct": "Right",
+  "choice.wrong": "Not right yet. Change your answer and check it again, or open the help.",
+  "choice.option_right": "Right answer",
+  "choice.option_not_right": "Not right",
 } as const;
 
 export type StoryKey = keyof typeof ENGLISH;
@@ -155,6 +165,15 @@ const DUTCH: Record<StoryKey, string> = {
   "help.step_of": "Stap {number} van {count}",
   "help.your_choice": "Jouw keuze",
   "help.right_choice": "De goede keuze",
+  "story.choose_sentence": "Kies de zin die bij het grote huis past.",
+  "story.house_small": "Het huis is klein.",
+  "story.houses_big": "De huizen zijn groot.",
+  "story.small_house_feedback": "Deze zin gaat over een klein huis.",
+  "choice.several": "Kies alle antwoorden die goed zijn.",
+  "choice.correct": "Goed",
+  "choice.wrong": "Nog niet goed. Verander je antwoord en controleer het opnieuw, of open de hulp.",
+  "choice.option_right": "Goed antwoord",
+  "choice.option_not_right": "Niet goed",
 };
 
 const PERSIAN: Record<StoryKey, string> = {
@@ -228,6 +247,15 @@ const PERSIAN: Record<StoryKey, string> = {
   "help.step_of": "گام {number} از {count}",
   "help.your_choice": "انتخاب شما",
   "help.right_choice": "انتخاب درست",
+  "story.choose_sentence": "جمله‌ای را انتخاب کنید که با خانهٔ بزرگ جور است.",
+  "story.house_small": "خانه کوچک است.",
+  "story.houses_big": "خانه‌ها بزرگ هستند.",
+  "story.small_house_feedback": "این جمله دربارهٔ یک خانهٔ کوچک است.",
+  "choice.several": "همهٔ پاسخ‌های درست را انتخاب کنید.",
+  "choice.correct": "درست",
+  "choice.wrong": "هنوز درست نیست. پاسخ خود را تغییر دهید و دوباره بررسی کنید، یا راهنما را باز کنید.",
+  "choice.option_right": "پاسخ درست",
+  "choice.option_not_right": "درست نیست",
 };
 
 const ACCENTED: Readonly<Record<string, string>> = {

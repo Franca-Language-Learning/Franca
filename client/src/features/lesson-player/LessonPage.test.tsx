@@ -44,6 +44,31 @@ async function answerTypedActivity(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(screen.getByRole("button", { name: /^(Continue|Fixture verder)$/ })).toBeEnabled());
 }
 
+/** Gives a right answer to the choice, the fourth activity, which turns Continue on (story E15-006). */
+async function answerChoiceActivity(user: ReturnType<typeof userEvent.setup>) {
+  server.use(
+    http.post("*/api/v1/lesson-runs/:runUuid/attempts", async ({ request }) => {
+      const { attemptUuid } = (await request.json()) as { attemptUuid: string };
+      return HttpResponse.json({
+        attemptUuid,
+        verdict: "correct",
+        slots: [],
+        choices: [
+          { no: 0, correct: true, chosen: true, feedback: null },
+          { no: 1, correct: false, chosen: false, feedback: null },
+        ],
+        steps: [],
+        feedback: [],
+        ladder: { rung: 0, next: null },
+        scheduled: [],
+      });
+    }),
+  );
+  await user.click(screen.getByRole("radio", { name: "Fixture option one." }));
+  await user.click(screen.getByRole("button", { name: "Check" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled());
+}
+
 const progress = () => screen.getByRole("progressbar", { name: "Lesson progress" });
 const stepHeading = () => screen.getByRole("heading", { level: 2 });
 
@@ -122,6 +147,7 @@ describe("the lesson player", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(screen.getByRole("button", { name: "Previous activity" }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
+    await answerChoiceActivity(user);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(saves.done).toHaveLength(2));
     await delay(50);
@@ -156,8 +182,9 @@ describe("the lesson player", () => {
     await user.click(screen.getByRole("link", { name: "Input (done)" }));
     const names: string[] = [];
     for (let activity = 1; activity <= 6; activity += 1) {
-      // The rule card (story E15-004, rule-card-activity.test.tsx) and the typed answer (story E15-005,
-      // TypedActivity.test.tsx) are built. Continue is off until the typed answer is answered.
+      // The rule card (story E15-004, rule-card-activity.test.tsx), the typed answer (story E15-005,
+      // TypedActivity.test.tsx) and the choice (story E15-006, ChoiceView.test.tsx) are built. Continue is off until
+      // the typed answer and the choice are answered.
       if (activity === 2) {
         expect(await screen.findByRole("region", { name: /^Fixture grammar point/ })).toBeInTheDocument();
         names.push("Rule card");
@@ -165,6 +192,7 @@ describe("the lesson player", () => {
         const name = screen.getByRole("heading", { level: 3 }).textContent ?? "";
         names.push(name);
         if (name === "Typed answer") await answerTypedActivity(user);
+        else if (name === "Choose the answer") await answerChoiceActivity(user);
         else expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
       }
       expect(document.body.textContent).not.toMatch(/fx:recall:/);
@@ -229,6 +257,7 @@ describe("the lesson player while saving is not available", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText(/^Saving is not available yet/)).toBeInTheDocument();
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 4 of 6");
+    await answerChoiceActivity(user);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 5 of 6");
     // The route is not built, so nothing more is sent to it.
@@ -260,6 +289,7 @@ describe("the lesson player while saving is not available", () => {
     expect(dialog).toHaveTextContent("If you stop now, you go on from an earlier activity next time.");
     await user.click(within(dialog).getByRole("button", { name: "Go back to the lesson" }));
 
+    await answerChoiceActivity(user);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(screen.queryByText(SAVE_FAILED)).not.toBeInTheDocument());
     expect(saves.done.map((save) => save.activityId)).toEqual(["fill-gap", "fill-gap", "choose-sentence"]);
