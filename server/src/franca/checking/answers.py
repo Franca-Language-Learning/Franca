@@ -30,7 +30,14 @@ check_answer compares the learner's answer with the gap's accepted answers, afte
   are the same.
 - wrong: any other answer, an empty answer, and any answer in a gap with no accepted answers.
 
-The checker names no error type yet. Error types are added in story E07-002 (checker rules and error classes).
+Given a GapContext, the checker names the errors of a wrong or almost answer (story E07-002, checker rules and error
+classes), by comparing it with an accepted answer in franca.checking.error_classes. An almost answer is compared with the
+accepted answer it is near. A wrong answer is compared with the accepted answer that has the most words in common with
+it, and then the most characters, with the learner's variety first when two are as near. An almost answer whose words
+are the same as those of the accepted answer, as when a comma is left out, is spelling with no span. Under the lenient
+tolerance an accent slip is not an error, so an almost answer whose only slips are accent slips has no errors. The verdict
+includes the errors (findings) and the error type of the first one. A correct answer, an empty answer and an answer in
+a gap with no accepted answers have no errors. Without a GapContext no errors are named, as before story E07-002.
 
 The first three arguments (answer, accepted and variety) are those of the provisional checker that the pack builder
 used before this story (check_answer_provisionally in franca.catalogue, which is removed), so code that called it can
@@ -41,10 +48,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Literal, NamedTuple, Protocol
 
 from franca.checking.distance import damerau_levenshtein, typos_allowed
+from franca.checking.error_classes import Finding, GapContext, built_in, find_errors
 from franca.checking.normalising import normalise, without_accents
+from franca.checking.parsing import split_words
 
 type VerdictName = Literal["correct", "almost", "wrong"]
 # The values of identity_preferences.typo_tolerance in contracts/db/tables.sql.
@@ -64,22 +74,25 @@ class Accepted:
 
 
 class Verdict(NamedTuple):
-    """The checker's verdict on an answer, with the error type it names for a wrong answer, if it names one.
+    """The checker's verdict on an answer, with the errors it names for a wrong or almost answer.
 
     variety is the variety of the accepted answer that a correct or almost answer matched, when that is not the
     learner's variety. It is None when the answer belongs to the learner's variety or to each variety, and when no
-    learner's variety is named.
+    learner's variety is named. findings are the errors, which are named when the checker is given a GapContext, and
+    error_type is the error type of the first one.
     """
 
     verdict: VerdictName
     error_type: str | None = None
     variety: str | None = None
+    findings: tuple[Finding, ...] = ()
 
 
 class AnswerChecker(Protocol):
     """A function that checks a typed answer for one gap against the gap's accepted answers, as check_answer does.
 
-    variety is the learner's variety, or None for each variety. other_forms and tolerance are those of check_answer.
+    variety is the learner's variety, or None for each variety. other_forms, tolerance and context are those of
+    check_answer.
     """
 
     def __call__(
@@ -90,6 +103,7 @@ class AnswerChecker(Protocol):
         *,
         other_forms: Collection[str] = ...,
         tolerance: Tolerance = ...,
+        context: GapContext | None = ...,
     ) -> Verdict: ...
 
 
@@ -106,37 +120,82 @@ def check_answer(
     other_forms: Collection[str] = (),
     tolerance: Tolerance = DEFAULT_TOLERANCE,
     case_sensitive: bool = False,
+    context: GapContext | None = None,
 ) -> Verdict:
     """The verdict on a typed answer, by the rules in the module docstring.
 
     other_forms are the forms of the gap's item that are not right in the gap, such as the other article or other forms
     of the verb. tolerance is the learner's setting (identity_preferences.typo_tolerance). case_sensitive is for an
-    answer whose capitals count; the pack has no field for it yet, so the pack builder leaves it False.
+    answer whose capitals count; the pack has no field for it yet, so the pack builder leaves it False. With context,
+    the errors of a wrong or almost answer are named.
     """
+    verdict, compared_with = judge(answer, accepted, variety, other_forms, tolerance, case_sensitive)
+    if context is None or compared_with is None:
+        return verdict
+    findings = find_errors(answer, compared_with, context, other_forms=other_forms, accent_slips_allowed=tolerance == "lenient")
+    if not findings and verdict.verdict == "almost" and same_words(answer, compared_with):
+        findings = (built_in("spelling", None),)
+    error_type = next((finding.error_type for finding in findings if finding.error_type is not None), None)
+    return verdict._replace(error_type=error_type, findings=findings)
+
+
+def judge(
+    answer: str,
+    accepted: Sequence[Accepted],
+    variety: str | None,
+    other_forms: Collection[str],
+    tolerance: Tolerance,
+    case_sensitive: bool,
+) -> tuple[Verdict, str | None]:
+    """The verdict on the answer, and for a wrong or almost answer, the accepted answer (as written in the pack) that its
+    errors are named against."""
     given = normalise(answer, case_sensitive=case_sensitive)
     if not given:
-        return WRONG
-    own: set[str] = set()
-    of_another_variety: dict[str, str] = {}
+        return WRONG, None
+    own: dict[str, str] = {}
+    of_another_variety: dict[str, tuple[str, str]] = {}
     for entry in accepted:
         text = normalise(entry.text, case_sensitive=case_sensitive)
         if entry.variety is None or variety is None or entry.variety == variety:
-            own.add(text)
-        else:
-            of_another_variety.setdefault(text, entry.variety)
+            own.setdefault(text, entry.text)
+        elif entry.variety is not None:
+            of_another_variety.setdefault(text, (entry.variety, entry.text))
     if given in own:
-        return CORRECT
+        return CORRECT, None
     if given in of_another_variety:
-        return Verdict("correct", variety=of_another_variety[given])
-    forms = {normalise(text, case_sensitive=case_sensitive) for text in other_forms} - own - of_another_variety.keys()
-    if given in forms:
-        return WRONG
-    if any(is_near(given, candidate, tolerance, forms) for candidate in own):
-        return ALMOST
-    for candidate, its_variety in of_another_variety.items():
-        if is_near(given, candidate, tolerance, forms):
-            return Verdict("almost", variety=its_variety)
-    return WRONG
+        return Verdict("correct", variety=of_another_variety[given][0]), None
+    forms = {normalise(text, case_sensitive=case_sensitive) for text in other_forms} - own.keys() - of_another_variety.keys()
+    if given not in forms:
+        for candidate, written in own.items():
+            if is_near(given, candidate, tolerance, forms):
+                return ALMOST, written
+        for candidate, (its_variety, written) in of_another_variety.items():
+            if is_near(given, candidate, tolerance, forms):
+                return Verdict("almost", variety=its_variety), written
+    candidates = [*own.items(), *((text, written) for text, (_variety, written) in of_another_variety.items())]
+    return WRONG, nearest(given, candidates)
+
+
+def same_words(answer: str, accepted: str) -> bool:
+    """Whether the two texts have the same words, in their normalised forms, so that they differ only between words."""
+    return [token.key for token in split_words(answer)] == [token.key for token in split_words(accepted)]
+
+
+def nearest(given: str, candidates: Sequence[tuple[str, str]]) -> str | None:
+    """The accepted answer (as written) whose normalised text has the most words in common with the normalised answer,
+    and then the most characters. The first of two that are as near is taken, and the learner's variety comes first."""
+    if not candidates:
+        return None
+    words = given.split(" ")
+
+    def nearness(candidate: tuple[str, str]) -> tuple[float, float]:
+        text = candidate[0]
+        return (
+            SequenceMatcher(None, words, text.split(" "), autojunk=False).ratio(),
+            SequenceMatcher(None, given, text, autojunk=False).ratio(),
+        )
+
+    return max(candidates, key=nearness)[1]
 
 
 def is_near(given: str, candidate: str, tolerance: Tolerance, forms: Collection[str]) -> bool:

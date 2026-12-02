@@ -22,6 +22,8 @@ dependencies = [
     "fsrs>=6.3.3",
     "markdown-it-py>=4.3.0",
     "nh3>=0.3.8",
+    "spacy>=3.8.18,<3.9",
+    "nl-core-news-sm",
 ]
 
 [dependency-groups]
@@ -43,10 +45,20 @@ dev = [
 # is used in place: pytest and mypy look in src/, and the container image copies src/ and sets PYTHONPATH.
 package = false
 
+# The Dutch spaCy pipeline (story E07-002) is not on PyPI. It is a wheel on Explosion's release page, pinned here by
+# its address and in uv.lock by its SHA-256, which uv checks. The seven-day rule is met: the file is from September
+# 2024. Renovate does not update it, so a new version is checked by a person (NOTICE has its licence).
+[tool.uv.sources]
+nl-core-news-sm = { url = "https://github.com/explosion/spacy-models/releases/download/nl_core_news_sm-3.8.0/nl_core_news_sm-3.8.0-py3-none-any.whl" }
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "../contracts/db/tests", "../contracts/pack/tests", "../tools/tests", "../infra/updater/tests", "../infra/backup/tests", "../infra/tests", "../installer/linux/tests"]
 addopts = "-q --strict-markers"
-pythonpath = ["src"]
+markers = ["language_model: the test loads a spaCy pipeline, which takes a few seconds (story E07-002)"]
+# tests/catalogue and tests/checking are on the path for their helpers (catalogue_fixture_pack and fx_parse), which are
+# imported by their module names. The folders cannot be imported as the packages catalogue and checking, because
+# catalogue is the name of a package that spaCy needs (story E07-002), and another package could take either name.
+pythonpath = ["src", "tests/catalogue", "tests/checking"]
 
 [tool.ruff]
 line-length = 140

@@ -1,5 +1,6 @@
 # A fixture grammar point with two explanation sections, a decision rule with two steps, an example with a grammar focus,
-# an exception and a checker rule.
+# an exception and a checker rule. The checker rule's match (defined in franca.checking.pack_rules) is met by the
+# answer test "fixture wrong answer" in course/u05-l03.lesson.yaml.
 key: fx:grammar:niet-geen
 title: {tl: Fixture niet of geen, en: Fixture not or no}
 level: a1
@@ -47,3 +48,5 @@ checker_rules:
     error_type: word_choice
     description_en: Fixture checker rule.
     step: ng-1
+    match:
+      given: {text: wrong}

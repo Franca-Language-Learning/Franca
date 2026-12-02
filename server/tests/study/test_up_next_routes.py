@@ -25,11 +25,11 @@ from typing import Any
 
 import pytest
 import yaml
+from catalogue_fixture_pack import FIXTURE, load_pack
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from api_calls import LEARNER_EMAIL, client_for, sign_in
-from catalogue.catalogue_fixture_pack import FIXTURE, load_pack
 from conftest import FrancaTestClient
 
 UP_NEXT = "/api/v1/courses/fx/up-next"

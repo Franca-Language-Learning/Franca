@@ -24,7 +24,7 @@ import yaml
 from franca.catalogue import BuildFailed, BuiltPack, Problem, build_pack
 from franca.catalogue import pack_build as pack_build_module
 from franca.catalogue.pack_build import as_json, leave_out_marked_pictures, main
-from franca.checking import Accepted, Tolerance, Verdict, check_answer
+from franca.checking import Accepted, GapContext, Tolerance, Verdict, check_answer
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / "packs" / "fixture"
@@ -169,9 +169,56 @@ def test_the_answer_tests_are_not_in_the_pack_file(built: BuiltPack) -> None:
     assert all("answer_tests" not in entry for entry in lesson["activities"])
 
 
-def test_an_error_type_that_the_checker_cannot_name_is_reported_as_not_checked(built: BuiltPack) -> None:
-    assert built.error_types_not_checked == [
+def test_the_error_types_of_the_fixture_answer_tests_are_compared(built: BuiltPack) -> None:
+    # The answer test "fixture wrong answer" expects word_choice, which the fixture's checker rule names (story E07-002).
+    assert built.error_types_not_checked == []
+
+
+def test_an_error_type_that_the_checker_cannot_name_is_reported_as_not_checked(pack: Path, tmp_path: Path) -> None:
+    def checker(
+        answer: str,
+        accepted: Sequence[Accepted],
+        variety: str | None,
+        *,
+        other_forms: Collection[str] = (),
+        tolerance: Tolerance = "lenient",
+        context: GapContext | None = None,
+    ) -> Verdict:
+        return check_answer(answer, accepted, variety, other_forms=other_forms, tolerance=tolerance)
+
+    assert build_pack(pack, tmp_path / "out", checker=checker, now=BUILT_AT).error_types_not_checked == [
         Problem(LESSON, "error-type-not-checked", f"{LESSON_KEY}#fill-gap", "/activities/2/answer_tests/2")
+    ]
+
+
+def test_the_checker_is_given_the_parser_the_rules_and_the_text_around_the_gap(pack: Path, tmp_path: Path) -> None:
+    contexts: list[GapContext | None] = []
+
+    def checker(
+        answer: str,
+        accepted: Sequence[Accepted],
+        variety: str | None,
+        *,
+        other_forms: Collection[str] = (),
+        tolerance: Tolerance = "lenient",
+        context: GapContext | None = None,
+    ) -> Verdict:
+        contexts.append(context)
+        return check_answer(answer, accepted, variety, other_forms=other_forms, tolerance=tolerance, context=context)
+
+    build_pack(pack, tmp_path / "out", checker=checker, now=BUILT_AT)
+    context = contexts[0]
+    assert context is not None
+    assert (context.before, context.after) == ("Fixture text before the gap ", " fixture text after the gap.")
+    assert [rule.id for rule in context.rules] == ["geen-before-noun"]
+
+
+def test_a_checker_rule_whose_match_cannot_be_read_is_a_problem(pack: Path, tmp_path: Path) -> None:
+    edit(pack, "grammar/niet-geen.yaml", lambda document: document["checker_rules"][0].update(match={"given": {"txt": "x"}}))
+    # Without the rule, the answer test that expects its error type gets another one.
+    assert lines_of(pack, tmp_path) == [
+        "grammar/niet-geen.yaml [fx:grammar:niet-geen]: unreadable-checker-rule at /checker_rules/0/match/given/txt",
+        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-test-failed at /activities/2/answer_tests/2 (expected word_choice, got extra_word)",
     ]
 
 
@@ -313,6 +360,7 @@ def test_an_error_type_that_the_checker_names_is_compared(pack: Path, tmp_path: 
         *,
         other_forms: Collection[str] = (),
         tolerance: Tolerance = "lenient",
+        context: GapContext | None = None,
     ) -> Verdict:
         return (
             Verdict("wrong", "spelling")
@@ -794,8 +842,20 @@ def test_the_command_writes_the_pack_file_and_exits_with_0(tmp_path: Path, capsy
     out = capsys.readouterr().out
     assert (tmp_path / "out" / "fx-0.1.0.franca-pack.zip").is_file()
     assert "fx-0.1.0.franca-pack.zip" in out
-    assert "error-type-not-checked" in out
+    assert "error-type-not-checked" not in out
     assert "provisional" not in out
+
+
+def test_the_command_lists_the_answer_tests_whose_error_type_was_not_named(
+    pack: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # An empty answer is wrong, and the checker names no error for it.
+    test = {"text": "", "expect": "wrong", "error_type": "missing_word"}
+    edit(pack, LESSON, lambda document: activity(document, "fill-gap")["answer_tests"].append(test))
+    assert main([str(pack), str(tmp_path / "out")]) == 0
+    out = capsys.readouterr().out
+    assert f"{LESSON} [{LESSON_KEY}#fill-gap]: error-type-not-checked at /activities/2/answer_tests/3" in out
+    assert "Expected error types not compared: 1. The answer checker named no error type for these answers." in out
 
 
 def test_the_command_prints_each_problem_and_exits_with_1(pack: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
