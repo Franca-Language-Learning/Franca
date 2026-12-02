@@ -5,7 +5,8 @@ of the catalogue tables are in models.py and are imported from here. The reading
 course routes (stories E04-002 and E15-004) is in course_content.py, and the check of which media files may be fetched
 (story E04-004) is in media.py. The definite articles of a pack and the other article of a noun (story E03-009) are
 in articles.py. The pack builder (story E03-002) is in
-pack_build.py, with the rule-card renderer in rule_cards.py. It is run with python -m franca.catalogue (__main__.py).
+pack_build.py, with the rule-card renderer in rule_cards.py. The builder checks word keys against the rule in
+item_keys.py (story E03-007). It is run with python -m franca.catalogue (__main__.py).
 The pack builder runs each pack's answer tests with the answer checker of franca.checking (story E07-001). Accepted,
 AnswerChecker and Verdict are the checker's types, and they are exported here as well, because code written before
 story E07-001 imports them from this module.

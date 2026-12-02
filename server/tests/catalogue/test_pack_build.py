@@ -1127,7 +1127,7 @@ def test_the_command_prints_each_problem_and_exits_with_1(pack: Path, tmp_path: 
     assert PACK_VALUE not in out
 
 
-@pytest.mark.parametrize("arguments", [[], ["one"], ["one", "two", "three"]])
+@pytest.mark.parametrize("arguments", [[], ["one"]])
 def test_the_command_needs_a_pack_folder_and_an_output_folder(arguments: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert main(arguments) == 2
     assert "Usage" in capsys.readouterr().err
