@@ -4803,7 +4803,6 @@ paths:
       summary: Starts a lesson run, or resumes the unfinished one
       tags:
       - study
-      x-franca-stub: true
   /api/v1/courses/{language}/lookups:
     post:
       description: 'Saves a lookup from an EN mark, a word card or the dictionary
@@ -5383,7 +5382,6 @@ paths:
       summary: A lesson run and where the learner is in it
       tags:
       - study
-      x-franca-stub: true
   /api/v1/lesson-runs/{runUuid}/activities/{activityId}/done:
     put:
       description: 'Marks an activity done (study_activity_completion). The client
@@ -5441,7 +5439,6 @@ paths:
       summary: Marks an activity done in a run
       tags:
       - study
-      x-franca-stub: true
   /api/v1/lesson-runs/{runUuid}/activities/{activityId}/help/{rung}:
     get:
       description: 'The content of one rung of the three-rung help ladder (story E07-008,
@@ -5588,7 +5585,6 @@ paths:
       summary: Saves an answer, checks it and schedules its review cards
       tags:
       - study
-      x-franca-stub: true
   /api/v1/lesson-runs/{runUuid}/finish:
     post:
       description: 'Ends the run, marks the lesson completed (except in preview),

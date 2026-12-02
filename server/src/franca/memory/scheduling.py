@@ -138,23 +138,52 @@ def stored_card(connection: Connection, enrolment_id: int, card_id: int) -> Card
     return _card_state(_card_row(connection, enrolment_id, card_id))
 
 
-def replay_card(connection: Connection, enrolment_id: int, card_id: int) -> CardState:
+def replay_card(connection: Connection, enrolment_id: int, card_id: int, *, reviewed_until: datetime | None = None) -> CardState:
     """The card's schedule worked out again from its review log, with the learner's present FSRS settings. A row that
-    a later row corrects is left out, and the correcting row takes its place."""
+    a later row corrects is left out, and the correcting row takes its place. With reviewed_until, the answers given
+    after that moment are left out, and the result is the schedule the card had at that moment."""
     _card_row(connection, enrolment_id, card_id)
     fsrs = fsrs_settings(connection, enrolment_id)
+    until = None if reviewed_until is None else iso(check_moment(reviewed_until, "moment"))
     reviews = connection.execute(
         text(
             "SELECT grade, reviewed_at FROM memory_review_log r WHERE r.card_id = :card "
             "AND NOT EXISTS (SELECT 1 FROM memory_review_log o WHERE o.corrects_review_id = r.review_id) "
+            "AND (:until IS NULL OR r.reviewed_at <= :until) "
             "ORDER BY r.reviewed_at, r.review_id"
         ),
-        {"card": card_id},
+        {"card": card_id, "until": until},
     )
     card = NEW_CARD
     for review in reviews:
         card = fsrs.next_state(card, review.grade, datetime.fromisoformat(review.reviewed_at))
     return card
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptReview:
+    """A row of the review log that was written for an attempt."""
+
+    card_id: int
+    grade: int
+    grade_source: GradeSource
+    reviewed_at: datetime
+
+
+def attempt_reviews(connection: Connection, attempt_id: int) -> dict[int, AttemptReview]:
+    """The review log rows that were written for the attempt, by card id. A changed grade (an override row) is left
+    out, so that an answer that is sent again is given the grade it had at first."""
+    rows = connection.execute(
+        text(
+            "SELECT card_id, grade, grade_source, reviewed_at FROM memory_review_log "
+            "WHERE attempt_id = :attempt AND grade_source <> 'override'"
+        ),
+        {"attempt": attempt_id},
+    )
+    return {
+        int(row.card_id): AttemptReview(int(row.card_id), int(row.grade), row.grade_source, datetime.fromisoformat(row.reviewed_at))
+        for row in rows
+    }
 
 
 def schedule_answer(connection: Connection, answer: Answer, *, now: datetime) -> Scheduled:

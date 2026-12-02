@@ -9,8 +9,10 @@ by the code that calls the builder.
 check_answer_provisionally is provisional. It is used by the pack builder command (python -m franca.catalogue) until
 story E07-001 (accepted answers per variety) gives the verdicts and story E07-002 (checker rules and error classes)
 gives the error types. The build command then moves to a place that can import franca.checking. The provisional checker
-is not exported from the package root, so that no other module takes it for the answer checker of the app. It knows the
-verdicts and no error types:
+is not exported from the package root, so that no module takes it for the answer checker of the app by mistake. The
+lesson run routes (story E06-001) check answers with it until story E07-001 as well: create_app in franca.api imports
+it from this file and puts it in app.state as the app's AnswerChecker, so that the real checker can be put in its
+place there. It knows the verdicts and no error types:
 
 - correct: the answer is an accepted answer, with case, spaces at the ends and runs of spaces left out of the
   comparison, and with the text in Unicode form NFC;
