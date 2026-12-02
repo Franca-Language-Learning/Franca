@@ -176,3 +176,28 @@ def test_a_meeting_time_without_a_time_zone_is_refused(connection: Connection) -
 
     with pytest.raises(ValueError, match="time zone"):
         memory.meet_item(connection, enrolment_id=enrolment, item_id=world.items["lexeme"], met_at=datetime(2026, 12, 1, 9, 30))
+
+
+def test_a_card_is_found_by_its_item_and_direction(connection: Connection) -> None:
+    world = make_world(connection)
+    enrolment = enrol_learner(connection, world)
+    word = world.items["lexeme"]
+    assert memory.find_card(connection, enrolment_id=enrolment, item_id=word, key=memory.CardKey("recall")) is None
+
+    memory.meet_item(connection, enrolment_id=enrolment, item_id=word, met_at=MET_AT)
+
+    rows = {row["direction"]: row["card_id"] for row in card_rows(connection, enrolment, word)}
+    assert memory.find_card(connection, enrolment_id=enrolment, item_id=word, key=memory.CardKey("recall")) == rows["recall"]
+    assert memory.find_card(connection, enrolment_id=enrolment, item_id=word, key=memory.CardKey("spell")) is None
+
+
+def test_a_card_made_after_a_moment_is_not_found_for_that_moment(connection: Connection) -> None:
+    # An answer that is sent again finds the cards that were there when it was first given.
+    world = make_world(connection)
+    enrolment = enrol_learner(connection, world)
+    word = world.items["lexeme"]
+    memory.meet_item(connection, enrolment_id=enrolment, item_id=word, met_at=MET_AT)
+    recall = memory.CardKey("recall")
+
+    assert memory.find_card(connection, enrolment_id=enrolment, item_id=word, key=recall, made_by=MET_AT - timedelta(seconds=1)) is None
+    assert memory.find_card(connection, enrolment_id=enrolment, item_id=word, key=recall, made_by=MET_AT) is not None

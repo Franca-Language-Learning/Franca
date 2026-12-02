@@ -10,7 +10,7 @@ learner_day.py.
 Other modules import this module's package root only (franca.memory), never its submodules.
 """
 
-from franca.memory.cards import FIRST_DIRECTIONS, LEARNABLE_KINDS, CardKey, Direction, NotLearnable, UnknownItem, meet_item
+from franca.memory.cards import FIRST_DIRECTIONS, LEARNABLE_KINDS, CardKey, Direction, NotLearnable, UnknownItem, find_card, meet_item
 from franca.memory.fsrs_rules import (
     AGAIN,
     DEFAULT_WEIGHTS,
@@ -45,10 +45,12 @@ from franca.memory.learner_day import LearnerDay, UnknownEnrolment, learner_day
 from franca.memory.scheduling import (
     Answer,
     AnswerOutOfOrder,
+    AttemptReview,
     GradeSource,
     ReviewContext,
     Scheduled,
     UnknownCard,
+    attempt_reviews,
     fsrs_settings,
     replay_card,
     schedule_answer,
@@ -78,6 +80,7 @@ __all__ = [
     "USUAL_TIME_START_MS",
     "Answer",
     "AnswerOutOfOrder",
+    "AttemptReview",
     "AutoGradeSource",
     "CardKey",
     "CardKind",
@@ -96,6 +99,8 @@ __all__ = [
     "UnknownCard",
     "UnknownEnrolment",
     "UnknownItem",
+    "attempt_reviews",
+    "find_card",
     "fsrs_settings",
     "infer_grade",
     "learner_day",
