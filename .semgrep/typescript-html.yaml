@@ -3,9 +3,9 @@ rules:
     languages: [typescript, javascript]
     severity: ERROR
     message: >-
-      Text is written into the page as HTML here (innerHTML, outerHTML, insertAdjacentHTML or document.write). Text
-      from a learner, a course pack or the server could add a script. Use textContent, or build the elements with
-      React. The page's Trusted Types policy refuses these assignments too (story E02-004).
+      Text is written into the page as HTML here (innerHTML, outerHTML, insertAdjacentHTML, srcdoc or
+      document.write). Text from a learner, a course pack or the server could add a script. Use textContent, or build
+      the elements with React. The page's Trusted Types policy refuses these assignments too (story E02-004).
     metadata:
       category: security
       cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
@@ -14,6 +14,7 @@ rules:
       - pattern: $ELEMENT.outerHTML = $VALUE
       - pattern: $ELEMENT["innerHTML"] = $VALUE
       - pattern: $ELEMENT["outerHTML"] = $VALUE
+      - pattern: $ELEMENT.srcdoc = $VALUE
       - pattern: $ELEMENT.insertAdjacentHTML(...)
       - pattern: document.write(...)
       - pattern: document.writeln(...)
@@ -30,3 +31,22 @@ rules:
       - pattern: <$ELEMENT dangerouslySetInnerHTML={...} />
       - pattern: "{dangerouslySetInnerHTML: ...}"
       - pattern: "React.createElement($ELEMENT, {..., dangerouslySetInnerHTML: $VALUE, ...}, ...)"
+  - id: franca.typescript.html-parser
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Text is parsed as HTML here, or a Trusted Types policy is made. The page has one policy, franca-rule-card, for
+      the HTML of rule cards from the API, and it is used in client/src/components/rule-card/rule-html.ts and nowhere
+      else (story E15-004, decision record 0009). Use textContent, or build the elements with React.
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    paths:
+      exclude:
+        - /client/src/components/rule-card/rule-html.ts
+    pattern-either:
+      - pattern: $PARSER.parseFromString(...)
+      - pattern: $RANGE.createContextualFragment(...)
+      - pattern: $ELEMENT.setHTMLUnsafe(...)
+      - pattern: $DOCUMENT.parseHTMLUnsafe(...)
+      - pattern: $FACTORY.createPolicy(...)

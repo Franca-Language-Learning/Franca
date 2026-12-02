@@ -317,6 +317,17 @@ export async function getInterfaceText(language: string, signal?: AbortSignal): 
   return data;
 }
 
+export type RuleCard = components["schemas"]["RuleCard"];
+
+/** The rule card of a grammar point at its three depths, with the depth that the learner chose for the course (story E15-004). */
+export async function getRuleCard(language: string, grammarKey: string, signal?: AbortSignal): Promise<RuleCard> {
+  const { data, error, response } = await api.GET("/api/v1/courses/{language}/rule-cards/{grammarKey}", { params: { path: { language, grammarKey } }, signal });
+  if (!data) throw failure(response, error);
+  // openapi-fetch gives RuleExample.focus, a pair in the contract (prefixItems with two items), as number[]. The
+  // client checks the pair before it uses it (focusPieces in RuleCard.tsx).
+  return data as RuleCard;
+}
+
 /** The learner's display preferences, such as the EN mark setting and the header switch. */
 export async function getPreferences(signal?: AbortSignal): Promise<Preferences> {
   const { data, error, response } = await api.GET("/api/v1/me/preferences", { signal });

@@ -184,8 +184,10 @@ def test_workers_fall_back_to_script_src_and_frames_to_child_src() -> None:
     ]
 
 
-@pytest.mark.parametrize("policies", ["*", "franca 'allow-duplicates'", "default", "franca default"])
-def test_trusted_types_that_allow_any_policy_or_duplicates_are_a_problem(policies: str) -> None:
+@pytest.mark.parametrize(
+    "policies", ["*", "franca-rule-card 'allow-duplicates'", "default", "franca-rule-card default", "franca-rule-card another"]
+)
+def test_trusted_types_that_allow_any_policy_duplicates_or_another_name_are_a_problem(policies: str) -> None:
     headers = with_csp("trusted-types 'none'", f"trusted-types {policies}")
 
     assert security_headers.problems(headers) == [f"Content-Security-Policy: trusted-types allows {policies}."]
@@ -197,8 +199,8 @@ def test_a_missing_trusted_types_directive_is_a_problem() -> None:
     ]
 
 
-def test_a_named_trusted_types_policy_is_allowed() -> None:
-    assert security_headers.problems(with_csp("trusted-types 'none'", "trusted-types franca")) == []
+def test_the_trusted_types_policy_of_the_rule_card_is_allowed() -> None:
+    assert security_headers.problems(with_csp("trusted-types 'none'", "trusted-types franca-rule-card")) == []
 
 
 @pytest.mark.parametrize("value", ["max-age=86400", "includeSubDomains", "max-age=abc"])

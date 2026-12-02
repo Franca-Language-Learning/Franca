@@ -4,14 +4,20 @@
 // (story E07-008), and each rung is asked for when the learner opens it (getHelp). Nothing is saved when a rung opens,
 // so the highest rung open and the step by step answers are sent with the next answer.
 //
+// When the answer on the last rung links to a grammar point, the learner can open its rule card in a dialog (story
+// E15-004).
+//
 // "Explain my answer" (TypedAnswerProps.onExplain) belongs to story E07-004, which has no route yet, so it is not here.
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { AnswerRemark, EnglishFirstText, HelpLadderProps, HelpRung, TypedAnswerProps } from "../../../../contracts/ui/components";
-import { ApiError, type AttemptIn, type AttemptResult, getHelp, type Help, type LessonActivity, submitAttempt } from "../../api/client";
+import { type AttemptIn, type AttemptResult, getHelp, type Help, type LessonActivity, submitAttempt } from "../../api/client";
 import { TypedAnswer } from "../../components/answers";
+import { Button, Dialog } from "../../components/controls";
 import { Text } from "../../components/messages";
 import { ActivityHeading } from "./ActivityHeading";
+import { retryLostConnections } from "./retry";
+import { RuleCardActivity } from "./RuleCardActivity";
 import { pageText } from "./text";
 
 type TypedContent = Extract<LessonActivity["content"], { kind: "typed" }>;
@@ -42,17 +48,14 @@ const PROBLEM_TEXT = {
 
 export interface TypedActivityProps {
   activity: LessonActivity;
+  /** The course language from the address, such as fx, for the API. */
+  language: string;
   /** The lang attribute of the course language. */
   lang: string;
   /** The UUID of the lesson run, or null when the run could not be started, so answers cannot be checked. */
   runUuid: string | null;
   /** Called when the activity is done in the run: the answer is right, or it came after the answer rung. */
   onDone?: () => void;
-}
-
-/** Tries a request again after a lost connection, and not after an answer from the server. */
-function retryLostConnections(failures: number, error: unknown): boolean {
-  return !(error instanceof ApiError) && failures < 2;
 }
 
 function now(): string {
@@ -81,7 +84,9 @@ function ladderProps(
   isDone: boolean,
   onOpen: (rung: HelpRung) => void,
   onChooseOutcome: (stepKey: string, outcomeNo: number) => void,
+  onOpenRuleCard: (grammarKey: string) => void,
 ): HelpLadderProps {
+  const grammarKey = ladder.answer?.grammarKey;
   return {
     rung: ladder.rung,
     available: isDone ? rungs.filter((rung) => rung <= ladder.rung) : rungs,
@@ -100,6 +105,7 @@ function ladderProps(
       alsoAccepted: ladder.answer.alsoAccepted,
       ...(ladder.answer.note && { note: englishFirst(ladder.answer.note) }),
     },
+    ...(grammarKey && { onOpenRuleCard: () => onOpenRuleCard(grammarKey) }),
   };
 }
 
@@ -136,7 +142,7 @@ function verdictOf(result: AttemptResult | null): TypedAnswerProps["verdict"] {
 }
 
 /** The typed answer activity: the TypedAnswer component with the answer check and the help ladder from the API. */
-export function TypedActivity({ activity, lang, runUuid, onDone }: TypedActivityProps) {
+export function TypedActivity({ activity, language, lang, runUuid, onDone }: TypedActivityProps) {
   const content = activity.content as TypedContent;
   const gaps = gapsOf(content);
   const [values, setValues] = useState<Readonly<Record<number, string>>>({});
@@ -145,6 +151,8 @@ export function TypedActivity({ activity, lang, runUuid, onDone }: TypedActivity
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [ladders, setLadders] = useState<Readonly<Record<number, LadderState>>>({});
   const [problem, setProblem] = useState<Problem | null>(null);
+  // The grammar point whose rule card is open in the dialog, or null.
+  const [ruleCard, setRuleCard] = useState<string | null>(null);
   // The step by step answers given since the last answer was sent, in order, and when the learner started on the answer.
   const stepAnswers = useRef<StepAnswer[]>([]);
   const startedAt = useRef(now());
@@ -211,7 +219,7 @@ export function TypedActivity({ activity, lang, runUuid, onDone }: TypedActivity
   const ladderPropsBySlot: Record<number, HelpLadderProps> = {};
   if (runUuid !== null) {
     for (const { slot, rungs } of content.slots) {
-      ladderPropsBySlot[slot] = ladderProps(ladderOf(slot), rungs, isDone, openRung(slot), chooseOutcome(slot));
+      ladderPropsBySlot[slot] = ladderProps(ladderOf(slot), rungs, isDone, openRung(slot), chooseOutcome(slot), setRuleCard);
     }
   }
 
@@ -235,6 +243,10 @@ export function TypedActivity({ activity, lang, runUuid, onDone }: TypedActivity
       <p role="status" className="activity__note">
         {problem && <Text {...pageText(PROBLEM_TEXT[problem])} kind="sentence" />}
       </p>
+      <Dialog title={pageText("activity.rule_card")} isOpen={ruleCard !== null} onClose={() => setRuleCard(null)}>
+        {ruleCard !== null && <RuleCardActivity language={language} grammarKey={ruleCard} lang={lang} heading={null} inDialog />}
+        <Button label={pageText("lesson.close_rule_card")} variant="secondary" onPress={() => setRuleCard(null)} />
+      </Dialog>
     </div>
   );
 }

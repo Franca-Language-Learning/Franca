@@ -182,13 +182,19 @@ describe("the lesson player", () => {
     await user.click(screen.getByRole("link", { name: "Input (done)" }));
     const names: string[] = [];
     for (let activity = 1; activity <= 6; activity += 1) {
-      const name = screen.getByRole("heading", { level: 3 }).textContent ?? "";
-      names.push(name);
-      // The typed answer is built (story E15-005, TypedActivity.test.tsx), and Continue is off until it is answered.
-      if (name === "Typed answer") await answerTypedActivity(user);
-      // The choice is built as well (story E15-006, ChoiceView.test.tsx).
-      else if (name === "Choose the answer") await answerChoiceActivity(user);
-      else expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
+      // The rule card (story E15-004, rule-card-activity.test.tsx), the typed answer (story E15-005,
+      // TypedActivity.test.tsx) and the choice (story E15-006, ChoiceView.test.tsx) are built. Continue is off until
+      // the typed answer and the choice are answered.
+      if (activity === 2) {
+        expect(await screen.findByRole("region", { name: /^Fixture grammar point/ })).toBeInTheDocument();
+        names.push("Rule card");
+      } else {
+        const name = screen.getByRole("heading", { level: 3 }).textContent ?? "";
+        names.push(name);
+        if (name === "Typed answer") await answerTypedActivity(user);
+        else if (name === "Choose the answer") await answerChoiceActivity(user);
+        else expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
+      }
       expect(document.body.textContent).not.toMatch(/fx:recall:/);
       await user.click(screen.getByRole("button", { name: "Continue" }));
     }

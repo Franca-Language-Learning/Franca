@@ -1,6 +1,6 @@
 // The typed answer in the lesson player (story E15-005). The mock lesson's run is at the activity fill-gap, which is a
 // typed answer with one gap and the three rungs of the help ladder.
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
@@ -175,6 +175,61 @@ describe("the typed answer in the lesson player", () => {
     await user.type(field, "fixture answer{Enter}");
     await waitFor(() => expect(requests.attempts).toHaveLength(1));
     expect(requests.attempts[0]).toMatchObject({ helpRung: 3 });
+  });
+
+  it("has no link to a rule card on the last rung when the answer links to none", async () => {
+    const user = userEvent.setup();
+    answerHelp();
+    await openLesson();
+    await user.click(screen.getByRole("button", { name: HINT_NAME }));
+    await user.click(await screen.findByRole("button", { name: STEPS_NAME }));
+    await user.click(await screen.findByRole("button", { name: "Answer" }));
+    await screen.findByRole("heading", { name: "Answer" });
+    expect(screen.queryByRole("button", { name: "Open the rule card" })).not.toBeInTheDocument();
+  });
+
+  it("opens the rule card that the answer links to in a dialog, for the lesson's course, and closes it again", async () => {
+    const user = userEvent.setup();
+    const asked: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      const path = decodeURIComponent(new URL(request.url).pathname);
+      if (path.includes("/rule-cards/")) asked.push(path);
+    });
+    answerHelp();
+    const linked: Help = { ...ANSWER, content: { ...(ANSWER.content as Extract<Help["content"], { kind: "answer" }>), grammarKey: "fx:grammar:niet-geen" } };
+    // The last rung links to a rule card. The other rungs fall through to answerHelp.
+    server.use(http.get(HELP, ({ params }) => (String(params.rung) === "3" ? HttpResponse.json(linked) : undefined)));
+    await openLesson();
+    await user.click(screen.getByRole("button", { name: HINT_NAME }));
+    await user.click(await screen.findByRole("button", { name: STEPS_NAME }));
+    await user.click(await screen.findByRole("button", { name: "Answer" }));
+    const link = await screen.findByRole("button", { name: "Open the rule card" });
+    await user.click(link);
+    const dialog = await screen.findByRole("dialog", { name: "Rule card" });
+    expect(await within(dialog).findByRole("region", { name: /^Fixture grammar point/ })).toBeInTheDocument();
+    expect(asked).toEqual(["/api/v1/courses/fx/rule-cards/fx:grammar:niet-geen"]);
+    await expectNoAxeViolations(document.body);
+    await user.click(within(dialog).getByRole("button", { name: "Close the rule card" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(link).toHaveFocus();
+  });
+
+  it("says in the dialog that the learner can close it when the rule card cannot be loaded", async () => {
+    const user = userEvent.setup();
+    answerHelp();
+    const linked: Help = { ...ANSWER, content: { ...(ANSWER.content as Extract<Help["content"], { kind: "answer" }>), grammarKey: "fx:grammar:niet-geen" } };
+    server.use(
+      http.get(HELP, ({ params }) => (String(params.rung) === "3" ? HttpResponse.json(linked) : undefined)),
+      http.get("*/api/v1/courses/:language/rule-cards/:grammarKey", () => HttpResponse.json({ title: "Not found" }, { status: 404 })),
+    );
+    await openLesson();
+    await user.click(screen.getByRole("button", { name: HINT_NAME }));
+    await user.click(await screen.findByRole("button", { name: STEPS_NAME }));
+    await user.click(await screen.findByRole("button", { name: "Answer" }));
+    await user.click(await screen.findByRole("button", { name: "Open the rule card" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rule card" });
+    expect(await within(dialog).findByText("The rule card could not be loaded. You can close the rule card and go on with your answer.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/go on to the next activity/)).not.toBeInTheDocument();
   });
 
   it("says when the answer could not be checked, and the learner can check it again", async () => {
