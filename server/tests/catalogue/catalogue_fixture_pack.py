@@ -101,7 +101,6 @@ from franca.catalogue import (
     VerbRule,
     build_pack,
 )
-from franca.catalogue.answer_tests import check_answer_provisionally
 
 FIXTURE = Path(__file__).resolve().parents[3] / "packs" / "fixture"
 LOADED_AT = "2026-11-29T08:00:00.000Z"
@@ -155,7 +154,7 @@ def pack_file(folder: Path) -> PackFile:
 def _built_pack_file(folder: Path, contents_sha256: str) -> PackFile:
     # contents_sha256 is part of the cache key only, so that a folder that has been changed is built again.
     with tempfile.TemporaryDirectory() as out_dir:
-        built = build_pack(folder, Path(out_dir), checker=check_answer_provisionally, now=BUILT_AT)
+        built = build_pack(folder, Path(out_dir), now=BUILT_AT)
         with zipfile.ZipFile(built.pack_file) as archive:
             return PackFile(
                 {
