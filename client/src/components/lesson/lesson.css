@@ -132,8 +132,8 @@
   font-weight: var(--font-weight-verdict);
 }
 
-/* A tick in front of a done step. The empty text after the slash keeps it out of the accessible name: screen readers
- * get the word "done" from the hidden text in the link. */
+/* A tick in front of a done step. With the empty text after the slash, the tick is not part of the accessible name.
+ * The word "done" is in the hidden text in the link. */
 .step-nav__item[data-state="done"] .step-nav__link::before {
   content: "\2713" / "";
 }

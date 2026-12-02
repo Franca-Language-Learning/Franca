@@ -1,9 +1,9 @@
 // The views of the activities in the lesson player (story E15-001). Each kind of activity content in the API has a
-// view. In this story, each view is a placeholder, and the stories of the activities replace the entries one by one:
-// media with watch and listen (E15-002, E15-016), rule_card with the rule card (E15-004), typed with the typed answer
-// (E15-005), choice with the choice activity (E15-006) and retrieval with the retrieval card (E15-007). later is an
-// activity type that the player does not show in M1. The contract has the player say that it comes later, and the
-// learner can go on, so that entry stays a placeholder.
+// view. In this story, the views are placeholders, and the entries are replaced one by one in the stories of the
+// activities: media with watch and listen (E15-002, E15-016), rule_card with the rule card (E15-004), typed with the
+// typed answer (E15-005), choice with the choice activity (E15-006) and retrieval with the retrieval card (E15-007).
+// later is an activity type that the player does not show in M1. The contract has the player say that it comes later,
+// and the learner can go on, so that entry stays a placeholder.
 import type { ComponentType } from "react";
 import type { PromptText } from "../../../../contracts/ui/components";
 import type { LessonActivity } from "../../api/client";

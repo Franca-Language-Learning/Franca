@@ -6,9 +6,9 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   // Added to the accessible name of a link that opens in a new tab, in brackets after the link's text.
   "control.opens_in_new_tab": "in a new tab",
 
-  // The names of interface elements (catalogue_ui_element). A pack names them in its ui.yaml, which the API gives in
-  // InterfaceText.elementNames. The message key is "element." and the element key. The English here is used when the
-  // pack's interface text cannot be loaded (story E13-011).
+  // The names of interface elements (catalogue_ui_element). A pack has their names in its ui.yaml, and the API gives
+  // them in InterfaceText.elementNames. The message key is "element." and the element key. The English here is used
+  // when the pack's interface text cannot be loaded (story E13-011).
   "element.step_warm_up": "Warm-up",
   "element.step_input": "Input",
   "element.step_notice": "Notice",

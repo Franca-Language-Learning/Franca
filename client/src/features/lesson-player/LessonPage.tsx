@@ -27,8 +27,9 @@ import "./lesson-page.css";
 
 export type LessonMode = LessonPlayerProps["mode"];
 
-/** Why the learner's place is not being saved: the routes are not built yet (501), or a save failed. */
-type SaveProblem = "not_available" | "failed" | null;
+/** Why the learner's place is not being saved. not_available: the routes answer 501 because they are not built yet.
+ * not_started: the run could not be started for another reason. failed: an activity could not be marked done. */
+type SaveProblem = "not_available" | "not_started" | "failed" | null;
 
 const LANGUAGE_CODE = /^[a-z]{2,3}$/;
 
@@ -37,8 +38,20 @@ function retryLostConnections(failures: number, error: unknown): boolean {
   return !(error instanceof ApiError) && failures < 2;
 }
 
-function saveProblemOf(error: unknown): SaveProblem {
-  return isNotBuiltYet(error) ? "not_available" : "failed";
+function startProblemOf(error: unknown): SaveProblem {
+  return isNotBuiltYet(error) ? "not_available" : "not_started";
+}
+
+const SAVE_PROBLEM_TEXT = {
+  not_available: "lesson.saving_not_available",
+  not_started: "lesson.saving_not_started",
+  failed: "lesson.saving_failed",
+} as const;
+
+/** The text of the dialog for Stop. With a run, the activities saved before the problem are kept. */
+function stopTextKey(problem: NonNullable<SaveProblem>, hasRun: boolean) {
+  if (hasRun) return "lesson.stop_behind_body";
+  return problem === "not_available" ? "lesson.stop_unsaved_body" : "lesson.stop_not_started_body";
 }
 
 function now(): string {
@@ -67,8 +80,7 @@ function PageFrame({ catalogue, enMarks, englishSwitch, children }: { catalogue:
 function SaveStatus({ problem }: { problem: SaveProblem }) {
   return (
     <p role="status" className="lesson-page__status">
-      {problem === "not_available" && <Text {...pageText("lesson.saving_not_available")} kind="sentence" />}
-      {problem === "failed" && <Text {...pageText("lesson.saving_failed")} kind="sentence" />}
+      {problem && <Text {...pageText(SAVE_PROBLEM_TEXT[problem])} kind="sentence" />}
     </p>
   );
 }
@@ -104,19 +116,58 @@ function LessonEnd({ title, lang, steps, onSelectStep, focusOnArrival }: { title
   );
 }
 
-/** The dialog for Stop when the learner's place is not saved, so that leaving loses it. */
-function StopUnsavedDialog({ isOpen, onClose, onStop }: { isOpen: boolean; onClose: () => void; onStop: () => void }) {
+/** The dialog for Stop when the learner's place is not saved, so that leaving loses it or part of it. */
+function StopUnsavedDialog({ problem, hasRun, onClose, onStop }: { problem: SaveProblem; hasRun: boolean; onClose: () => void; onStop: () => void }) {
   return (
-    <Dialog title={pageText("lesson.stop_unsaved_title")} isOpen={isOpen} onClose={onClose} role="alertdialog">
-      <p>
-        <Text {...pageText("lesson.stop_unsaved_body")} kind="sentence" />
-      </p>
+    <Dialog title={pageText("lesson.stop_unsaved_title")} isOpen={problem !== null} onClose={onClose} role="alertdialog">
+      <p>{problem && <Text {...pageText(stopTextKey(problem, hasRun))} kind="sentence" />}</p>
       <Cluster gap="s" justify="end">
         <Button label={pageText("lesson.back_to_lesson")} variant="secondary" onPress={onClose} />
         <Button label={pageText("lesson.stop_anyway")} variant="outline" onPress={onStop} />
       </Cluster>
     </Dialog>
   );
+}
+
+/**
+ * Marks the activities the learner goes on from as done in the run. An activity that is saved, or on its way, is not
+ * sent again. A save that fails on a lost connection is tried twice more. An activity whose save failed is sent again
+ * with the next one, and the message about it is removed when the saves have caught up. After a 501 nothing more is
+ * sent, because the route is not built.
+ */
+function useActivitySaves(run: LessonRun | null, startProblem: SaveProblem) {
+  const [problem, setProblem] = useState<SaveProblem>(startProblem);
+  const saved = useRef<Set<string>>(new Set(run?.activities.filter((state) => state.done).map((state) => state.activityId)));
+  const unsaved = useRef(new Set<string>());
+  const sending = useRef(new Set<string>());
+  const notBuilt = useRef(false);
+  const markDone = useMutation({
+    mutationFn: ({ runUuid, activityId }: { runUuid: string; activityId: string }) => completeActivity(runUuid, activityId, now()),
+    retry: retryLostConnections,
+  });
+
+  const save = (activityId: string) => {
+    if (!run || notBuilt.current) return;
+    if (!saved.current.has(activityId)) unsaved.current.add(activityId);
+    for (const id of unsaved.current) {
+      if (sending.current.has(id)) continue;
+      sending.current.add(id);
+      markDone.mutateAsync({ runUuid: run.runUuid, activityId: id }).then(
+        () => {
+          sending.current.delete(id);
+          unsaved.current.delete(id);
+          saved.current.add(id);
+          if (unsaved.current.size === 0) setProblem((before) => (before === "failed" ? null : before));
+        },
+        (error: unknown) => {
+          sending.current.delete(id);
+          if (isNotBuiltYet(error)) notBuilt.current = true;
+          setProblem(isNotBuiltYet(error) ? "not_available" : "failed");
+        },
+      );
+    }
+  };
+  return { problem, save };
 }
 
 interface LessonRunViewProps {
@@ -131,16 +182,17 @@ interface LessonRunViewProps {
 
 /**
  * The lesson in the player. The learner's place is kept in the page, so that it is not lost when a save fails or the
- * routes that save it answer 501. When a run is saved, each activity the learner goes on from is marked done in it.
+ * routes that save it answer 501. When there is a run, the activities the learner goes on from are marked done in it.
  */
 function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewProps) {
   const navigate = useNavigate();
   const activities: PlacedActivity[] = useMemo(() => flatten(lesson), [lesson]);
   const [index, setIndex] = useState(() => startIndex(activities, run));
   const [done, setDone] = useState<ReadonlySet<string>>(() => new Set(run?.activities.filter((state) => state.done).map((state) => state.activityId)));
-  const [saveProblem, setSaveProblem] = useState<SaveProblem>(startProblem);
+  const { problem: saveProblem, save } = useActivitySaves(run, startProblem);
   const [arrivedAtEnd, setArrivedAtEnd] = useState(false);
-  const [askingToStop, setAskingToStop] = useState(false);
+  // The problem at the moment Stop was pressed, so that the dialog stays open if a save catches up meanwhile.
+  const [stopProblem, setStopProblem] = useState<SaveProblem>(null);
   const [leftTheEnd, setLeftTheEnd] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -151,11 +203,6 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
     setLeftTheEnd(false);
     frame.current?.querySelector<HTMLElement>(".lesson-player__step")?.focus();
   }, [leftTheEnd]);
-  const markDone = useMutation({
-    mutationFn: ({ runUuid, activityId }: { runUuid: string; activityId: string }) => completeActivity(runUuid, activityId, now()),
-    onError: (error) => setSaveProblem(saveProblemOf(error)),
-  });
-
   const steps: StepNavItem[] = stepStates(activities, index, done).map(({ step, state }) => ({
     step,
     state,
@@ -168,7 +215,7 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
     setIndex(first);
   };
   const goHome = () => void navigate({ to: "/" });
-  const stop = () => (run && saveProblem === null ? goHome() : setAskingToStop(true));
+  const stop = () => (saveProblem === null ? goHome() : setStopProblem(saveProblem));
 
   const current = activities[index];
   if (!current) {
@@ -182,7 +229,7 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
   const goOn = () => {
     const activityId = current.activity.id;
     setDone((before) => new Set(before).add(activityId));
-    if (run) markDone.mutate({ runUuid: run.runUuid, activityId });
+    save(activityId);
     if (index + 1 === activities.length) setArrivedAtEnd(true);
     setIndex(index + 1);
   };
@@ -202,9 +249,15 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
       >
         <SaveStatus problem={saveProblem} />
         <ActivityView key={current.activity.id} activity={current.activity} lang={lang} />
-        {index > 0 && <Button label={pageText("lesson.previous_activity")} variant="quiet" onPress={() => setIndex(index - 1)} />}
       </LessonPlayer>
-      <StopUnsavedDialog isOpen={askingToStop} onClose={() => setAskingToStop(false)} onStop={goHome} />
+      {/* The contract has no way back by one activity, so the button is after the player, and comes after Continue in
+          the Tab order. A learner who has answered reaches Continue first. */}
+      {index > 0 && (
+        <div className="lesson-page__back">
+          <Button label={pageText("lesson.previous_activity")} variant="quiet" onPress={() => setIndex(index - 1)} />
+        </div>
+      )}
+      <StopUnsavedDialog problem={stopProblem} hasRun={run !== null} onClose={() => setStopProblem(null)} onStop={goHome} />
     </div>
   );
 }
@@ -213,7 +266,7 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
 function MessagePage({ children }: { children: ReactNode }) {
   return (
     <main className="lesson-page">
-      <h1>Lesson</h1>
+      <h1>{pageTextEnglish("lesson.page_name")}</h1>
       {children}
     </main>
   );
@@ -251,9 +304,7 @@ export function LessonPage({ language, lessonKey, mode }: LessonPageProps) {
   const run = useQuery({
     queryKey: ["lesson-run", runUuid],
     queryFn: () => startLessonRun(language, lessonKey, { runUuid, mode, deviceKind: deviceKind(globalThis.innerWidth), startedAt: now() }),
-    // The start waits for the other requests. A browser that has no anti-forgery cookie yet gets a new one with each
-    // answer, so a start sent while other answers are on their way can have a token that has just been replaced.
-    enabled: lesson.isSuccess && !interfaceText.isPending && !preferences.isPending,
+    enabled: lesson.isSuccess,
     // The run is started once for the page. Its state after that is kept in the page.
     retry: retryLostConnections,
     staleTime: Number.POSITIVE_INFINITY,
@@ -274,8 +325,9 @@ export function LessonPage({ language, lessonKey, mode }: LessonPageProps) {
   if (isNotSignedIn(lesson.error)) {
     return (
       <MessagePage>
+        <p>{pageTextEnglish("lesson.not_signed_in")}</p>
         <p>
-          You are not signed in. <RouterLink to="/sign-in">Sign in</RouterLink>, then open this lesson again.
+          <RouterLink to="/sign-in">{pageTextEnglish("lesson.sign_in")}</RouterLink>
         </p>
       </MessagePage>
     );
@@ -300,7 +352,7 @@ export function LessonPage({ language, lessonKey, mode }: LessonPageProps) {
   const lang = langTag(language);
   return (
     <PageFrame catalogue={lessonCatalogue(lang, interfaceText.data)} enMarks={preferences.data?.enMarks ?? "everywhere"} englishSwitch={preferences.data?.englishSwitch ?? false}>
-      <LessonRunView lesson={lesson.data} run={run.data ?? null} startProblem={run.isError ? saveProblemOf(run.error) : null} mode={mode} lang={lang} />
+      <LessonRunView lesson={lesson.data} run={run.data ?? null} startProblem={run.isError ? startProblemOf(run.error) : null} mode={mode} lang={lang} />
     </PageFrame>
   );
 }

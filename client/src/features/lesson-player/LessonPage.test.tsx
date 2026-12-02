@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { delay, HttpResponse, http } from "msw";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { AppRoot } from "../../AppRoot";
 import type { InterfaceText } from "../../api/client";
 import { server } from "../../mocks/server";
@@ -9,6 +9,8 @@ import { expectNoAxeViolations } from "../../testing/axe";
 
 const LESSON_PATH = "/courses/fx/lessons/fx:lesson:a1-u05-l03";
 const NOT_BUILT = () => HttpResponse.json({ detail: "Not built yet: story E06-001" }, { status: 501 });
+const DONE_ROUTE = "*/api/v1/lesson-runs/:runUuid/activities/:activityId/done";
+const SAVE_FAILED = "Your place in the lesson could not be saved. You can go on, and saving is tried again when you go to the next activity.";
 
 afterEach(() => server.events.removeAllListeners());
 
@@ -57,6 +59,26 @@ describe("the lesson player", () => {
     });
   });
 
+  it("starts the run without waiting for the interface text and the preferences", async () => {
+    // With an anti-forgery cookie in the browser, the API client has no answers to wait for before the start.
+    document.cookie = "franca_csrf=test-token; path=/";
+    onTestFinished(() => {
+      document.cookie = "franca_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    });
+    const saves = recordSaves();
+    let preferencesAnswered = false;
+    server.use(
+      http.get("*/api/v1/me/preferences", async () => {
+        await delay(150);
+        preferencesAnswered = true;
+        return NOT_BUILT();
+      }),
+    );
+    render(<AppRoot initialPath={LESSON_PATH} />);
+    await waitFor(() => expect(saves.starts).toHaveLength(1));
+    expect(preferencesAnswered).toBe(false);
+  });
+
   it("marks the activity done and goes to the next one with Continue, and moves focus to the step heading", async () => {
     const user = userEvent.setup();
     const saves = recordSaves();
@@ -77,6 +99,30 @@ describe("the lesson player", () => {
     await user.click(screen.getByRole("button", { name: "Previous activity" }));
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 1 of 6");
     expect(screen.queryByRole("button", { name: "Previous activity" })).not.toBeInTheDocument();
+  });
+
+  it("saves an activity once when the learner goes back to it and presses Continue again", async () => {
+    const user = userEvent.setup();
+    const saves = recordSaves();
+    await openLesson();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "Previous activity" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(saves.done).toHaveLength(2));
+    await delay(50);
+    expect(saves.done.map((save) => save.activityId)).toEqual(["fill-gap", "choose-sentence"]);
+  });
+
+  it("saves each activity once when Continue is pressed twice in quick succession", async () => {
+    const user = userEvent.setup();
+    const saves = recordSaves();
+    await openLesson();
+    await user.dblClick(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(saves.done.length).toBeGreaterThan(0));
+    await delay(50);
+    const ids = saves.done.map((save) => save.activityId);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("opens the first activity of a step chosen in the step navigation", async () => {
@@ -152,22 +198,75 @@ describe("the lesson player while saving is not available", () => {
 
   it("keeps the learner's place when an activity cannot be marked done", async () => {
     const user = userEvent.setup();
-    server.use(http.put("*/api/v1/lesson-runs/:runUuid/activities/:activityId/done", NOT_BUILT));
+    const saves = recordSaves();
+    server.use(http.put(DONE_ROUTE, NOT_BUILT));
     await openLesson();
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText(/^Saving is not available yet/)).toBeInTheDocument();
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 4 of 6");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 5 of 6");
+    // The route is not built, so nothing more is sent to it.
+    await delay(50);
+    expect(saves.done).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(screen.getByRole("alertdialog", { name: "Your place is not saved" })).toHaveTextContent("If you stop now, you go on from an earlier activity next time.");
   });
 
-  it("says that the place could not be saved after another failure", async () => {
+  it("says that the place could not be saved after another failure, and sends the activity again with the next one", async () => {
     const user = userEvent.setup();
-    server.use(http.put("*/api/v1/lesson-runs/:runUuid/activities/:activityId/done", () => HttpResponse.json({ detail: "" }, { status: 500 })));
+    const saves = recordSaves();
+    let failures = 1;
+    server.use(
+      http.put(DONE_ROUTE, () => {
+        if (failures === 0) return new HttpResponse(null, { status: 204 });
+        failures -= 1;
+        return HttpResponse.json({ detail: "" }, { status: 500 });
+      }),
+    );
     await openLesson();
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Your place in the lesson could not be saved. You can go on with the lesson. Reload the page to try again.")).toBeInTheDocument();
+    expect(await screen.findByText(SAVE_FAILED)).toBeInTheDocument();
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 4 of 6");
+
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Your place is not saved" });
+    expect(dialog).toHaveTextContent("If you stop now, you go on from an earlier activity next time.");
+    await user.click(within(dialog).getByRole("button", { name: "Go back to the lesson" }));
+
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByText(SAVE_FAILED)).not.toBeInTheDocument());
+    expect(saves.done.map((save) => save.activityId)).toEqual(["fill-gap", "fill-gap", "choose-sentence"]);
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Franca" })).toBeInTheDocument();
+  });
+
+  it("tries a save again after a lost connection, with no message when it then works", async () => {
+    const user = userEvent.setup();
+    const saves = recordSaves();
+    let lost = 1;
+    server.use(
+      http.put(DONE_ROUTE, () => {
+        if (lost === 0) return new HttpResponse(null, { status: 204 });
+        lost -= 1;
+        return HttpResponse.error();
+      }),
+    );
+    await openLesson();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(saves.done).toHaveLength(2), { timeout: 3000 });
+    expect(screen.queryByText(SAVE_FAILED)).not.toBeInTheDocument();
+  });
+
+  it("says that the place is not kept when the run could not be started, and that a reload tries again", async () => {
+    const user = userEvent.setup();
+    server.use(http.post("*/api/v1/courses/:language/lessons/:lessonKey/runs", () => HttpResponse.json({ detail: "" }, { status: 500 })));
+    await openLesson();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Your place in the lesson could not be saved. You can do the lesson, but your place in it is not kept when you leave. Reload the page to try again.",
+    );
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(screen.getByRole("alertdialog", { name: "Your place is not saved" })).toHaveTextContent("If you stop now, you lose your place in this lesson.");
   });
 
   it("asks before stopping, because the place is not kept, and goes back to the lesson or home", async () => {
@@ -177,6 +276,7 @@ describe("the lesson player while saving is not available", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(screen.getByRole("button", { name: "Stop" }));
     const dialog = screen.getByRole("alertdialog", { name: "Your place is not saved" });
+    expect(dialog).toHaveTextContent("If you stop now, you start this lesson from the beginning next time.");
     await expectNoAxeViolations(document.body);
     await user.click(within(dialog).getByRole("button", { name: "Go back to the lesson" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -235,7 +335,7 @@ describe("the interface text of the lesson player", () => {
 });
 
 describe("the lesson player with the keyboard", () => {
-  it("reaches Stop, the steps and Continue with Tab, and goes on with Enter", async () => {
+  it("reaches Stop, the steps, Continue and then Previous activity with Tab, and goes on with Enter", async () => {
     const user = userEvent.setup();
     await openLesson();
     const reached: string[] = [];
@@ -243,9 +343,9 @@ describe("the lesson player with the keyboard", () => {
       await user.tab();
       reached.push(document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "");
     }
-    for (const name of ["Stop", "Input (done)", "Notice (done)", "Practise", "Your turn", "Previous activity", "Continue"]) {
-      expect(reached).toContain(name);
-    }
+    const order = ["Stop", "Input (done)", "Notice (done)", "Practise", "Your turn", "Continue", "Previous activity"].map((name) => reached.indexOf(name));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
     screen.getByRole("button", { name: "Continue" }).focus();
     await user.keyboard("{Enter}");
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 4 of 6");
@@ -257,6 +357,8 @@ describe("a lesson that cannot be opened", () => {
   it("asks the learner to sign in when nobody is signed in", async () => {
     server.use(http.get("*/api/v1/courses/:language/lessons/:lessonKey", () => new HttpResponse(null, { status: 401 })));
     await openLesson();
+    expect(screen.getByRole("heading", { level: 1, name: "Lesson" })).toBeInTheDocument();
+    expect(screen.getByText("You are not signed in. Sign in, then open this lesson again.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
   });
 

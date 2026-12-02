@@ -4,19 +4,27 @@ import type { MessageCatalogue } from "../../components/messages";
 
 // The English interface text of the lesson page (story E15-001), by message key. A pack can give the text in the course
 // language in InterfaceText.messages, under the same keys. The text follows the writing rules in the language-standard
-// skill, and an independent agent reviews it. Story E13-011 moves it into the English catalogue.
+// skill, and an independent agent reviews it. It is moved into the English catalogue in story E13-011.
 
 export const LESSON_PAGE_ENGLISH = {
   "lesson.page_name": "Lesson",
   "lesson.loading": "Loading the lesson…",
   "lesson.not_found": "There is no such lesson in your courses. Check the address, or go back to the home page.",
   "lesson.not_loaded": "The lesson could not be loaded. Reload the page to try again.",
+  "lesson.not_signed_in": "You are not signed in. Sign in, then open this lesson again.",
+  "lesson.sign_in": "Sign in",
   "lesson.saving_not_available":
     "Saving is not available yet in this version of Franca. You can do the lesson, but your place in it is not kept when you leave.",
-  "lesson.saving_failed": "Your place in the lesson could not be saved. You can go on with the lesson. Reload the page to try again.",
+  "lesson.saving_not_started":
+    "Your place in the lesson could not be saved. You can do the lesson, but your place in it is not kept when you leave. Reload the page to try again.",
+  "lesson.saving_failed": "Your place in the lesson could not be saved. You can go on, and saving is tried again when you go to the next activity.",
   "lesson.previous_activity": "Previous activity",
   "lesson.stop_unsaved_title": "Your place is not saved",
+  // The text of the dialog for Stop. Which one is shown depends on whether there is a run and why the place is not
+  // saved (stopTextKey in LessonPage.tsx).
   "lesson.stop_unsaved_body": "If you stop now, you start this lesson from the beginning next time.",
+  "lesson.stop_not_started_body": "If you stop now, you lose your place in this lesson.",
+  "lesson.stop_behind_body": "If you stop now, you go on from an earlier activity next time.",
   "lesson.stop_anyway": "Stop anyway",
   "lesson.back_to_lesson": "Go back to the lesson",
   "lesson.end_body": "The summary of the lesson is not in Franca yet.",

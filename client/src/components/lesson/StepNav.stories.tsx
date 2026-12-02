@@ -3,7 +3,7 @@ import type { StepNavItem } from "../../../../contracts/ui/components";
 import { inLanguage, storyText } from "../stories/languages";
 import { StepNav } from "./StepNav";
 
-/** The steps of a lesson with two done, one current and one to do. The step names are faded, as on every lesson screen. */
+/** The steps of a lesson with two done, one current and one to do. The step names are faded, as on the lesson screens. */
 const STORY_STEPS: readonly StepNavItem[] = [
   { step: "input", state: "done", label: storyText("element.step_input", "faded") },
   { step: "notice", state: "done", label: storyText("element.step_notice", "faded") },

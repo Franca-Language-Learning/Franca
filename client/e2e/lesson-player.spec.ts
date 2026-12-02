@@ -45,6 +45,31 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+/** Presses Tab until the locator has focus. */
+async function tabTo(page: Page, locator: Locator) {
+  for (let press = 0; press < 30; press += 1) {
+    if (await locator.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("Tab did not reach the control in 30 presses");
+}
+
+/** The names of the elements that get focus with each press of the key, until focus leaves the page. */
+async function focusPass(page: Page, key: "Tab" | "Shift+Tab"): Promise<string[]> {
+  const names: string[] = [];
+  for (let press = 0; press < 40; press += 1) {
+    await page.keyboard.press(key);
+    const name = await page.evaluate(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body) return null;
+      return active.getAttribute("aria-label") || active.textContent?.trim() || active.closest("label")?.textContent?.trim() || active.tagName;
+    });
+    if (name === null) return names;
+    names.push(name);
+  }
+  throw new Error(`Focus was still in the page after 40 presses of ${key}: ${names.join(", ")}`);
+}
+
 const computed = (locator: Locator, property: string) => locator.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
 
 test.describe("while the server cannot save runs yet", () => {
@@ -76,6 +101,34 @@ test.describe("while the server cannot save runs yet", () => {
     await expect(dialog).toBeHidden();
     await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 2 of 6");
   });
+
+  test("asks before stopping when Stop is pressed with the keyboard, keeps focus in the question, and gives it back to Stop", async ({ page }) => {
+    await answerLesson(page);
+    await page.goto(LESSON_PATH);
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 1 of 6");
+    const stop = page.getByRole("button", { name: "Stop" });
+    await tabTo(page, stop);
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog", { name: "Your place is not saved" });
+    await expect(dialog).toBeVisible();
+    const inDialog: boolean[] = [];
+    for (let press = 0; press < 4; press += 1) {
+      await page.keyboard.press("Tab");
+      inDialog.push(await dialog.evaluate((element) => element.contains(document.activeElement)));
+    }
+    expect(inDialog).toEqual([true, true, true, true]);
+
+    await tabTo(page, dialog.getByRole("button", { name: "Go back to the lesson" }));
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(stop).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await tabTo(page, dialog.getByRole("button", { name: "Stop anyway" }));
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL("/");
+  });
 });
 
 test.describe("with a saved run", () => {
@@ -94,7 +147,8 @@ test.describe("with a saved run", () => {
       await page.keyboard.press("Tab");
       reached.push(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ""));
     }
-    expect(reached).toEqual(expect.arrayContaining(["Stop", "Input (done)", "Notice (done)", "Practise", "Your turn", "Previous activity", "Continue"]));
+    expect(reached).toEqual(expect.arrayContaining(["Stop", "Input (done)", "Notice (done)", "Practise", "Your turn", "Continue"]));
+    expect(reached).not.toContain("Previous activity");
     const button = page.getByRole("button", { name: "Continue" });
     await expect(button).toBeFocused();
     expect(await computed(button, "outline-style")).toBe("solid");
@@ -113,6 +167,18 @@ test.describe("with a saved run", () => {
     await page.getByRole("button", { name: "Stop" }).focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL("/");
+  });
+
+  test("lets Tab and Shift+Tab go through the page and out of it, with Continue before Previous activity", async ({ page }) => {
+    await openResumedLesson(page);
+    const forward = await focusPass(page, "Tab");
+    const controls = ["Stop", "Input (done)", "Notice (done)", "Practise", "Your turn", "Continue", "Previous activity"].map((name) => forward.indexOf(name));
+    expect(controls).not.toContain(-1);
+    expect(controls).toEqual([...controls].sort((a, b) => a - b));
+    expect(new Set(forward).size).toBe(forward.length);
+    // Going back, Chromium can go round the page once more before focus leaves it.
+    const backward = await focusPass(page, "Shift+Tab");
+    expect(backward.slice(0, forward.length)).toEqual([...forward].reverse());
   });
 
   for (const width of [320, 768, 1440]) {

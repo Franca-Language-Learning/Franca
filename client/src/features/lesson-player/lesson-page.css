@@ -24,6 +24,11 @@
   margin: 0;
 }
 
+/* The way back by one activity, under the player. */
+.lesson-page__back {
+  margin-block-start: var(--space-s);
+}
+
 .lesson-page__end {
   display: flex;
   flex-direction: column;
