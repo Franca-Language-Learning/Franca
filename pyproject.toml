@@ -10,5 +10,8 @@ exclude = ["speech"]
 # and packages are installed from built wheels only, so no package runs its own build code.
 exclude-newer = "7 days"
 no-build = true
+# spaCy lists setuptools as a dependency, but uses it only to package pipelines, which Franca does not do. Its
+# distutils-precedence.pth would be a start-up file (tools/check-startup-files.sh), so it is not installed.
+exclude-dependencies = ["setuptools"]
 # Pinned, because tools/startup-files-allowed.txt has the hash of the _virtualenv.py that this uv writes.
 required-version = "==0.11.32" # renovate: datasource=github-releases depName=astral-sh/uv

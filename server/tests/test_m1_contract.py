@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from catalogue_fixture_pack import FIXTURE, load_pack
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
@@ -22,7 +23,6 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from api_calls import BODIES, PATHS, call, client_for, operations, sign_in, signed_in_client
-from catalogue.catalogue_fixture_pack import FIXTURE, load_pack
 from franca import identity
 from franca.api import create_app
 from franca.platform import db

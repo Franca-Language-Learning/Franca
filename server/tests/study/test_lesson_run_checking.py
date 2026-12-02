@@ -30,11 +30,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from catalogue_fixture_pack import FIXTURE, load_pack
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from api_calls import client_for, sign_in
-from catalogue.catalogue_fixture_pack import FIXTURE, load_pack
 from conftest import FrancaTestClient
 from franca import memory
 

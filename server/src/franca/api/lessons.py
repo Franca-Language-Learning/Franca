@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, st
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from franca import catalogue, study
+from franca import checking, study
 from franca.api import examples
 from franca.api.catalogue import open_course_or_404
 from franca.api.course_types import (
@@ -41,13 +41,15 @@ from franca.api.dependencies import NOT_SIGNED_IN, Db, SignedIn
 from franca.api.exercises import AnswerFields, Help, ResultFields
 from franca.api.lesson_runs import (
     ANSWER_RUNG,
+    CheckingTools,
     Graded,
     Marker,
     RunLesson,
     SavedResponse,
-    answer_checker,
     attempt_item,
     card_targets,
+    checking_tools,
+    feedback_of,
     open_run_lesson,
     refuse,
     replayed_cards,
@@ -244,7 +246,7 @@ class LessonSummary(BaseModel):
 
 Signer = Annotated[MediaLinks, Depends(media_links)]
 Keys = Annotated[RecallKeys, Depends(recall_keys)]
-Checker = Annotated[catalogue.AnswerChecker, Depends(answer_checker)]
+Checker = Annotated[CheckingTools, Depends(checking_tools)]
 
 
 def no_content_conflict() -> Response:
@@ -442,9 +444,10 @@ def lesson_router() -> APIRouter:
         answer sent again by the same learner with the same UUID gives the same result. An answer UUID that belongs to
         another learner, or that was saved with different content, is answered with 409 and no content. Stories
         E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003."""
-        # Answers are checked by franca.checking (story E07-001), which gives a verdict for each gap and no error
-        # types, so feedback is empty and no checking_feedback row is written until story E07-002. The checker is given
-        # the learner's typo and accent setting and the other forms of the activity's words (story E06-012, Marker).
+        # Answers are checked by franca.checking (story E07-001), which gives a verdict for each gap and names the
+        # errors of a wrong or almost answer (story E07-002). The errors are the feedback, and they are saved as rows of
+        # checking_feedback. The checker is given the learner's typo and accent setting and the other forms of the
+        # activity's words (story E06-012, Marker).
         # The answer UUID is looked up before the run, so that another learner's UUID gets 409 whichever run it names,
         # and a new answer to another learner's run gets 404. An answer sent again is not saved again: its result is
         # worked out from what was saved when it was first given (Marker.mark_again), with the saved verdict.
@@ -486,6 +489,9 @@ def lesson_router() -> APIRouter:
                 marks = study.AttemptMarks(row.activity_type, item_id, direction, marked.is_correct, marked.help_steps)
                 try:
                     attempt_id = study.save_attempt(db, given, marks)
+                    rule_keys = {key for finding in marked.feedback for key in (finding.rule_key, finding.step_key) if key is not None}
+                    item_ids = {key: found for key in rule_keys if (found := lesson.course.item_id(key)) is not None}
+                    checking.save_feedback(db, attempt_id, marked.feedback, item_ids)
                 except study.AttemptUuidTaken:
                     # Another request with the same UUID saved the answer after this request looked for it, so the
                     # answer is treated as sent again.
@@ -499,6 +505,9 @@ def lesson_router() -> APIRouter:
                         scheduled = schedule_cards(db, run, targets, attempt_id, graded, now)
                     if marked.verdict == "correct" or body.helpRung >= ANSWER_RUNG:
                         study.mark_done(db, run.session_id, row.item_id, given.answered_at)
+            feedback = marked.feedback
+            if saved is not None:
+                feedback = checking.saved_feedback(db, saved.attempt_id)
             if saved is not None and marked.is_correct is not None:
                 graded = Graded(marked.is_correct, body.helpRung, body.inputMode, latency_ms, given.answered_at)
                 scheduled = replayed_cards(db, run, targets, saved.attempt_id, graded)
@@ -508,7 +517,7 @@ def lesson_router() -> APIRouter:
                 slots=marked.slots,
                 choices=marked.choices,
                 steps=marked.steps,
-                feedback=[],
+                feedback=[feedback_of(finding) for finding in feedback],
                 ladder=marked.ladder,
                 scheduled=scheduled,
             )

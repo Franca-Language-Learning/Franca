@@ -30,9 +30,13 @@ listed.
      franca.checking (story E07-001), and build_pack takes another one as an argument for the tests. The answer tests
      are run with the lenient tolerance, because almost in an answer test means a typo or an accent slip
      (contracts/pack/lesson.schema.json). The item's other forms, which make a typo wrong, are the lemmas, texts and
-     forms of the words and chunks in the activity's items and production targets. The checker names no error type
-     for a wrong answer until story E07-002, so the expected error type cannot be compared. The build goes on, and the
-     test is listed as error-type-not-checked.
+     forms of the words and chunks in the activity's items and production targets. The checker is given a GapContext
+     (story E07-002), so that it names the error type of a wrong answer: the parser of the pack's language, the checker
+     rules of the grammar points in the activity's grammar and items, and the text around the gap, with the other gaps
+     filled in with their preferred answers. When the checker names no error type, the expected one cannot be
+     compared. The build goes on, and the test is listed as error-type-not-checked.
+   - unreadable-checker-rule: a checker rule in a grammar file whose match cannot be read, or whose step is not a step of
+     a rule of the grammar point (franca.checking.pack_rules). The place is the field.
    - not-a-number: a number written as .nan, or as .inf where a schema has no limit. NaN passes the schemas, because no
      comparison with NaN is true. JSON has no NaN and no infinity, so they cannot be written to the pack file.
    - answer-in-recall-card: a recall card (a retrieval_card with direction recall) whose id or prompt in the course
@@ -127,7 +131,19 @@ from types import ModuleType
 from typing import Any, Protocol, cast
 
 from franca.catalogue.rule_cards import render_markdown
-from franca.checking import Accepted, AnswerChecker, Tolerance, check_answer
+from franca.checking import (
+    Accepted,
+    AnswerChecker,
+    CheckerRule,
+    CheckerRuleError,
+    GapContext,
+    Parser,
+    Tolerance,
+    check_answer,
+    checker_rules,
+    parser_for,
+    text_around,
+)
 from franca.platform import iso, utc_now
 
 PACK_FORMAT = 1
@@ -430,19 +446,29 @@ def shown(value: str | None) -> str:
     return value if value is not None and PRINTABLE_DETAIL.fullmatch(value) else "?"
 
 
-def run_answer_tests(
-    path: str,
-    document: dict[str, Any],
-    varieties: set[str],
-    forms: dict[str, list[str]],
-    checker: AnswerChecker,
-    results: AnswerTestResults,
-) -> None:
+@dataclass(frozen=True)
+class AnswerTestTools:
+    """What the answer tests are run with: the checker, the parser of the pack's language, the checker rules of each
+    grammar point, and the forms of each word and chunk."""
+
+    checker: AnswerChecker
+    parse: Parser
+    rules: dict[str, tuple[CheckerRule, ...]]
+    forms: dict[str, list[str]]
+
+
+def run_answer_tests(path: str, document: dict[str, Any], varieties: set[str], tools: AnswerTestTools, results: AnswerTestResults) -> None:
     for index, activity in enumerate(document["activities"]):
         item = item_at(document, path, ("activities", index))
         answers = {answer.get("slot", 0): answer for answer in activity.get("answers", [])}
         keys = [*activity.get("items", []), *activity.get("production_targets", [])]
-        other_forms = {text for key in keys for text in forms.get(key, [])}
+        other_forms = {text for key in keys for text in tools.forms.get(key, [])}
+        grammar = dict.fromkeys([activity.get("grammar"), *activity.get("items", [])])
+        rules = [rule for key in grammar if isinstance(key, str) for rule in tools.rules.get(key, ())]
+        preferred = {
+            slot: next((entry["text"] for entry in answer["accepted"] if entry.get("preferred")), answer["accepted"][0]["text"])
+            for slot, answer in answers.items()
+        }
         for number, test in enumerate(activity.get("answer_tests", [])):
             place = pointer(("activities", index, "answer_tests", number))
             variety = test.get("variety")
@@ -454,7 +480,11 @@ def run_answer_tests(
                 results.problems.append(Problem(path, "answer-test-without-gap", item, place))
                 continue
             accepted = [Accepted(entry["text"], entry.get("variety")) for entry in answer["accepted"]]
-            verdict = checker(test["text"], accepted, variety, other_forms=other_forms, tolerance=ANSWER_TEST_TOLERANCE)
+            before, after = text_around(activity.get("segments", []), test.get("slot", 0), preferred)
+            context = GapContext(parse=tools.parse, rules=rules, before=before, after=after)
+            verdict = tools.checker(
+                test["text"], accepted, variety, other_forms=other_forms, tolerance=ANSWER_TEST_TOLERANCE, context=context
+            )
             expected_error = test.get("error_type")
             if verdict.verdict != test["expect"]:
                 detail = f"expected {test['expect']}, got {shown(verdict.verdict)}"
@@ -654,8 +684,15 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
     varieties = {variety["code"] for variety in documents["pack.yaml"]["varieties"]}
     written = answer_words(documents)
     closed = closed_class_words(documents)
-    forms = item_forms(documents)
     results = AnswerTestResults(problems=list(licence_problems(documents)))
+    rules: dict[str, tuple[CheckerRule, ...]] = {}
+    for path, document in documents.items():
+        if is_grammar(path):
+            try:
+                rules[document["key"]] = checker_rules(document)
+            except CheckerRuleError as error:
+                results.problems.append(Problem(path, "unreadable-checker-rule", item_of(document), error.place))
+    tools = AnswerTestTools(checker, parser_for(documents["pack.yaml"]["language"]), rules, item_forms(documents))
     for path, document in documents.items():
         results.problems.extend(
             Problem(path, "not-a-number", item_at(document, path, segments), pointer(segments)) for segments in non_finite_numbers(document)
@@ -667,7 +704,7 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
             results.problems.extend(lesson_field_problems(path, document))
             results.problems.extend(gap_problems(path, document, varieties))
             results.problems.extend(hidden_answer_problems(path, document, written, closed))
-            run_answer_tests(path, document, varieties, forms, checker, results)
+            run_answer_tests(path, document, varieties, tools, results)
     return results
 
 
@@ -834,7 +871,7 @@ def main(arguments: Sequence[str]) -> int:
         print(note)
     if built.error_types_not_checked:
         count = len(built.error_types_not_checked)
-        print(f"Expected error types not compared: {count}. The answer checker names no error types until story E07-002.")
+        print(f"Expected error types not compared: {count}. The answer checker named no error type for these answers.")
     print(f"Wrote {built.pack_file}.")
     print(f"Files: {len(built.manifest['files'])}. Pictures left out: {len(built.manifest['left_out'])}.")
     return 0

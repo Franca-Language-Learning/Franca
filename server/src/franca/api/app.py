@@ -20,7 +20,7 @@ from franca.api.health import health_router
 from franca.api.media_links import MediaLinks
 from franca.api.no_store import NoStoreMiddleware
 from franca.api.recall_keys import RecallKeys
-from franca.checking import check_answer
+from franca.checking import check_answer, no_pack_rules, parser_for
 from franca.platform import MediaStore, Settings, leave_out_query_strings, load_settings, make_engine
 
 
@@ -120,6 +120,10 @@ def create_app(settings: Settings | None = None, *, google_transport: Any = None
     # Checks the answers of a lesson run (franca.api.lesson_runs). It is the answer checker of franca.checking (story
     # E07-001), the same one the pack builder uses for its answer tests.
     app.state.answer_checker = check_answer
+    # The parser of each pack language and the checker rules of each pack version, which the answer checker is given
+    # to name the errors of an answer (story E07-002, franca.checking).
+    app.state.answer_parsers = parser_for
+    app.state.checker_rules = no_pack_rules
     # The media files, by their SHA-256 (franca.platform.media_store), which the media routes serve.
     app.state.media_store = MediaStore(Path(settings.media_path))
     app.add_middleware(AntiForgeryMiddleware, secure=settings.cookies_secure)

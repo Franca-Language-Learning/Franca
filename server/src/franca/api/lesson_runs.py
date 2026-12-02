@@ -7,22 +7,30 @@ result of an answer, as in the lesson (decision record 0010). The opaque key is 
 RecallKeys, and a key that maps to no production target of the activity is answered with 404.
 
 Answers are marked by the AnswerChecker in app.state, which is check_answer from franca.checking (story E07-001), the
-one the pack builder uses for its answer tests. It gives a verdict for each gap and no error types, so the feedback of a
-result is empty until story E07-002. The checker is given the learner's typo and accent setting
-(identity_preferences.typo_tolerance, read with franca.identity) and the other forms of the words and chunks that the
-activity uses (Course.other_forms in franca.catalogue), so that a typo that makes another form is wrong (story
-E06-012).
+one the pack builder uses for its answer tests. It gives a verdict for each gap. The checker is given the learner's
+typo and accent setting (identity_preferences.typo_tolerance, read with franca.identity) and the other forms of the
+words and chunks that the activity uses (Course.other_forms in franca.catalogue), so that a typo that makes another
+form is wrong (story E06-012).
+
+The checker is also given a GapContext, so that it names the errors of a wrong or almost answer (story E07-002): the
+parser of the pack's language (app.state.answer_parsers, franca.checking.parser_for), the checker rules of the grammar
+points that the activity practises (app.state.checker_rules, by pack version), and the text before and after the gap,
+with the other gaps filled in with their preferred answers. The errors are the feedback of the result, and they are
+saved as rows of checking_feedback. The word of the accepted answer is given as a suggestion only when the gap's
+answer is shown (SlotResult.expected), so that the feedback does not give the answer away before the answer rung. An
+answer that matched an accepted answer of another variety than the learner's has a note in the feedback that names the
+variety (layer accepted_answer, no error type), after the errors of the gap.
 
 The grade of each card is inferred by franca.memory (story E05-003) and the card is scheduled by franca.memory (story
 E05-002), which writes the row of memory_review_log when the schedule is changed. For an answer that is sent again, the
 result is worked out again from what was saved, so that it is the same result, even when the learner has changed their
 typo and accent setting since. The verdict of the answer is study_attempt.is_correct, the gaps are marked again from
-the saved response (Marker.mark_again), and each card's grade and due time come from the review log as it was when the
-answer was given. In the state of a run, the verdict of the last answer to an activity is study_attempt.is_correct
+the saved response (Marker.mark_again), the feedback is read from checking_feedback, and each card's grade and due time
+come from the review log as it was when the answer was given. In the state of a run, the verdict of the last answer to an activity is study_attempt.is_correct
 (saved_verdict).
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
@@ -35,7 +43,7 @@ from sqlalchemy.orm import Session
 
 from franca import catalogue, checking, identity, memory, study
 from franca.api.catalogue import Activity, Lesson, LessonReader, lesson_content, speaker_of
-from franca.api.course_types import EnglishFirst, MediaRef, ScheduledCard, Verdict
+from franca.api.course_types import EnglishFirst, ErrorType, Feedback, MediaRef, ScheduledCard, Verdict
 from franca.api.exercises import (
     ChoiceContent,
     ChoiceResult,
@@ -55,10 +63,20 @@ from franca.platform import iso
 ANSWER_RUNG = 3
 
 
-def answer_checker(request: Request) -> catalogue.AnswerChecker:
-    """The answer checker that create_app puts in app.state."""
-    checker: catalogue.AnswerChecker = request.app.state.answer_checker
-    return checker
+@dataclass(frozen=True, slots=True)
+class CheckingTools:
+    """What answers are checked with: the answer checker, the parser for each pack language and the checker rules of
+    each pack version, as create_app puts them in app.state."""
+
+    checker: catalogue.AnswerChecker
+    parser_for: checking.ParserFor
+    rules_for: checking.RulesFor
+
+
+def checking_tools(request: Request) -> CheckingTools:
+    """The checking tools that create_app puts in app.state."""
+    state = request.app.state
+    return CheckingTools(state.answer_checker, state.answer_parsers, state.checker_rules)
 
 
 def refuse(detail: str) -> HTTPException:
@@ -94,7 +112,8 @@ class CardTarget:
 
 @dataclass(frozen=True, slots=True)
 class Marked:
-    """The marks of an answer: a verdict for the answer, and a result for each part of it that was answered."""
+    """The marks of an answer: a verdict for the answer, a result for each part of it that was answered, and the
+    remarks on the gaps."""
 
     verdict: Verdict
     slots: list[SlotResult]
@@ -102,6 +121,7 @@ class Marked:
     steps: list[StepResult]
     ladder: Ladder
     help_steps: tuple[study.HelpStep, ...]
+    feedback: list[checking.Finding]
 
     @property
     def is_correct(self) -> bool | None:
@@ -191,7 +211,7 @@ class Marker:
     lesson: RunLesson
     variety_id: int
     tolerance: checking.Tolerance
-    checker: catalogue.AnswerChecker
+    tools: CheckingTools
     signer: MediaLinks
     now: datetime
 
@@ -201,12 +221,12 @@ class Marker:
         connection: Connection,
         lesson: RunLesson,
         run: study.LessonRun,
-        checker: catalogue.AnswerChecker,
+        tools: CheckingTools,
         signer: MediaLinks,
         now: datetime,
     ) -> Marker:
         """The marker for the answers of the run's learner."""
-        return cls(lesson, run.variety_id, identity.typo_tolerance(connection, run.learner_id), checker, signer, now)
+        return cls(lesson, run.variety_id, identity.typo_tolerance(connection, run.learner_id), tools, signer, now)
 
     def mark_again(self, activity_id: str, saved: study.SavedAttempt, targets: list[CardTarget]) -> Marked:
         """The marks of an answer that was saved before, with the verdict it was saved with (study_attempt.is_correct).
@@ -235,12 +255,13 @@ class Marker:
         steps, help_steps = self.mark_steps(payload, response.steps)
         activity_type = self.lesson.course.session.get(catalogue.ActivityType, row.activity_type)
         checked = activity_type is not None and activity_type.auto_graded
+        feedback: list[checking.Finding] = []
         if isinstance(content, ChoiceContent):
             verdict, choices = self.mark_choice(payload, response.choices, checked)
             slots: list[SlotResult] = []
             rungs = list(content.rungs)
         else:
-            verdict, slots = self.mark_gaps(row, content, response.answers, help_rung, checked, targets)
+            verdict, slots, feedback = self.mark_gaps(row, content, response.answers, help_rung, checked, targets)
             choices = []
             rungs = sorted({rung for slot in content.slots for rung in slot.rungs})
         finished = verdict in ("correct", "not_checked") or help_rung >= ANSWER_RUNG
@@ -249,7 +270,7 @@ class Marker:
             # so that the right option is not given while there is more help on the ladder (as for SlotResult.expected).
             choices = [choice for choice in choices if choice.chosen]
         ladder = Ladder(rung=help_rung, next=None if finished else min(rung for rung in [*rungs, ANSWER_RUNG] if rung > help_rung))
-        return Marked(verdict, slots, choices, steps, ladder, help_steps)
+        return Marked(verdict, slots, choices, steps, ladder, help_steps, feedback)
 
     def mark_gaps(
         self,
@@ -259,7 +280,7 @@ class Marker:
         help_rung: int,
         checked: bool,
         targets: list[CardTarget],
-    ) -> tuple[Verdict, list[SlotResult]]:
+    ) -> tuple[Verdict, list[SlotResult], list[checking.Finding]]:
         gaps = [slot.slot for slot in content.slots]
         given = {answer.slot: answer.text for answer in answers}
         if len(given) != len(answers):
@@ -267,22 +288,51 @@ class Marker:
         if not set(given) <= set(gaps):
             raise refuse("no-such-gap")
         if not checked:
-            return "not_checked", [SlotResult(slot=gap, verdict="not_checked", expected=None, expectedAudio=None) for gap in gaps]
+            return "not_checked", [SlotResult(slot=gap, verdict="not_checked", expected=None, expectedAudio=None) for gap in gaps], []
         accepted = self.accepted_answers(row)
         forms = self.lesson.course.other_forms(row.item_id)
-        results = []
+        segments: list[dict[str, Any]] = (row.payload or {}).get("segments", [])
+        fill = {gap: text for gap, options in accepted.items() if (text := preferred(options, self.variety_code)) is not None}
+        results, feedback = [], []
         for gap in gaps:
             options = accepted.get(gap, [])
             text = given.get(gap, "")
             verdict: Verdict = "wrong"
+            found = checking.Verdict("wrong")
             if text.strip() and options:
-                verdict = self.checker(text, options, self.variety_code, other_forms=forms, tolerance=self.tolerance).verdict
+                before, after = checking.text_around(segments, gap, fill)
+                context = replace(self.context, rules=self.activity_rules(row), before=before, after=after)
+                found = self.tools.checker(text, options, self.variety_code, other_forms=forms, tolerance=self.tolerance, context=context)
+                verdict = found.verdict
             show = verdict != "wrong" or help_rung >= ANSWER_RUNG
             expected = preferred(options, self.variety_code) if show else None
             audio = self.recording(content, targets) if expected is not None else None
             results.append(SlotResult(slot=gap, verdict=verdict, expected=expected, expectedAudio=audio))
+            feedback += [replace(finding, slot=gap, suggestion=finding.suggestion if show else None) for finding in found.findings]
+            if found.variety is not None and found.variety in self.variety_names:
+                feedback.append(checking.other_variety_note(gap, self.variety_names[found.variety]))
         right = all(result.verdict in ("correct", "almost") for result in results)
-        return ("correct" if right else "wrong"), results
+        return ("correct" if right else "wrong"), results, feedback
+
+    @cached_property
+    def context(self) -> checking.GapContext:
+        """The context of each gap, with the parser of the pack's language."""
+        return checking.GapContext(parse=self.tools.parser_for(self.lesson.course.pack.language))
+
+    @cached_property
+    def pack_rules(self) -> Mapping[str, Sequence[checking.CheckerRule]]:
+        """The checker rules of the run's pack version, by grammar point key."""
+        course = self.lesson.course
+        return self.tools.rules_for(course.pack.language, course.version.version)
+
+    def activity_rules(self, row: catalogue.Activity) -> tuple[checking.CheckerRule, ...]:
+        """The checker rules of the activity's grammar point and of the grammar points among its items, in that order."""
+        course = self.lesson.course
+        ids = [row.grammar_item_id] if row.grammar_item_id is not None else []
+        ids += [use.item_id for use in course.activity_uses([row.item_id])]
+        keys = course.keys(ids)
+        grammar = dict.fromkeys(keys[item_id] for item_id in ids if item_id in keys)
+        return tuple(rule for key in grammar for rule in self.pack_rules.get(key, ()))
 
     def mark_choice(self, payload: Mapping[str, Any], chosen: list[int], checked: bool) -> tuple[Verdict, list[ChoiceResult]]:
         options: list[dict[str, Any]] = payload.get("options", [])
@@ -341,6 +391,14 @@ class Marker:
     def variety_code(self) -> str | None:
         return self.variety_codes.get(self.variety_id)
 
+    @cached_property
+    def variety_names(self) -> dict[str, str]:
+        """The English names of the pack's varieties, by code."""
+        rows = self.lesson.course.session.execute(
+            select(catalogue.Variety.code, catalogue.Variety.name_en).where(catalogue.Variety.pack_id == self.lesson.course.pack.pack_id)
+        )
+        return {code: name for code, name in rows}
+
     def recording(self, content: TypedContent | RetrievalContent, targets: list[CardTarget]) -> MediaRef | None:
         """The recording of the word of a recall card, which comes with its answer (decision record 0010)."""
         if not isinstance(content, RetrievalContent) or content.direction != "recall":
@@ -362,6 +420,20 @@ def preferred(options: Iterable[catalogue.Accepted], variety: str | None) -> str
     """The preferred answer for the learner's variety: the first accepted answer for any variety or for theirs. The
     accepted answers come with the preferred ones first."""
     return next((option.text for option in options if option.variety is None or option.variety == variety), None)
+
+
+def feedback_of(finding: checking.Finding) -> Feedback:
+    """A remark on an answer as the API gives it."""
+    return Feedback(
+        slot=finding.slot,
+        layer=finding.layer,
+        errorType=cast(ErrorType | None, finding.error_type),
+        message=EnglishFirst(en=finding.message_en, tl=finding.message_tl),
+        span=finding.span,
+        suggestion=finding.suggestion,
+        ruleKey=finding.rule_key,
+        stepKey=finding.step_key,
+    )
 
 
 def english_first(text: object) -> EnglishFirst | None:
