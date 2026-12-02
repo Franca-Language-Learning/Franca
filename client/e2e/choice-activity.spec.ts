@@ -86,7 +86,7 @@ test.describe("the choice activity", () => {
       await second.focus();
       await page.keyboard.press("ArrowUp");
       await page.getByRole("button", { name: "Check" }).click();
-      await expect(page.getByText("Right.", { exact: true })).toBeVisible();
+      await expect(page.getByText("Right", { exact: true })).toBeVisible();
       await expect(first).toBeFocused();
       await expect(first).toHaveAccessibleDescription("Right answer");
       await expectNoAccessibilityViolations(page);

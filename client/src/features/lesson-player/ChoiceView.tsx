@@ -1,6 +1,9 @@
 // The choice activity in the lesson page (story E15-006): choice, true or false, and structured input. The lesson does
 // not say which options are right, so the answer is sent to the server (submitAttempt), and the verdict and the
 // result of each option come back from it. The help ladder comes from getHelp, where a choice has its help as gap 0.
+// Nothing is saved when a rung opens, so the highest rung open and the step by step answers are sent with the next
+// answer, as in TypedActivity.tsx.
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ChoiceActivityOption, EnglishFirstText, HelpLadderProps, HelpRung } from "../../../../contracts/ui/components";
 import { ApiError, type AttemptIn, type AttemptResult, getHelp, type Help, type LessonActivity, submitAttempt } from "../../api/client";
@@ -10,71 +13,85 @@ import { ActivityHeading } from "./ActivityHeading";
 import { pageText } from "./text";
 
 type ChoiceContent = Extract<LessonActivity["content"], { kind: "choice" }>;
+type HelpContent = Help["content"];
+type StepAnswer = NonNullable<AttemptIn["steps"]>[number];
 
 export interface ChoiceViewProps {
   activity: LessonActivity;
   /** The lang attribute of the course language. */
   lang: string;
-  /** The UUID of the lesson run, or null when the run could not be started. */
+  /** The UUID of the lesson run, or null when the run could not be started, so answers cannot be checked. */
   runUuid: string | null;
+  /** Called when the activity is done in the run: the answer is right, came after the answer rung, or is not checked. */
+  onDone?: () => void;
 }
 
-/** A message under the activity. not_marked: the activity type is not marked automatically (verdict not_checked). */
-type Problem = "no_run" | "check_failed" | "help_failed" | "not_marked";
+/** A message under the activity. not_checked: the activity type is not checked automatically (verdict not_checked). */
+type Problem = "no_run" | "check_failed" | "help_failed" | "not_checked";
 
 const PROBLEM_TEXT = {
-  no_run: "choice.no_run",
-  check_failed: "choice.check_failed",
-  help_failed: "choice.help_failed",
-  not_marked: "choice.not_marked",
+  no_run: "lesson.answer_no_run",
+  check_failed: "lesson.check_failed",
+  help_failed: "lesson.help_failed",
+  not_checked: "lesson.answer_not_checked",
 } as const;
 
-/** The help that the learner has opened, as the help ladder shows it. */
-interface OpenHelp {
-  hint?: EnglishFirstText;
-  steps?: Omit<NonNullable<HelpLadderProps["steps"]>[number], "chosenOutcomeNo">[];
-  answer?: NonNullable<HelpLadderProps["answer"]>;
+/** What the ladder has: the highest rung open, the content of each open rung, and the outcome chosen for each step. */
+interface LadderState {
+  rung: 0 | HelpRung;
+  hint?: Extract<HelpContent, { kind: "hint" }>;
+  steps?: Extract<HelpContent, { kind: "steps" }>;
+  answer?: Extract<HelpContent, { kind: "answer" }>;
+  chosen: Readonly<Record<string, number>>;
 }
 
-const LOST_CONNECTION_TRIES = 3;
+const CLOSED: LadderState = { rung: 0, chosen: {} };
+
+/** Tries a request again after a lost connection, and not after an answer from the server. */
+function retryLostConnections(failures: number, error: unknown): boolean {
+  return !(error instanceof ApiError) && failures < 2;
+}
 
 function now(): string {
   return new Date().toISOString();
-}
-
-/** Sends a request again after a lost connection, and not after an answer from the server. An answer is sent with the
- * same attemptUuid each time, so the server saves it once. */
-async function withRetries<T>(send: () => Promise<T>): Promise<T> {
-  for (let tries = 1; ; tries += 1) {
-    try {
-      return await send();
-    } catch (error) {
-      if (error instanceof ApiError || tries >= LOST_CONNECTION_TRIES) throw error;
-    }
-  }
 }
 
 function englishFirst(text: { en: string; tl: string | null }): EnglishFirstText {
   return text.tl === null ? { en: text.en } : { en: text.en, tl: text.tl };
 }
 
-/** The content of a rung, in the shape of the help ladder's props. */
-function openedHelp({ content }: Help): OpenHelp {
-  switch (content.kind) {
-    case "hint":
-      return { hint: englishFirst(content.text) };
-    case "steps":
-      return {
-        steps: content.steps.map((step) => ({
-          key: step.key,
-          question: englishFirst(step.question),
-          outcomes: step.outcomes.map((outcome) => ({ no: outcome.no, answer: englishFirst(outcome.answer) })),
-          expectedOutcomeNo: step.expectedOutcomeNo,
-        })),
-      };
-    case "answer":
-      return { answer: { text: content.answer, alsoAccepted: content.alsoAccepted, ...(content.note && { note: englishFirst(content.note) }) } };
-  }
+/** The props of the ladder for the component. Without a run there is no help, and when the activity is done, no rung above the open ones is offered. */
+function ladderProps(
+  ladder: LadderState,
+  rungs: readonly HelpRung[],
+  offered: "all" | "open" | "none",
+  onOpen: (rung: HelpRung) => void,
+  onChooseOutcome: (stepKey: string, outcomeNo: number) => void,
+): HelpLadderProps {
+  const available = offered === "all" ? rungs : offered === "open" ? rungs.filter((rung) => rung <= ladder.rung) : [];
+  return {
+    rung: ladder.rung,
+    available,
+    onOpen,
+    ...(ladder.hint && { hint: englishFirst(ladder.hint.text) }),
+    ...(ladder.steps && {
+      steps: ladder.steps.steps.map((step) => ({
+        key: step.key,
+        question: englishFirst(step.question),
+        outcomes: step.outcomes.map((outcome) => ({ no: outcome.no, answer: englishFirst(outcome.answer) })),
+        expectedOutcomeNo: step.expectedOutcomeNo,
+        ...(ladder.chosen[step.key] !== undefined && { chosenOutcomeNo: ladder.chosen[step.key] }),
+      })),
+    }),
+    onChooseOutcome,
+    ...(ladder.answer && {
+      answer: {
+        text: ladder.answer.answer,
+        alsoAccepted: ladder.answer.alsoAccepted,
+        ...(ladder.answer.note && { note: englishFirst(ladder.answer.note) }),
+      },
+    }),
+  };
 }
 
 /** The options with the results that the server gave. While the answer is wrong and there is more help, the server
@@ -91,18 +108,22 @@ function optionsWithResults(content: ChoiceContent, result: AttemptResult | null
 const sameChoice = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((no, index) => no === b[index]);
 
 /** The choice activity with its answer, its result and its help ladder kept in the page. */
-export function ChoiceView({ activity, lang, runUuid }: ChoiceViewProps) {
+export function ChoiceView({ activity, lang, runUuid, onDone }: ChoiceViewProps) {
   const content = activity.content as ChoiceContent;
   const [selected, setSelected] = useState<number[]>([]);
   const [result, setResult] = useState<AttemptResult | null>(null);
-  const [rung, setRung] = useState<0 | HelpRung>(0);
-  const [help, setHelp] = useState<OpenHelp>({});
-  const [stepChoices, setStepChoices] = useState<Readonly<Record<string, number>>>({});
+  const [ladder, setLadder] = useState<LadderState>(CLOSED);
   const [problem, setProblem] = useState<Problem | null>(null);
+  // Whether the run has the activity as done, after which no rung above the open ones is offered.
+  const [isDone, setDone] = useState(false);
   // The selection now, so that a result that comes back after the learner has changed the answer is not shown.
   const current = useRef<number[]>([]);
-  const checking = useRef(false);
+  // The step by step answers given since the last answer was sent, in order, and when the learner started on the answer.
+  const stepAnswers = useRef<StepAnswer[]>([]);
   const startedAt = useRef(now());
+
+  const check = useMutation({ mutationFn: (attempt: AttemptIn) => submitAttempt(runUuid ?? "", attempt), retry: retryLostConnections });
+  const help = useMutation({ mutationFn: (rung: HelpRung) => getHelp(runUuid ?? "", activity.id, rung, 0), retry: retryLostConnections });
 
   const change = (chosen: number[]) => {
     current.current = chosen;
@@ -111,75 +132,57 @@ export function ChoiceView({ activity, lang, runUuid }: ChoiceViewProps) {
     setProblem((before) => (before === "no_run" || before === "help_failed" ? before : null));
   };
 
-  const check = async () => {
-    if (checking.current || selected.length === 0) return;
+  const sendAnswer = () => {
+    if (check.isPending || selected.length === 0) return;
     if (runUuid === null) {
       setProblem("no_run");
       return;
     }
-    checking.current = true;
     // The verdict is taken away while the answer is checked, so that the same verdict is announced again.
     setResult(null);
     setProblem(null);
     const sent = [...selected];
-    const attempt: AttemptIn = {
-      activityId: activity.id,
-      attemptUuid: crypto.randomUUID(),
-      inputMode: "tapped",
-      helpRung: rung,
-      startedAt: startedAt.current,
-      answeredAt: now(),
-      choices: sent,
-      steps: (help.steps ?? []).flatMap((step) => {
-        const outcomeNo = stepChoices[step.key];
-        return outcomeNo === undefined ? [] : [{ stepKey: step.key, outcomeNo }];
-      }),
-    };
-    try {
-      const answered = await withRetries(() => submitAttempt(runUuid, attempt));
-      startedAt.current = now();
-      if (!sameChoice(current.current, sent)) return;
-      setResult(answered);
-      if (answered.verdict === "not_checked") setProblem("not_marked");
-    } catch {
-      setProblem("check_failed");
-    } finally {
-      checking.current = false;
-    }
+    const steps = [...stepAnswers.current];
+    check.mutate(
+      { activityId: activity.id, attemptUuid: crypto.randomUUID(), inputMode: "tapped", helpRung: ladder.rung, choices: sent, steps, startedAt: startedAt.current, answeredAt: now() },
+      {
+        onSuccess: (answered) => {
+          stepAnswers.current = stepAnswers.current.slice(steps.length);
+          startedAt.current = now();
+          if (answered.ladder.next === null) {
+            setDone(true);
+            onDone?.();
+          }
+          if (!sameChoice(current.current, sent)) return;
+          setResult(answered);
+          if (answered.verdict === "not_checked") setProblem("not_checked");
+        },
+        onError: () => setProblem("check_failed"),
+      },
+    );
   };
 
-  const open = async (next: HelpRung) => {
-    if (runUuid === null) {
-      setProblem("no_run");
-      return;
-    }
-    try {
-      const opened = await withRetries(() => getHelp(runUuid, activity.id, next, 0));
-      setHelp((before) => ({ ...before, ...openedHelp(opened) }));
-      setRung((before) => (next > before ? next : before));
-      // The next answer is checked with the new rung, so the verdict of the last wrong answer is taken away.
-      setResult((before) => (before?.verdict === "wrong" ? null : before));
-      setProblem((before) => (before === "help_failed" ? null : before));
-    } catch {
-      setProblem("help_failed");
-    }
+  const openRung = (rung: HelpRung) => {
+    if (runUuid === null || help.isPending) return;
+    help.mutate(rung, {
+      onSuccess: ({ content: rungContent }) => {
+        setLadder((before) => ({ ...before, rung: Math.max(before.rung, rung) as HelpRung, [rungContent.kind]: rungContent }));
+        // The next answer is checked with the new rung, so the verdict of the last wrong answer is taken away.
+        setResult((before) => (before?.verdict === "wrong" ? null : before));
+        setProblem((before) => (before === "help_failed" ? null : before));
+      },
+      onError: () => setProblem("help_failed"),
+    });
+  };
+
+  const chooseOutcome = (stepKey: string, outcomeNo: number) => {
+    if (ladder.chosen[stepKey] !== undefined) return;
+    stepAnswers.current.push({ stepKey, outcomeNo });
+    setLadder((before) => ({ ...before, chosen: { ...before.chosen, [stepKey]: outcomeNo } }));
   };
 
   const verdict = result?.verdict === "correct" || result?.verdict === "wrong" ? result.verdict : null;
-  const ladder: HelpLadderProps = {
-    rung,
-    available: content.rungs,
-    onOpen: (next) => void open(next),
-    ...(help.hint && { hint: help.hint }),
-    ...(help.steps && {
-      steps: help.steps.map((step) => {
-        const chosenOutcomeNo = stepChoices[step.key];
-        return chosenOutcomeNo === undefined ? step : { ...step, chosenOutcomeNo };
-      }),
-    }),
-    onChooseOutcome: (stepKey, outcomeNo) => setStepChoices((before) => ({ ...before, [stepKey]: outcomeNo })),
-    ...(help.answer && { answer: help.answer }),
-  };
+  const offered = runUuid === null ? "none" : isDone ? "open" : "all";
 
   return (
     <div className="activity">
@@ -191,9 +194,9 @@ export function ChoiceView({ activity, lang, runUuid }: ChoiceViewProps) {
         lang={lang}
         selected={selected}
         onChange={change}
-        onCheck={() => void check()}
+        onCheck={sendAnswer}
         verdict={verdict}
-        ladder={ladder}
+        ladder={ladderProps(ladder, content.rungs, offered, openRung, chooseOutcome)}
       />
       <p role="status" className="activity__note">
         {problem && <Text {...pageText(PROBLEM_TEXT[problem])} kind="sentence" />}

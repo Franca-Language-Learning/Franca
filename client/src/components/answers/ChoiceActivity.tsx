@@ -7,6 +7,7 @@ import { lookUp, shownText, Text, useCatalogue } from "../messages";
 import { HiddenText, Option, type ShownText } from "./ChoiceOption";
 import { EnglishFirst, useShownEnglishFirst } from "./EnglishFirst";
 import { HelpLadder } from "./HelpLadder";
+import "./answers.css";
 import "./choice-activity.css";
 
 const message = (key: string): ControlText => ({ messageKey: key as MessageKey });
@@ -25,6 +26,13 @@ function useShownMessage(key: string): ShownText {
   return shownText(lookUp(useCatalogue(), message(key)), useEnglishLayer().showAllEnglish);
 }
 
+/** The look of the verdict line, from answers.css: a right answer has an ink tick, and a wrong one is a hint strip. */
+const VERDICT_CLASS: Readonly<Record<Verdict, string>> = {
+  correct: "verdict verdict--correct",
+  wrong: "hint-strip",
+  answer_shown: "hint-strip",
+};
+
 /**
  * The verdict line. The text is in a live region that is on the page from the start, so that a screen reader
  * announces the verdict when it is put in. The EN mark is a button, so it is beside the live region and not in it.
@@ -33,12 +41,7 @@ function VerdictLine({ verdict }: { verdict: Verdict | null }) {
   // The hook needs a key when there is no verdict as well. Nothing is shown then.
   const { label, mark } = useControlLabel(VERDICT_TEXT[verdict ?? "correct"]);
   return (
-    <p className="choice-activity__verdict" data-verdict={verdict ?? undefined}>
-      {verdict === "correct" && (
-        <span className="choice-activity__tick" aria-hidden="true">
-          ✓
-        </span>
-      )}
+    <p className={verdict ? `choice-activity__verdict ${VERDICT_CLASS[verdict]}` : "choice-activity__verdict"} data-verdict={verdict ?? undefined}>
       <span role="status">{verdict && label}</span>
       {verdict && mark}
     </p>
@@ -115,8 +118,8 @@ function useGroupName(prompt: Components["ChoiceActivity"]["prompt"], lang: stri
  *
  * The activity is finished when the answer is right, or when it was checked after the answer rung was opened (the
  * server then gives the result of each option). The group is then read-only, the Check button goes, and focus moves
- * to the chosen option, which is described by its result. A screen that opens a rung after a wrong answer takes the
- * verdict away (null), because the next answer is checked with the new rung.
+ * to the chosen option, which is described by its result. When a rung is opened after a wrong answer, the screen
+ * passes a null verdict, because the next answer is checked with the new rung.
  */
 export function ChoiceActivity({ prompt, options, multiple, lang, selected, onChange, onCheck, verdict, ladder }: Components["ChoiceActivity"]) {
   const nameId = useId();

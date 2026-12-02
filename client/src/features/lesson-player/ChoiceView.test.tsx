@@ -23,7 +23,29 @@ const RUN = contract.components!.schemas!.LessonRun!.examples![0] as LessonRun;
 
 afterEach(() => server.events.removeAllListeners());
 
-type Verdict = "correct" | "wrong";
+/** The step by step rung of the choice from getHelp: one step with two outcomes, of which the first is right. */
+const STEPS_HELP = {
+  slot: 0,
+  rung: 2,
+  content: {
+    kind: "steps",
+    grammarKey: null,
+    rule: { key: "fx:grammar:niet-geen-rule", kind: "rule", label: { en: "Fixture rule", tl: "Fixture regel" } },
+    steps: [
+      {
+        key: "fx:grammar:niet-geen-rule#ng-1",
+        question: { en: "Fixture question one?", tl: null },
+        outcomes: [
+          { no: 1, answer: { en: "Fixture outcome yes.", tl: null } },
+          { no: 2, answer: { en: "Fixture outcome no.", tl: null } },
+        ],
+        expectedOutcomeNo: 1,
+      },
+    ],
+  },
+};
+
+type Verdict = "correct" | "wrong" | "not_checked";
 type ChoiceResult = { no: number; correct: boolean; chosen: boolean; feedback: { en: string; tl: string | null } | null };
 
 /** An answer from submitAttempt for a choice. */
@@ -35,7 +57,7 @@ function attemptResult(attemptUuid: string, verdict: Verdict, choices: ChoiceRes
     choices,
     steps: [],
     feedback: [],
-    ladder: { rung, next: verdict === "correct" || rung === 3 ? null : rung < 1 ? 1 : 3 },
+    ladder: { rung, next: verdict !== "wrong" || rung === 3 ? null : rung < 1 ? 1 : 3 },
     scheduled: [],
   };
 }
@@ -113,7 +135,7 @@ describe("the choice activity in a lesson", () => {
     expect(screen.queryByText(/^Not right yet/)).not.toBeInTheDocument();
     expect(option("Fixture option two.")).not.toHaveAccessibleDescription();
     await user.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByText("Right.")).toBeInTheDocument();
+    expect(await screen.findByText("Right")).toBeInTheDocument();
     expect(bodies[1]).toMatchObject({ choices: [0], helpRung: 0 });
     expect(bodies[1]!.attemptUuid).not.toBe(bodies[0]!.attemptUuid);
     expect(option("Fixture option one.")).toHaveAccessibleDescription("Right answer");
@@ -129,7 +151,7 @@ describe("the choice activity in a lesson", () => {
     const user = await openChoice();
     await user.click(option("Fixture option two."));
     await user.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByText("Right.")).toBeInTheDocument();
+    expect(await screen.findByText("Right")).toBeInTheDocument();
     expect(option("Fixture option two.")).toHaveAccessibleDescription("Right answer");
   });
 
@@ -142,7 +164,7 @@ describe("the choice activity in a lesson", () => {
     await user.tab();
     expect(screen.getByRole("button", { name: "Check" })).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(await screen.findByText("Right.")).toBeInTheDocument();
+    expect(await screen.findByText("Right")).toBeInTheDocument();
   });
 });
 
@@ -220,16 +242,116 @@ describe("the help ladder of the choice activity", () => {
     expect(screen.queryByRole("button", { name: "Fixture outcome yes." })).not.toBeInTheDocument();
     await user.click(option("Fixture option one."));
     await user.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByText("Right.")).toBeInTheDocument();
+    expect(await screen.findByText("Right")).toBeInTheDocument();
     expect(bodies[0]).toMatchObject({ helpRung: 2, steps: [{ stepKey: "fx:grammar:niet-geen-rule#ng-1", outcomeNo: 2 }] });
+  });
+
+  it("sends the step answers with the answer they came before, and not again with the next one", async () => {
+    const withSteps = structuredClone(LESSON);
+    const choice = withSteps.steps.flatMap((step) => step.activities).find((activity) => activity.id === "choose-sentence")!;
+    if (choice.content.kind === "choice") choice.content.rungs = [2, 3];
+    server.use(
+      http.get("*/api/v1/courses/:language/lessons/:lessonKey", () => HttpResponse.json(withSteps)),
+      http.get(HELP, () => HttpResponse.json(STEPS_HELP)),
+    );
+    const wrong = () => ({ verdict: "wrong" as const, choices: [{ no: 1, correct: false, chosen: true, feedback: null }] });
+    const bodies = answerAttempts([wrong, wrong]);
+    const user = await openChoice();
+    await user.click(screen.getByRole("button", { name: STEP_BY_STEP }));
+    await user.click(await screen.findByRole("button", { name: "Fixture outcome yes." }));
+    await user.click(option("Fixture option two."));
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText(/^Not right yet/);
+    await user.click(option("Fixture option one."));
+    await user.click(option("Fixture option two."));
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[0]).toMatchObject({ helpRung: 2, steps: [{ stepKey: "fx:grammar:niet-geen-rule#ng-1", outcomeNo: 1 }] });
+    expect(bodies[1]).toMatchObject({ helpRung: 2, steps: [] });
+  });
+
+  it("asks for a rung once when its button is pressed again while the rung is loading", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(HELP, async ({ params }) => {
+        asked.push(String(params.rung));
+        await delay(50);
+        return HttpResponse.json({ slot: 0, rung: 1, content: { kind: "hint", text: { en: "Fixture hint for the choice.", tl: null }, stepKey: null, grammarKey: null } });
+      }),
+    );
+    const user = await openChoice();
+    await user.dblClick(screen.getByRole("button", { name: HINT }));
+    await screen.findByRole("heading", { name: HINT });
+    expect(asked).toEqual(["1"]);
+  });
+
+  it("offers no more help once the answer is right", async () => {
+    answerAttempts([() => ({ verdict: "correct", choices: [{ no: 0, correct: true, chosen: true, feedback: null }, { no: 1, correct: false, chosen: false, feedback: null }] })]);
+    const user = await openChoice();
+    expect(screen.getByRole("button", { name: HINT })).toBeInTheDocument();
+    await user.click(option("Fixture option one."));
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("Right");
+    expect(screen.queryByRole("button", { name: HINT })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Answer" })).not.toBeInTheDocument();
   });
 
   it("says so when a rung of help cannot be loaded", async () => {
     server.use(http.get(HELP, () => HttpResponse.json({ detail: "" }, { status: 500 })));
     const user = await openChoice();
     await user.click(screen.getByRole("button", { name: HINT }));
-    expect(await screen.findByText("The help could not be loaded. Try again.")).toBeInTheDocument();
+    expect(await screen.findByText("The help could not be loaded. Try again in a moment.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: HINT })).toBeInTheDocument();
+  });
+});
+
+describe("Continue at the choice activity", () => {
+  const continueButton = () => screen.getByRole("button", { name: "Continue" });
+
+  it("is off until the answer is right", async () => {
+    answerAttempts([
+      () => ({ verdict: "wrong", choices: [{ no: 1, correct: false, chosen: true, feedback: null }] }),
+      () => ({ verdict: "correct", choices: [{ no: 0, correct: true, chosen: true, feedback: null }, { no: 1, correct: false, chosen: false, feedback: null }] }),
+    ]);
+    const user = await openChoice();
+    expect(continueButton()).toBeDisabled();
+    await user.click(option("Fixture option two."));
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText(/^Not right yet/);
+    expect(continueButton()).toBeDisabled();
+    await user.click(option("Fixture option one."));
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("Right");
+    expect(continueButton()).toBeEnabled();
+  });
+
+  it("is on after an answer that comes after the answer rung, even when it is wrong", async () => {
+    server.use(
+      http.get(HELP, ({ params }) =>
+        params.rung === "1"
+          ? HttpResponse.json({ slot: 0, rung: 1, content: { kind: "hint", text: { en: "Fixture hint for the choice.", tl: null }, stepKey: null, grammarKey: null } })
+          : HttpResponse.json({ slot: 0, rung: 3, content: { kind: "answer", answer: "Fixture option one.", alsoAccepted: [], note: null, grammarKey: null, ruleKey: null } }),
+      ),
+    );
+    answerAttempts([() => ({ verdict: "wrong", choices: [{ no: 0, correct: true, chosen: false, feedback: null }, { no: 1, correct: false, chosen: true, feedback: null }] })]);
+    const user = await openChoice();
+    await user.click(screen.getByRole("button", { name: HINT }));
+    await user.click(await screen.findByRole("button", { name: "Answer" }));
+    await screen.findByRole("heading", { name: "Answer" });
+    expect(continueButton()).toBeDisabled();
+    await user.click(option("Fixture option two."));
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("Not right. The right answer is marked.");
+    expect(continueButton()).toBeEnabled();
+  });
+
+  it("is on when the activity is not checked, and the learner is told that the answer is saved", async () => {
+    answerAttempts([() => ({ verdict: "not_checked", choices: [{ no: 0, correct: false, chosen: true, feedback: null }] })]);
+    const user = await openChoice();
+    await user.click(option("Fixture option one."));
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(await screen.findByText("Your answer is saved. Answers to this activity are not checked.")).toBeInTheDocument();
+    expect(continueButton()).toBeEnabled();
   });
 });
 
@@ -245,10 +367,11 @@ describe("the choice activity when the answer cannot be checked", () => {
     await user.click(await screen.findByRole("link", { name: "Practise" }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("radio", { name: "Fixture option one." }));
+    // The help comes from the run as well, so there is none.
+    expect(screen.queryByRole("button", { name: HINT })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Check" }));
-    expect(
-      await screen.findByText("Your answer cannot be checked and the help cannot be opened, because your place in the lesson is not being saved. You can go on to the next activity."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Your answer cannot be checked, because your place in the lesson is not saved. You can go on to the next activity.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
     await delay(20);
     expect(sent).toEqual([]);
   });
@@ -265,9 +388,9 @@ describe("the choice activity when the answer cannot be checked", () => {
     const user = await openChoice();
     await user.click(option("Fixture option one."));
     await user.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByText("Your answer could not be checked. Try again.")).toBeInTheDocument();
+    expect(await screen.findByText("Your answer could not be checked. Try again in a moment.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByText("Right.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText("Your answer could not be checked. Try again.")).not.toBeInTheDocument());
+    expect(await screen.findByText("Right")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Your answer could not be checked. Try again in a moment.")).not.toBeInTheDocument());
   });
 });

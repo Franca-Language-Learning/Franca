@@ -57,7 +57,7 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   // The name of the group of options when the choice has no instruction.
   "choice.options": "Answers to choose from",
   "choice.several": "Choose all the answers that are right.",
-  "choice.correct": "Right.",
+  "choice.correct": "Right",
   "choice.wrong": "Not right yet. Change your answer and check it again, or open the help.",
   // A wrong answer given after the answer rung was opened. The activity is finished, and the right options are marked.
   "choice.answer_shown": "Not right. The right answer is marked.",

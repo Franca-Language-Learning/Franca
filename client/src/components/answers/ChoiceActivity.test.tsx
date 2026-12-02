@@ -191,7 +191,7 @@ describe("ChoiceActivity after the check", () => {
         <Activity options={options} initial={[0]} verdict="correct" onChange={onChange} />
       </Screen>,
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Right.");
+    expect(screen.getByRole("status")).toHaveTextContent("Right");
     expect(option("Fixture option one.")).toHaveFocus();
     expect(option("Fixture option one.")).toHaveAccessibleDescription("Right answer");
     expect(screen.queryByRole("button", { name: "Fixture controleren" })).not.toBeInTheDocument();

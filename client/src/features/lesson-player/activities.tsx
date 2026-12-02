@@ -68,7 +68,7 @@ export const ACTIVITY_VIEWS: Readonly<Record<ActivityKind, ComponentType<Activit
  * The kinds of activity that need an answer before the learner goes on, as LessonPlayerProps.canContinue has it. Their
  * views call onDone. The placeholders need no answer.
  */
-export const NEEDS_ANSWER: ReadonlySet<ActivityKind> = new Set<ActivityKind>(["typed"]);
+export const NEEDS_ANSWER: ReadonlySet<ActivityKind> = new Set<ActivityKind>(["typed", "choice"]);
 
 /** The view of the activity, by the kind of its content. */
 export function ActivityView({ activity, lang, runUuid, onDone }: ActivityViewProps) {

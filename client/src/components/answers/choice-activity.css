@@ -1,5 +1,5 @@
-/* The choice activity (story E15-006). There is no error colour: a wrong answer is a hint strip with an ochre edge, and
-   a right answer has an ink tick and the verdict word. */
+/* The choice activity (story E15-006). There is no error colour: the verdict line has the hint strip and the ink tick
+   of answers.css, and the result of an option has the same look. */
 
 .choice-activity {
   display: flex;
@@ -33,24 +33,13 @@
   display: contents;
 }
 
+/* A row, with the EN mark beside the verdict word. */
 .choice-activity__verdict[data-verdict] {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3xs);
-}
-
-.choice-activity__verdict[data-verdict="correct"] {
-  color: var(--feedback-correct-color);
-  font-weight: var(--feedback-correct-weight);
-}
-
-.choice-activity__verdict[data-verdict="wrong"],
-.choice-activity__verdict[data-verdict="answer_shown"] {
-  padding: var(--space-2xs) var(--space-xs);
-  border-inline-start: var(--surface-hint-edge);
-  background: var(--surface-hint);
-  color: var(--color-ink);
 }
 
 .choice-activity__check {
