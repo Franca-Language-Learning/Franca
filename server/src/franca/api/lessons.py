@@ -39,6 +39,7 @@ from franca.api.course_types import (
 )
 from franca.api.dependencies import NOT_SIGNED_IN, Db, SignedIn
 from franca.api.exercises import AnswerFields, Help, ResultFields
+from franca.api.help_ladder import HINT_RUNG, HelpLadder, failed_step
 from franca.api.lesson_runs import (
     ANSWER_RUNG,
     CheckingTools,
@@ -537,7 +538,6 @@ def lesson_router() -> APIRouter:
     @router.get(
         "/lesson-runs/{runUuid}/activities/{activityId}/help/{rung}",
         operation_id="getHelp",
-        openapi_extra=STUB,
         summary="A rung of the help ladder for a gap",
         response_model=Help,
         responses=RUN_ANSWERS,
@@ -547,12 +547,26 @@ def lesson_router() -> APIRouter:
         activityId: ActivityId,  # noqa: N803 - the name in the URL
         rung: Annotated[int, Path(ge=1, le=3, description="1 hint, 2 step by step, 3 answer")],
         learner: SignedIn,
+        db: Db,
+        signer: Signer,
+        keys: Keys,
+        checker: Checker,
         slot: Annotated[int, Query(ge=0, le=19, description="The gap, from 0")] = 0,
     ) -> Help:
         """The content of one rung of the three-rung help ladder (story E07-008, which replaces the ladder of E07-003):
         a hint, the steps of the rule for this exercise, or the answer with a link to the rule card. Nothing is saved
         here: the device sends the rung the learner opened with the next answer (helpRung in submitAttempt)."""
-        not_built("E07-008")
+        # This route is built in story E07-003 (franca.api.help_ladder). Another learner's run is answered with 404, as a
+        # run that is not there. The hint names the step that the learner's last wrong answer went wrong at, when its
+        # feedback names one.
+        run = learners_run(db, runUuid, learner.learner_id)
+        now = utc_now()
+        with Session(bind=db) as session:
+            lesson = open_run_lesson(session, run, signer, keys, now)
+            _shown, row = lesson.activity(activityId)
+            ladder = HelpLadder(Marker.for_run(db, lesson, run, checker, signer, now))
+            failed = failed_step(db, run, row.item_id, slot) if rung == HINT_RUNG else None
+            return ladder.rung(activityId, rung, slot, failed)
 
     @router.post(
         "/lesson-runs/{runUuid}/finish",

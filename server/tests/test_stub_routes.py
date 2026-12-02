@@ -26,7 +26,6 @@ STUBS = {
     "getInterfaceText",
     "addLookup",
     "listPackVersions",
-    "getHelp",
     "finishLessonRun",
     "getLessonSummary",
     "getReviewQueue",
