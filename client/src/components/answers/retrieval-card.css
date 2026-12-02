@@ -1,0 +1,33 @@
+/*
+ * The retrieval card (story E15-007), from the design tokens in src/theme/tokens.css. The verdict, the note about an
+ * empty field and the revealed word use the classes of the typed answer in answers.css.
+ */
+
+.retrieval-card,
+.retrieval-card__reveal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+/* The picture is not wider than the card, and it keeps its proportions. */
+.retrieval-card__picture {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.retrieval-card__cue {
+  margin: 0;
+  font-size: var(--text-l);
+  overflow-wrap: anywhere;
+}
+
+.retrieval-card__input[readonly] {
+  border-style: dotted;
+}
+
+.retrieval-card__word {
+  font-size: var(--text-l);
+}

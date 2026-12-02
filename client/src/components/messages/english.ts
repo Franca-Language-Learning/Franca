@@ -71,4 +71,9 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   "help.right_choice": "The right choice",
   "help.also_accepted": "Also accepted",
   "help.open_rule_card": "Open the rule card",
+  // The retrieval card (story E15-007). The name of the field and of the word shown after the check, on a recall card
+  // and on a recognition card, and the button that plays the recording of the word.
+  "retrieval.word": "The word",
+  "retrieval.meaning": "The meaning in English",
+  "retrieval.listen": "Listen to the word",
 };

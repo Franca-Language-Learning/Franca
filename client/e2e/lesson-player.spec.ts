@@ -197,7 +197,8 @@ test.describe("with a saved run", () => {
     await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 5 of 6");
     const runUuid = (RUN as { runUuid: string }).runUuid;
     await expect.poll(() => done).toEqual([`/api/v1/lesson-runs/${runUuid}/activities/fill-gap/done`, `/api/v1/lesson-runs/${runUuid}/activities/choose-sentence/done`]);
-    await expect(page.getByRole("status")).toHaveText("");
+    // Activity 5 is the recall card, which has status lines of its own (story E15-007), so the page's line is named.
+    await expect(page.locator(".lesson-page__status")).toHaveText("");
     await page.getByRole("button", { name: "Stop" }).click();
     await expect(page).toHaveURL("/");
   });
