@@ -5,6 +5,9 @@ the lesson the item is named by an opaque key in its place:
 
     <language>:recall:<26 letters and digits>
 
+The same keys are used for a word or chunk that the learner types in a gap, such as the answer of a cloze (story
+E04-008), so that a lesson with both cards names the word by one key.
+
 The letters and digits are the first 128 bits of an HMAC-SHA256 of the learner's id, the lesson key and the item key,
 written in lower-case base32 without padding. 128 bits is enough, because a guess is right once in 2**128 tries, and two
 items of a lesson are very unlikely to get the same key. The key of the HMAC is derived from the session secret with

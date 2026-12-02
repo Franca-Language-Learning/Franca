@@ -24,9 +24,11 @@ from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from api_calls import LEARNER_EMAIL, client_for, sign_in, signed_in_client
+from franca import catalogue
 from franca.api import create_app
 from franca.api.media_links import MediaLinks
 from franca.api.recall_keys import RecallKeys
+from franca.api.reviews import ReviewCard, review_exercise
 from franca.catalogue import CourseNode, Item, PackVersion
 from franca.platform import load_settings
 
@@ -95,10 +97,17 @@ def recall_key(learner_id: int, item_key: str = ZAKJE) -> str:
     return keys.key_for(learner_id, LESSON_KEY, item_key)
 
 
-def recall_answers(pack: Path = FIXTURE) -> dict[str, set[str]]:
-    """For each recall card of the fixture lesson, the text that gives its answer away, read from the pack files and not
-    from the server. That is the accepted answers, and for each production target its item key, lemma or text, forms,
-    picture descriptions in the course language and the content hashes of its recordings."""
+def hides_words(card: dict[str, Any]) -> bool:
+    """Whether a card of the pack hides a word until the learner answers: a recall card, or an activity with gaps."""
+    recall = card["type"] == "retrieval_card" and card.get("direction") == "recall"
+    return recall or any("slot" in segment for segment in card.get("segments", []))
+
+
+def hidden_answers(pack: Path = FIXTURE) -> dict[str, set[str]]:
+    """For each card of the fixture lesson that hides a word, the text that gives its answer away, read from the pack
+    files and not from the server. That is the accepted answers, and for each production target that is a word or a
+    chunk its item key, lemma or text, forms, picture descriptions in the course language and the content hashes of its
+    recordings. A grammar point is left out: its key names the rule that the rule card shows (decision record 0010)."""
     entries = {}
     for path in [*pack.glob("lexicon/*.yaml"), *pack.glob("chunks/*.yaml")]:
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -106,11 +115,13 @@ def recall_answers(pack: Path = FIXTURE) -> dict[str, set[str]]:
     lesson = yaml.safe_load((pack / "course/u05-l03.lesson.yaml").read_text(encoding="utf-8"))
     answers: dict[str, set[str]] = {}
     for card in lesson["activities"]:
-        if card["type"] != "retrieval_card" or card.get("direction") != "recall":
+        if not hides_words(card):
             continue
         words = {accepted["text"] for answer in card.get("answers", []) for accepted in answer["accepted"]}
         for target in card.get("production_targets", []):
-            entry = entries.get(target, {})
+            if target not in entries:
+                continue
+            entry = entries[target]
             words |= {target, *(entry[name] for name in ("lemma", "text_tl") if name in entry)}
             words |= {form["form"] for form in entry.get("forms", [])}
             pictures = [picture for sense in entry.get("senses", []) for picture in sense.get("pictures", [])]
@@ -118,6 +129,18 @@ def recall_answers(pack: Path = FIXTURE) -> dict[str, set[str]]:
             words |= {recording["media"] for recording in entry.get("pronunciations", []) if "media" in recording}
         answers[card["id"]] = words
     return answers
+
+
+def leaks(body: Any, answers: dict[str, set[str]]) -> list[str]:
+    """The hidden answers that are in a response, as <card>: <text>."""
+    text = json.dumps(body, ensure_ascii=False).casefold()
+    return [f"{card}: {word}" for card, words in answers.items() for word in sorted(words) if word.casefold() in text]
+
+
+def without_recall_card(document: Any) -> Any:
+    """The fixture lesson without its recall card, so that the word is hidden by the cloze alone."""
+    document["activities"] = [a for a in document["activities"] if a["id"] != "recall-word"]
+    return document
 
 
 # --- the contract
@@ -423,12 +446,43 @@ def test_a_retrieval_card_gives_the_cue_and_not_the_word(client: TestClient) -> 
 
 
 def test_no_recall_card_has_its_answer_in_the_lesson(client: TestClient) -> None:
-    answers = recall_answers()
-    assert answers == {"recall-word": {ZAKJE, "zakje", "zakjes", "fixture word", "Fixture alt text", BAG_WORD}}
-    body = json.dumps(client.get(LESSON).json(), ensure_ascii=False).casefold()
-    for card, words in answers.items():
-        for word in words:
-            assert word.casefold() not in body, f"{card}: {word}"
+    answers = hidden_answers()
+    assert answers["recall-word"] == {ZAKJE, "zakje", "zakjes", "fixture word", "Fixture alt text", BAG_WORD}
+    assert leaks(client.get(LESSON).json(), answers) == []
+
+
+ZAKJE_TEXTS = {ZAKJE, "zakje", "zakjes", "Fixture alt text", BAG_WORD}
+CLOZE_ANSWERS = {"fixture answer", "fixture northern answer"} | ZAKJE_TEXTS
+
+
+@pytest.mark.parametrize("recall_card", [True, False], ids=["with the recall card", "without the recall card"])
+def test_no_cloze_has_its_answer_in_the_lesson(engine: Engine, database_path: Path, tmp_path: Path, recall_card: bool) -> None:
+    # The cloze has fx:lexeme:zakje as a production target, so the word is typed in its gap. Without the recall card
+    # the cloze is the card that hides the word. The gap is a segment with its number alone, so the lesson does not
+    # give the length of the answer either.
+    pack = FIXTURE if recall_card else edited_pack(tmp_path, "course/u05-l03.lesson.yaml", without_recall_card)
+    load_built(engine, pack)
+    answers = hidden_answers(pack)
+    assert answers["fill-gap"] == CLOZE_ANSWERS
+    lesson = signed_in_client(database_path).get(LESSON).json()
+    assert leaks(lesson, answers) == []
+    assert matches_schema(lesson, "Lesson") == []
+    assert activity(lesson, "fill-gap")["content"]["segments"][1] == {"text": None, "slot": 0}
+
+
+def test_a_word_typed_in_a_gap_has_the_opaque_key(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+    load_built(engine, edited_pack(tmp_path, "course/u05-l03.lesson.yaml", without_recall_card))
+    client = client_for(database_path)
+    learner = sign_in(client, database_path)
+    lesson = client.get(LESSON).json()
+    opaque = recall_key(learner.learner_id)
+    fill_gap = activity(lesson, "fill-gap")
+    # The key of the grammar point stays: it names the rule, which the rule card of the lesson shows. The lists are
+    # sorted again, so that the place of the opaque key does not show where the word comes in the alphabet.
+    assert fill_gap["productionTargets"] == sorted(["fx:grammar:niet-geen", opaque])
+    assert opaque in fill_gap["items"] and ZAKJE not in fill_gap["items"] and fill_gap["items"] == sorted(fill_gap["items"])
+    assert ZAKJE not in keys(lesson["teaches"])
+    assert "fx:grammar:niet-geen" in keys(lesson["teaches"])
 
 
 def test_a_recall_card_has_an_opaque_key_for_its_word(database_path: Path, course: Loaded) -> None:
@@ -460,8 +514,12 @@ def test_another_learner_gets_another_opaque_key(database_path: Path, course: Lo
 
 
 def recognise(document: Any) -> Any:
-    """The fixture lesson with its retrieval card turned round, so that the learner is shown the word."""
+    """The fixture lesson with its retrieval card turned round, so that the learner is shown the word, and with the
+    word taken out of the cloze, so that no card of the lesson hides it."""
     next(a for a in document["activities"] if a["id"] == "recall-word")["direction"] = "recognise"
+    cloze = next(a for a in document["activities"] if a["id"] == "fill-gap")
+    cloze["items"].remove(ZAKJE)
+    cloze["production_targets"].remove(ZAKJE)
     return document
 
 
@@ -476,7 +534,24 @@ def test_a_recognition_card_shows_the_word_and_keeps_its_item_key(engine: Engine
     assert content["audio"]["speaker"]["name"] == "Speaker one"
     assert (card["items"], card["productionTargets"]) == ([ZAKJE], [ZAKJE])
     assert ZAKJE in keys(lesson["teaches"])
-    assert activity(lesson, "fill-gap")["productionTargets"] == ["fx:grammar:niet-geen", ZAKJE]
+    assert activity(lesson, "fill-gap")["productionTargets"] == ["fx:grammar:niet-geen"]
+
+
+def recognise_after_the_gap(document: Any) -> Any:
+    """The fixture lesson with its retrieval card turned round. The cloze still has the word in its gap."""
+    next(a for a in document["activities"] if a["id"] == "recall-word")["direction"] = "recognise"
+    return document
+
+
+def test_a_recognition_card_for_a_word_typed_in_a_gap_has_the_opaque_key(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+    # As with a recall card, the recognition card shows the word and has the same opaque key as the cloze.
+    load_built(engine, edited_pack(tmp_path, "course/u05-l03.lesson.yaml", recognise_after_the_gap))
+    client = client_for(database_path)
+    learner = sign_in(client, database_path)
+    lesson = client.get(LESSON).json()
+    opaque = recall_key(learner.learner_id)
+    assert activity(lesson, "recall-word")["content"]["itemKey"] == opaque
+    assert opaque in activity(lesson, "fill-gap")["productionTargets"]
 
 
 def recognise_and_recall(document: Any) -> Any:
@@ -546,6 +621,104 @@ def test_the_lesson_has_no_answers_hints_or_notes(client: TestClient) -> None:
 def test_a_lesson_that_the_course_does_not_have_is_answered_404(client: TestClient, key: str) -> None:
     # fx:lesson:a1-u05-l04 is a placeholder node for a lesson outside the fixture pack, with no unit and no content.
     assert client.get(f"/api/v1/courses/fx/lessons/{key}").status_code == 404
+
+
+# --- review cards (story E04-008)
+#
+# The review queue is not built yet (story E14-006). These tests cover review_exercise in franca.api.reviews, which
+# gives the item key, the instruction and the exercise of a review card from the lesson the exercise comes from.
+
+SIGNER = MediaLinks.for_settings(load_settings({"FRANCA_SESSION_SECRET": "x" * 32}))
+RECALL_KEYS = RecallKeys.for_settings(load_settings({"FRANCA_SESSION_SECRET": "x" * 32}))
+LEARNER_ID = 7
+
+
+def review_card(engine: Engine, exercise_key: str, item_key: str) -> dict[str, Any] | None:
+    """The review card of the learner for the item, as the review queue would give it, or None."""
+    with Session(engine) as session:
+        course = catalogue.open_course(session, "fx")
+        assert course is not None
+        found = review_exercise(course, exercise_key, item_key, SIGNER, datetime.now(UTC), RECALL_KEYS, LEARNER_ID)
+        if found is None:
+            return None
+        card = ReviewCard(
+            cardId=1,
+            itemKey=found.item_key,
+            kind="lexeme",
+            direction="recall",
+            state="review",
+            dueAt=None,
+            exerciseKey=exercise_key,
+            prompt=found.prompt,
+            content=found.content,
+        )
+        return card.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("recall_card", [True, False], ids=["with the recall card", "without the recall card"])
+def test_no_review_card_has_its_answer(engine: Engine, tmp_path: Path, recall_card: bool) -> None:
+    pack = FIXTURE if recall_card else edited_pack(tmp_path, "course/u05-l03.lesson.yaml", without_recall_card)
+    load_built(engine, pack)
+    answers = hidden_answers(pack)
+    for card_id in answers:
+        card = review_card(engine, f"{LESSON_KEY}#{card_id}", ZAKJE)
+        assert card is not None
+        assert matches_schema(card, "ReviewCard") == []
+        assert leaks(card, answers) == [], card_id
+
+
+def test_a_review_card_whose_exercise_is_a_cloze_has_the_opaque_key_of_the_gaps_word(engine: Engine, tmp_path: Path) -> None:
+    load_built(engine, edited_pack(tmp_path, "course/u05-l03.lesson.yaml", without_recall_card))
+    opaque = RECALL_KEYS.key_for(LEARNER_ID, LESSON_KEY, ZAKJE)
+    word = review_card(engine, f"{LESSON_KEY}#fill-gap", ZAKJE)
+    assert word is not None
+    assert (word["itemKey"], word["content"]["kind"]) == (opaque, "typed")
+    # A grammar card reviewed as the same cloze keeps the key of its grammar point.
+    grammar = review_card(engine, f"{LESSON_KEY}#fill-gap", "fx:grammar:niet-geen")
+    assert grammar is not None
+    assert grammar["itemKey"] == "fx:grammar:niet-geen"
+    assert grammar["content"] == word["content"]
+
+
+def test_a_review_card_has_the_key_that_getlesson_gives_the_same_learner(engine: Engine, database_path: Path, course: Loaded) -> None:
+    # The keys of review_exercise are made in the same way as those of getLesson, with the service's secret, so the
+    # learner's device can match a review card to the lesson. Another learner gets another key for the same card.
+    client = client_for(database_path)
+    learner = sign_in(client, database_path)
+    in_lesson = activity(client.get(LESSON).json(), "recall-word")["content"]["itemKey"]
+    with Session(engine) as session:
+        found = catalogue.open_course(session, "fx")
+        assert found is not None
+        mine = review_exercise(found, f"{LESSON_KEY}#recall-word", ZAKJE, SIGNER, datetime.now(UTC), RECALL_KEYS, learner.learner_id)
+        other = review_exercise(found, f"{LESSON_KEY}#recall-word", ZAKJE, SIGNER, datetime.now(UTC), RECALL_KEYS, learner.learner_id + 1)
+    assert mine is not None and other is not None
+    assert in_lesson.startswith("fx:recall:")
+    assert mine.item_key == in_lesson
+    assert other.item_key != in_lesson
+
+
+def test_a_review_card_whose_exercise_is_a_recall_card_has_the_opaque_key(engine: Engine, course: Loaded) -> None:
+    card = review_card(engine, f"{LESSON_KEY}#recall-word", ZAKJE)
+    assert card is not None
+    opaque = RECALL_KEYS.key_for(LEARNER_ID, LESSON_KEY, ZAKJE)
+    assert (card["itemKey"], card["content"]["itemKey"], card["content"]["audio"]) == (opaque, opaque, None)
+
+
+@pytest.mark.parametrize(
+    ("exercise_key", "item_key"),
+    [
+        (f"{LESSON_KEY}#no-such-activity", ZAKJE),
+        (f"{LESSON_KEY}#choose-sentence", ZAKJE),
+        (f"{LESSON_KEY}#rule-card", "fx:grammar:niet-geen"),
+        (f"{LESSON_KEY}#market-role-play", "fx:chunk:nodig-hebben"),
+        ("fx:lesson:a9-u99-l99#fill-gap", ZAKJE),
+    ],
+    ids=["no such activity", "item not used", "rule card", "not shown yet", "no such lesson"],
+)
+def test_a_review_card_needs_an_exercise_of_the_lesson_that_uses_its_item(
+    engine: Engine, course: Loaded, exercise_key: str, item_key: str
+) -> None:
+    assert review_card(engine, exercise_key, item_key) is None
 
 
 # --- the time budget

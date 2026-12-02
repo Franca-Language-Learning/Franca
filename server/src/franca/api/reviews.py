@@ -8,12 +8,16 @@ learner and the UUID together, and a UUID that belongs to another learner is ans
 route answers 501 until the story named in its docstring is done.
 """
 
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from franca import catalogue
 from franca.api import examples
+from franca.api.catalogue import lesson_content
 from franca.api.course_types import (
     NOT_FOUND,
     REPLAY_CONFLICT,
@@ -30,7 +34,18 @@ from franca.api.course_types import (
     not_built,
 )
 from franca.api.dependencies import NOT_SIGNED_IN, SignedIn
-from franca.api.exercises import STEP_KEY_PATTERN, AnswerFields, ExerciseContent, Help, ResultFields
+from franca.api.exercises import (
+    STEP_KEY_PATTERN,
+    AnswerFields,
+    ChoiceContent,
+    ExerciseContent,
+    Help,
+    ResultFields,
+    RetrievalContent,
+    TypedContent,
+)
+from franca.api.media_links import MediaLinks
+from franca.api.recall_keys import RecallKeys
 
 GradeName = Literal["again", "hard", "good", "easy"]
 # The item key of the lesson activity an exercise comes from: <lesson key>#<activity id>. It has the form of a step key.
@@ -42,8 +57,9 @@ CardId = Annotated[int, Path(ge=1, le=2**63 - 1, description="The review card's 
 class ReviewCard(BaseModel):
     cardId: int
     itemKey: str = Field(
-        description="The item key. For a card whose exercise is a recall card (a retrieval card with direction recall), the opaque key "
-        "of the item in the lesson the exercise comes from, as in the lesson's content (decision record 0010)"
+        description="The item key. For an item hidden in the lesson of the exercise, the opaque key of the item in that lesson, as in "
+        "the lesson's content (decision record 0010). That is the word of a recall card, and a word or chunk typed in a gap, so a card "
+        "whose exercise is a cloze has the opaque key when its item is the gap's answer. A grammar card keeps the key of its grammar point"
     )
     kind: ItemKind
     direction: Direction
@@ -55,6 +71,45 @@ class ReviewCard(BaseModel):
     )
     prompt: Prompt | None = Field(description="The instruction for the card")
     content: ExerciseContent = Field(description="The exercise, in the same shape as a lesson activity, with its help rungs")
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewExercise:
+    """The parts of a review card that come from the lesson: the key of its item, the instruction and the exercise."""
+
+    item_key: str
+    prompt: Prompt | None
+    content: TypedContent | ChoiceContent | RetrievalContent
+
+
+def review_exercise(
+    course: catalogue.Course,
+    exercise_key: str,
+    item_key: str,
+    signer: MediaLinks,
+    now: datetime,
+    keys: RecallKeys,
+    learner_id: int,
+) -> ReviewExercise | None:
+    """The exercise of the learner's review card for the item, from the activity named by the exercise key. The
+    exercise is taken from the lesson as getLesson gives it to the learner, so that the same words are hidden on the card as
+    in the lesson (decision record 0010). An item hidden in the lesson, such as the word of a recall card or a word typed
+    in a gap, has its opaque key in that lesson, and other items keep their item key. None when the active pack version
+    has no such lesson or activity, when the activity does not use the item, or when it is not an exercise with an
+    answer. The review queue is built on this in story E14-006."""
+    lesson_key, _, activity_id = exercise_key.partition("#")
+    node = course.node(lesson_key, ("lesson",))
+    if node is None:
+        return None
+    lesson = lesson_content(course, node, signer, now, lambda key: keys.key_for(learner_id, lesson_key, key))
+    found = next((activity for step in lesson.steps for activity in step.activities if activity.id == activity_id), None)
+    if found is None or not isinstance(found.content, TypedContent | ChoiceContent | RetrievalContent):
+        return None
+    opaque = keys.key_for(learner_id, lesson_key, item_key)
+    shown = item_key if item_key in found.items else opaque if opaque in found.items else None
+    if shown is None:
+        return None
+    return ReviewExercise(item_key=shown, prompt=found.prompt, content=found.content)
 
 
 class ReviewQueue(BaseModel):

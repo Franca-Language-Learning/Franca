@@ -32,13 +32,27 @@ listed.
      cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
    - not-a-number: a number written as .nan, or as .inf where a schema has no limit. NaN passes the schemas, because no
      comparison with NaN is true. JSON has no NaN and no infinity, so they cannot be written to the pack file.
-   - answer-in-recall-card: a recall card (a retrieval_card with direction recall) whose id or prompt has its answer
-     in it. The answer is an accepted answer, or for a production target in lexicon/ or chunks/ the last part of its
+   - answer-in-recall-card: a recall card (a retrieval_card with direction recall) whose id or prompt in the course
+     language (prompt.tl) has its answer in it. The English prompt is not looked at, because the learner reads it as
+     English, so "in" in "Fill in the gap" is not the Dutch word in. The answer is an accepted answer, or for a production target in lexicon/ or chunks/ the last part of its
      item key, its lemma or text, or one of its forms. The answer has to be there as whole words, so zakje is found in
      recall-zakje and not in recall-zakjeswinkel. An apostrophe inside a word is part of the word, so 't is not found
      in don't. The id is in the lesson that the server gives the learner's device, and in the paths of the lesson run,
      so the learner could read the answer there before answering (decision record 0010). The detail is "accepted
      answer" or "production target <n>", the number of the target in the card's list, from 0.
+   - answer-in-gap-activity: an activity with gaps, such as a cloze, whose id or course-language prompt has the
+     answer of one of its gaps in it, found in the same way. The answer is an accepted answer of a gap, or a production target in lexicon/
+     or chunks/, because a word or chunk that the learner has to produce in an activity with gaps is typed in a gap
+     (story E04-008). The detail is as for answer-in-recall-card.
+   - word-hidden-elsewhere: an activity whose id or course-language prompt names a word hidden on another card of
+     the same lesson:
+     a recall card's answer, or a production target in lexicon/ or chunks/ of an activity with gaps. The accepted
+     answers of a gap are not looked for here, because the answer of a grammar gap, such as an article, is a word that
+     ordinary prompts have in them. For the same reason a word with a closed part of speech (ADP, AUX, CCONJ, DET, NUM,
+     PART, PRON or SCONJ in lexicon/) is not looked for here, but it is looked for on its own card. A recognition card
+     may name the word that it shows as its cue. An activity with a recording is given to the learner as media and not
+     as gaps, so it hides no word, as on the server. The detail is "hidden by <activity id>, <where the answer comes
+     from>".
    - focus-outside-example: the focus of a rule example does not start before it ends ("empty"), ends past the end
      of the example's tl ("past the end"), or starts or ends just before a combining mark, so that the mark would be
      left out of the underline or underlined without its letter ("splits a character"). The focus is counted in Unicode
@@ -57,7 +71,7 @@ the help path through a rule and the media store) are not made yet.
 A problem is printed as one line: `<path> [<item>]: <rule> at <place> (<detail>)`. The path is relative to the pack
 folder, the item is the key of the file or of the activity (`<lesson key>#<activity id>`), and the place is a JSON
 pointer. The item is printed only when it has the form of a key. The detail has verdicts and error types, and for
-answer-in-recall-card it says where the answer comes from.
+the rules about hidden answers it says where the answer comes from.
 There is no text from the pack in the output, for the reason given in tools/validate_pack.py: the log of the content
 repository's pipeline can then be shared without sharing course text.
 
@@ -101,7 +115,7 @@ import sys
 import tempfile
 import unicodedata
 import zipfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import cache
@@ -456,6 +470,18 @@ def has_words(text: str, phrase: tuple[str, ...]) -> bool:
     return bool(phrase) and any(found[start : start + len(phrase)] == phrase for start in range(len(found) - len(phrase) + 1))
 
 
+# The Universal Dependencies parts of speech of the closed word classes: pronouns, articles, prepositions,
+# auxiliaries, conjunctions, numbers and particles. These words are in ordinary prompts.
+CLOSED_CLASSES = frozenset({"ADP", "AUX", "CCONJ", "DET", "NUM", "PART", "PRON", "SCONJ"})
+
+
+def closed_class_words(documents: dict[str, Any]) -> set[str]:
+    """The keys of the pack's words that have a closed part of speech."""
+    return {
+        document["key"] for path, document in documents.items() if path.startswith("lexicon/") and document.get("upos") in CLOSED_CLASSES
+    }
+
+
 def answer_words(documents: dict[str, Any]) -> dict[str, list[tuple[str, ...]]]:
     """The ways of writing each word and chunk of the pack, by item key: the last part of the key, the lemma or the
     text, and the forms."""
@@ -469,26 +495,105 @@ def answer_words(documents: dict[str, Any]) -> dict[str, list[tuple[str, ...]]]:
     return found
 
 
-def recall_answer_problems(path: str, document: dict[str, Any], written: dict[str, list[tuple[str, ...]]]) -> Iterator[Problem]:
-    for index, activity in enumerate(document["activities"]):
-        if activity.get("type") != "retrieval_card" or activity.get("direction") != "recall":
-            continue
-        # Each way of writing the answer, with where it comes from. The pack's text is not put in the problem.
-        answers = [
-            ("accepted answer", words(accepted["text"])) for answer in activity.get("answers", []) for accepted in answer["accepted"]
-        ]
-        answers += [
-            (f"production target {number}", phrase)
-            for number, target in enumerate(activity.get("production_targets", []))
-            for phrase in written.get(target, [])
-        ]
-        prompt = activity.get("prompt", {})
-        fields: list[tuple[tuple[str | int, ...], str]] = [(("activities", index, "id"), activity["id"])]
-        fields += [(("activities", index, "prompt", language), prompt[language]) for language in ("tl", "en") if language in prompt]
-        for segments, text in fields:
+# A way of writing a hidden answer, with where it comes from: "accepted answer" or "production target <n>".
+Answer = tuple[str, tuple[str, ...]]
+
+
+def is_recall_card(activity: dict[str, Any]) -> bool:
+    return activity.get("type") == "retrieval_card" and activity.get("direction") == "recall"
+
+
+def has_gaps(activity: dict[str, Any]) -> bool:
+    """Whether the learner is given the activity as gaps to type in. An activity with a recording is given as media,
+    as on the server, so its gaps are not shown and its production targets are not hidden."""
+    return "media" not in activity and any("slot" in segment for segment in activity.get("segments", []))
+
+
+def accepted_answers(activity: dict[str, Any]) -> list[Answer]:
+    return [("accepted answer", words(accepted["text"])) for answer in activity.get("answers", []) for accepted in answer["accepted"]]
+
+
+def target_answers(activity: dict[str, Any], written: dict[str, list[tuple[str, ...]]], leave_out: Collection[str] = ()) -> list[Answer]:
+    """The ways of writing the production targets that are words or chunks, apart from those in leave_out. A grammar
+    point is not one of them."""
+    return [
+        (f"production target {number}", phrase)
+        for number, target in enumerate(activity.get("production_targets", []))
+        if target not in leave_out
+        for phrase in written.get(target, [])
+    ]
+
+
+def card_word(activity: dict[str, Any], written: dict[str, list[tuple[str, ...]]]) -> str | None:
+    """The key of the word of a retrieval card: its first production target that is a word or a chunk, in the order of
+    the keys, as on the server."""
+    return next((target for target in sorted(activity.get("production_targets", [])) if target in written), None)
+
+
+def shown_word(activity: dict[str, Any], written: dict[str, list[tuple[str, ...]]]) -> set[tuple[str, ...]]:
+    """The ways of writing the word that a recognition card shows as its cue. Other activities show no word of their
+    own."""
+    if activity.get("type") != "retrieval_card" or activity.get("direction") != "recognise":
+        return set()
+    target = card_word(activity, written)
+    return set(written[target]) if target is not None else set()
+
+
+def named_fields(activity: dict[str, Any], index: int) -> list[tuple[tuple[str | int, ...], str]]:
+    """The id and the course-language prompt of an activity, which are in the lesson before the learner answers. The
+    English prompt is read as English, so a word in it that is spelled like the answer, such as "in" in "Fill in the
+    gap", gives nothing away."""
+    fields: list[tuple[tuple[str | int, ...], str]] = [(("activities", index, "id"), activity["id"])]
+    prompt = activity.get("prompt", {})
+    if "tl" in prompt:
+        fields.append((("activities", index, "prompt", "tl"), prompt["tl"]))
+    return fields
+
+
+def hidden_answer_problems(
+    path: str, document: dict[str, Any], written: dict[str, list[tuple[str, ...]]], closed: Collection[str]
+) -> Iterator[Problem]:
+    """The ids and prompts of a lesson's activities that name a word hidden on a card of the lesson (decision record
+    0010). A card that names its own answer is answer-in-recall-card or answer-in-gap-activity, and an activity that
+    names a word hidden on another card is word-hidden-elsewhere. The pack's text is not put in the problem."""
+    activities = document["activities"]
+    # The answers of the cards that hide words, by the index of the card. A card that names one of them itself has
+    # its own rule.
+    own: dict[int, tuple[str, list[Answer]]] = {}
+    for index, activity in enumerate(activities):
+        if is_recall_card(activity):
+            own[index] = ("answer-in-recall-card", accepted_answers(activity) + target_answers(activity, written))
+        elif has_gaps(activity):
+            own[index] = ("answer-in-gap-activity", accepted_answers(activity) + target_answers(activity, written))
+    # The words hidden from the other activities, with the card they are hidden on. The accepted answers of a gap and the
+    # words with a closed part of speech are left out: like the answer of a grammar gap, such as an article, they are
+    # words that ordinary prompts have in them.
+    elsewhere: list[tuple[int, str, list[Answer]]] = []
+    for index, (_, answers) in own.items():
+        card = activities[index]
+        if not is_recall_card(card):
+            elsewhere.append((index, card["id"], target_answers(card, written, closed)))
+        elif card_word(card, written) not in closed:
+            elsewhere.append((index, card["id"], answers))
+    for index, activity in enumerate(activities):
+        shown = shown_word(activity, written)
+        for segments, text in named_fields(activity, index):
+            item = item_at(document, path, segments)
+            rule, answers = own.get(index, ("", []))
             found = next((source for source, answer in answers if has_words(text, answer)), None)
             if found is not None:
-                yield Problem(path, "answer-in-recall-card", item_at(document, path, segments), pointer(segments), found)
+                yield Problem(path, rule, item, pointer(segments), found)
+                continue
+            hidden = (
+                f"hidden by {card}, {source}"
+                for other, card, answers in elsewhere
+                if other != index
+                for source, answer in answers
+                if answer not in shown and has_words(text, answer)
+            )
+            found = next(hidden, None)
+            if found is not None:
+                yield Problem(path, "word-hidden-elsewhere", item, pointer(segments), found)
 
 
 def is_grammar(path: str) -> bool:
@@ -523,6 +628,7 @@ def focus_problems(path: str, document: dict[str, Any]) -> Iterator[Problem]:
 def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> AnswerTestResults:
     varieties = {variety["code"] for variety in documents["pack.yaml"]["varieties"]}
     written = answer_words(documents)
+    closed = closed_class_words(documents)
     results = AnswerTestResults(problems=list(licence_problems(documents)))
     for path, document in documents.items():
         results.problems.extend(
@@ -534,7 +640,7 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
         if is_lesson(path):
             results.problems.extend(lesson_field_problems(path, document))
             results.problems.extend(gap_problems(path, document, varieties))
-            results.problems.extend(recall_answer_problems(path, document, written))
+            results.problems.extend(hidden_answer_problems(path, document, written, closed))
             run_answer_tests(path, document, varieties, checker, results)
     return results
 
