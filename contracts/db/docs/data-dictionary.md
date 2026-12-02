@@ -250,7 +250,7 @@ Items used in an activity, and which of them the learner has to produce.
 
 ### `catalogue_activity_v`
 
-Activities. Fields that differ by activity type are in payload, checked against the pack JSON Schema at build time and not used in SQL conditions (see the data model document).
+Activities. Fields that differ by activity type are in payload, checked against the pack JSON Schema at build time and not used in SQL conditions (see the data model document). The photos are an exception. They are in no column, and the view catalogue_version_photo is made from them (decision record 0011).
 
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |
@@ -721,6 +721,8 @@ Domain module fields (a module is a course node). Terminology is offered from th
 | `text_en` | TEXT | yes |  |  |
 | `step_item_id` | INTEGER |  | FK | `catalogue_rule_step_v` |
 | `worked` | INTEGER | yes |  |  |
+| `focus_start` | INTEGER |  |  |  |
+| `focus_end` | INTEGER |  |  |  |
 
 ### `catalogue_rule_exception_v`
 

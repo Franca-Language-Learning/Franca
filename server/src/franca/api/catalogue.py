@@ -601,7 +601,9 @@ class RuleExample(BaseModel):
     stepKey: str | None = Field(description="The step the example shows")
     worked: bool = Field(description="Shown as a worked example, step by step")
     focus: tuple[int, int] | None = Field(
-        description="Start and end, in Unicode code points of tl, of the part the rule is about, for the grammar-focus underline"
+        description="Start and end, in Unicode code points of tl, of the part the rule is about, for the grammar-focus underline. "
+        "The start is the first code point of the part and the end is the one after it, counted from 0, so [8, 15] is 'example' in "
+        "'Fixture example.' It is null when the example has no focus in the pack"
     )
 
 
@@ -1374,6 +1376,13 @@ def explanation_order(row: catalogue.Explanation) -> tuple[int, int]:
     return DEPTH_ORDER.index(row.depth), SECTION_ORDER.index(row.section)
 
 
+def focus_of(example: catalogue.RuleExample) -> tuple[int, int] | None:
+    """The start and end of the example's focus, or None when it has none. The database has both or neither."""
+    if example.focus_start is None or example.focus_end is None:
+        return None
+    return example.focus_start, example.focus_end
+
+
 def rule_card_content(rows: catalogue.RuleCardRows, default_depth: RuleDepth) -> RuleCard:
     """The rule card from the rows of the active pack version. The HTML fields are sent as the pack builder stored
     them (decision record 0009). They are not rendered or cleaned again. No HTML is made from other text."""
@@ -1400,7 +1409,6 @@ def rule_card_content(rows: catalogue.RuleCardRows, default_depth: RuleDepth) ->
         )
     examples_of: dict[int, list[RuleExample]] = defaultdict(list)
     for example in rows.examples:
-        # The pack format has no field for the focus of an example, so there is none to send.
         examples_of[example.rule_item_id].append(
             RuleExample(
                 no=example.example_no,
@@ -1408,7 +1416,7 @@ def rule_card_content(rows: catalogue.RuleCardRows, default_depth: RuleDepth) ->
                 en=example.text_en,
                 stepKey=keys[example.step_item_id] if example.step_item_id is not None else None,
                 worked=example.worked,
-                focus=None,
+                focus=focus_of(example),
             )
         )
     exceptions_of: dict[int, list[RuleException]] = defaultdict(list)

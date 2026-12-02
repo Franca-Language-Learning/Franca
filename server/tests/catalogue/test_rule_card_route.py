@@ -265,8 +265,8 @@ def test_the_steps_are_in_order_with_their_outcomes_and_next_steps(client: TestC
     ]
 
 
-def test_an_example_has_its_step_key_and_no_focus(client: TestClient) -> None:
-    # The pack format has no field for the focus of an example, so the focus is null.
+def test_an_example_has_its_step_key_and_its_focus(client: TestClient) -> None:
+    # The focus is the start and the end of geen, in code points of tl (story E03-008).
     assert the_rule(client.get(CARD).json())["examples"] == [
         {
             "no": 1,
@@ -274,21 +274,24 @@ def test_an_example_has_its_step_key_and_no_focus(client: TestClient) -> None:
             "en": "Fixture example with no.",
             "stepKey": f"{RULE}#ng-1",
             "worked": True,
-            "focus": None,
+            "focus": [21, 25],
         }
     ]
 
 
 def more_examples(point: Any) -> Any:
-    """The fixture rule with a second example that names no step and is not worked."""
+    """The fixture rule with a second example that names no step, is not worked and has no focus."""
     point["rules"][0]["examples"].append({"tl": "Fixture second example.", "en": "Fixture second example in English."})
     return point
 
 
-def test_an_example_without_a_step_has_no_step_key(engine: Engine, database_path: Path, tmp_path: Path) -> None:
+def test_an_example_without_a_step_or_a_focus_has_neither(engine: Engine, database_path: Path, tmp_path: Path) -> None:
     load_built(engine, edited_pack(tmp_path, "grammar/niet-geen.yaml", more_examples))
     examples = the_rule(signed_in_client(database_path).get(CARD).json())["examples"]
-    assert [(e["no"], e["stepKey"], e["worked"], e["focus"]) for e in examples] == [(1, f"{RULE}#ng-1", True, None), (2, None, False, None)]
+    assert [(e["no"], e["stepKey"], e["worked"], e["focus"]) for e in examples] == [
+        (1, f"{RULE}#ng-1", True, [21, 25]),
+        (2, None, False, None),
+    ]
 
 
 def test_an_exception_has_its_word_note_and_example(client: TestClient) -> None:
