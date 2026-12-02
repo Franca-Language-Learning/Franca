@@ -52,15 +52,21 @@ _RUN_BY_UUID: Final = text(
     "s.lesson_mode, s.device_kind, s.started_at, s.ended_at "
     "FROM study_session s JOIN study_enrolment e ON e.enrolment_id = s.enrolment_id WHERE s.uuid = :uuid AND s.kind = 'lesson'"
 )
-_UNFINISHED_RUNS: Final = (
+_UNFINISHED_RUN: Final = text(
     "SELECT s.session_id, s.uuid, e.learner_id, s.enrolment_id, e.pack_id, e.variety_id, s.node_item_id, s.pack_version, "
     "s.lesson_mode, s.device_kind, s.started_at, s.ended_at "
     "FROM study_session s JOIN study_enrolment e ON e.enrolment_id = s.enrolment_id "
     "WHERE s.enrolment_id = :enrolment AND s.node_item_id = :lesson AND s.kind = 'lesson' AND s.ended_at IS NULL "
+    "ORDER BY s.started_at DESC, s.session_id DESC LIMIT 1"
 )
-_LATEST_FIRST: Final = "ORDER BY s.started_at DESC, s.session_id DESC LIMIT 1"
-_UNFINISHED_RUN: Final = text(_UNFINISHED_RUNS + _LATEST_FIRST)
-_UNFINISHED_LEARN_OR_REDO_RUN: Final = text(_UNFINISHED_RUNS + "AND s.lesson_mode IN ('learn', 'redo') " + _LATEST_FIRST)
+_UNFINISHED_LEARN_OR_REDO_RUN: Final = text(
+    "SELECT s.session_id, s.uuid, e.learner_id, s.enrolment_id, e.pack_id, e.variety_id, s.node_item_id, s.pack_version, "
+    "s.lesson_mode, s.device_kind, s.started_at, s.ended_at "
+    "FROM study_session s JOIN study_enrolment e ON e.enrolment_id = s.enrolment_id "
+    "WHERE s.enrolment_id = :enrolment AND s.node_item_id = :lesson AND s.kind = 'lesson' AND s.ended_at IS NULL "
+    "AND s.lesson_mode IN ('learn', 'redo') "
+    "ORDER BY s.started_at DESC, s.session_id DESC LIMIT 1"
+)
 _END_UNFINISHED_PREVIEWS: Final = text(
     "UPDATE study_session SET ended_at = max(started_at, :ended_at) "
     "WHERE enrolment_id = :enrolment AND node_item_id = :lesson AND kind = 'lesson' AND lesson_mode = 'preview' AND ended_at IS NULL"
