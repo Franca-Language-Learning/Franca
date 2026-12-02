@@ -76,8 +76,9 @@
 # and an SVG file can have a script in it. With sandbox and no allow- flags, a media file that is opened on its own is
 # shown in a sandbox. Its scripts are not run, and its origin is not Franca's, so the learner's session cannot be used
 # from it. An SVG file in an <img> element runs no script in any case. An SVG file may have pictures in data: addresses,
-# and inline styles, which cannot run code. Nothing else can be loaded by a media file. There is no 'self', because a
-# request from the sandbox has no session cookie, which is SameSite=Strict.
+# and inline styles, which cannot run code. Pictures may also come from Franca's origin, because Firefox loads
+# /favicon.ico for a file that is opened on its own and checks it against img-src. A request from the sandbox has no
+# session cookie (SameSite=Strict), so no media file can be loaded in that way. Nothing else can be loaded.
 # PDF files are sent as downloads and are opened in the PC's own PDF reader, because the PDF viewer in Chromium does not
 # open a PDF in a sandbox. The reasons are in docs/decisions/0012-media-sandbox.md.
 # The snippet is imported in (franca) next to the security headers, and not in the handle block for /api. Caddy puts a
@@ -90,7 +91,7 @@
 (media_headers) {
 	header /api/v1/media/* {
 		defer
-		Content-Security-Policy "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'"
+		Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'none'"
 	}
 	header /api/v1/media/* {
 		defer

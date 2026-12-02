@@ -129,7 +129,7 @@ describe("readMediaHeaders", () => {
 
     expect(media.pathPrefix).toBe("/api/v1/media/");
     expect(media.headers["Content-Security-Policy"]).toBe(
-      "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'",
+      "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'none'",
     );
     expect(media.whenContentType).toEqual({
       "application/pdf": { "Content-Disposition": "attachment" },

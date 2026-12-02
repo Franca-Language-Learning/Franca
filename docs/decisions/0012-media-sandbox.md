@@ -28,14 +28,14 @@ The general Content-Security-Policy of Caddy (story E02-004) already refuses inl
 Caddy sends this Content-Security-Policy with the answers of the media route, in place of the general one:
 
 ```
-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'
+sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'none'
 ```
 
 The policy is in the `(media_headers)` snippet of `infra/caddy/Caddyfile`. The other security headers, `X-Content-Type-Options: nosniff` among them, are sent as before.
 
 - With `sandbox` and no `allow-` flags, a media file that is opened on its own is shown in a sandbox. Its scripts and event handlers are not run, and its origin is opaque, so it is not Franca's origin and the learner's session cannot be used from it. Forms and pop-ups are refused too.
-- With `default-src 'none'`, nothing can be loaded by the file, apart from pictures in `data:` addresses, which is how an SVG file can have pictures inside it. Inline styles are allowed, because SVG files use them for their look. A style cannot run code, and with this policy it cannot load anything from the network either.
-- There is no `'self'` in the policy. The session cookie is `SameSite=Strict`, and a request from a sandboxed document is not from Franca's origin, so the cookie is not sent with it. Such a request could reach the routes that need no session, and no media file. The first version of this record had `'self'` in `img-src` and `media-src`. It was taken out after the independent review of pull request #90.
+- With `default-src 'none'`, nothing can be loaded by the file, apart from pictures. Pictures may be in `data:` addresses, which is how an SVG file can have pictures inside it. They may also come from Franca's origin, because Firefox loads `/favicon.ico` for a file that is opened on its own and checks that request against `img-src`. Inline styles are allowed, because SVG files use them for their look. A style cannot run code.
+- The session cookie is `SameSite=Strict`, and a request from a sandboxed document is not from Franca's origin, so the cookie is not sent with it. A picture from Franca's origin can therefore come from the routes that need no session, and not from the media route. The first version of this record also had `'self'` in `media-src`. It was taken out after the independent review of pull request #90, because it gave a media document nothing (see the consequences).
 - With `frame-ancestors 'none'`, a media file cannot be shown in a frame, which is the rule of `X-Frame-Options: DENY` as well.
 
 The policy applies to the media file as a document. When Franca's own page uses the file in an `<img>`, `<audio>` or `<video>` element, the file's policy is not used, and the file is shown or played as before. An SVG file in an `<img>` element runs no script in any browser.

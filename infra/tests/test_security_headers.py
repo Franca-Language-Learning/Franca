@@ -310,7 +310,7 @@ def test_main_returns_1_and_prints_the_problems(monkeypatch: pytest.MonkeyPatch,
 
 # --- The media headers (story E01-026)
 
-MEDIA_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'"
+MEDIA_CSP = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'none'"
 MEDIA_GOOD = {**GOOD, "content-security-policy": MEDIA_CSP}
 MEDIA_SNIPPET = [
     "(media_headers) {",
@@ -364,9 +364,9 @@ def test_pdf_files_are_sent_as_downloads() -> None:
 
 
 def test_the_media_headers_are_imported_in_the_sites_and_not_in_a_handle_block() -> None:
-    # Caddy sorts a header directive with a path before one without, and of two deferred header directives the first one
-    # writes its headers last. The media policy then replaces the general one. In a handle block, the media headers would
-    # be written first and the general policy would replace them.
+    # Caddy sorts a header directive with a path before one without, and of two deferred header directives, the headers
+    # of the first one are written last. The media policy then replaces the general one. In a handle block, the media
+    # headers would be written first and the general policy would replace them.
     caddyfile = CADDYFILE.read_text()
     franca = re.search(r"^\(franca\) \{\n(.*?)^\}", caddyfile, re.MULTILINE | re.DOTALL)
     assert franca, "the Caddyfile has no (franca) snippet"
@@ -403,18 +403,16 @@ def test_a_sandbox_that_allows_anything_is_a_problem(flag: str) -> None:
     [
         ("default-src 'none'", "default-src 'self'", "default-src is not 'none' but 'self'."),
         ("; frame-ancestors 'none'", "", "frame-ancestors is not 'none' but missing."),
-        # A request from the sandbox has no session cookie (SameSite=Strict), so 'self' would reach unauthenticated
-        # routes alone, and no media file.
-        ("img-src data:", "img-src 'self' data:", "img-src allows 'self'."),
-        ("img-src data:", "img-src data: blob:", "img-src allows blob:."),
-        ("img-src data:", "img-src data:; media-src 'self'", "media-src is not 'none' but 'self'."),
+        ("img-src 'self' data:", "img-src 'self' data: blob:", "img-src allows blob:."),
+        # A request from the sandbox has no session cookie (SameSite=Strict), so a media file cannot be loaded with it.
+        ("img-src 'self' data:", "img-src 'self' data:; media-src 'self'", "media-src is not 'none' but 'self'."),
         (
             "style-src 'unsafe-inline'",
             "style-src 'unsafe-inline' https://styles.example.org",
             "style-src allows https://styles.example.org.",
         ),
-        ("img-src data:", "img-src data:; script-src 'self'", "script-src is not 'none' but 'self'."),
-        ("img-src data:", "img-src data:; connect-src 'self'", "connect-src is not 'none' but 'self'."),
+        ("img-src 'self' data:", "img-src 'self' data:; script-src 'self'", "script-src is not 'none' but 'self'."),
+        ("img-src 'self' data:", "img-src 'self' data:; connect-src 'self'", "connect-src is not 'none' but 'self'."),
     ],
 )
 def test_a_media_policy_that_allows_more_is_a_problem(old: str, new: str, problem: str) -> None:

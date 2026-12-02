@@ -69,12 +69,13 @@ STYLE_HASH = re.compile(r"'sha(256|384|512)-[A-Za-z0-9+/]+={0,2}'")
 PERMISSIONS = {"camera": "()", "geolocation": "()", "microphone": "(self)"}
 
 # The media policy (story E01-026). It has sandbox with no allow- flags, and default-src and frame-ancestors are 'none'.
-# An SVG file may have pictures in data: addresses, and its styles may be inline. Any other directive has to be 'none'.
-# 'self' is not allowed: a request from the sandbox has no session cookie (SameSite=Strict), so it would reach the
-# routes that need no session, and no media file.
+# An SVG file may have pictures in data: addresses, and its styles may be inline. Pictures may come from Franca's
+# origin, because Firefox loads /favicon.ico for a media file that is opened on its own and checks it against img-src.
+# Any other directive has to be 'none'. A request from the sandbox has no session cookie (SameSite=Strict), so 'self' in
+# media-src would give a media document nothing, and it is not allowed.
 MEDIA_REQUIRED_DIRECTIVES = {"default-src": "'none'", "frame-ancestors": "'none'"}
 MEDIA_SOURCES = {
-    "img-src": {"'none'", "data:"},
+    "img-src": {"'self'", "'none'", "data:"},
     "style-src": {"'none'", "'unsafe-inline'"},
 }
 
