@@ -15,6 +15,7 @@ import { useState } from "react";
 import { RouterProvider as AriaRouterProvider } from "react-aria-components";
 import { DevicesPage } from "./features/devices";
 import { HomePage } from "./features/home";
+import { type LessonMode, LessonPage } from "./features/lesson-player";
 import { PasskeysPage } from "./features/passkeys";
 import { RecoveryCodeSignInPage, RecoveryCodesPage } from "./features/recovery-codes";
 import { SettingsPage } from "./features/settings";
@@ -61,7 +62,20 @@ const recoveryCodesRoute = createRoute({ getParentRoute: () => rootRoute, path: 
 const recoverySignInRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sign-in/recovery-code", component: RecoveryCodeSignInPage });
 const devicesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/devices", component: DevicesPage });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: SettingsPage });
-const routeTree = rootRoute.addChildren([homeRoute, signInRoute, passkeysRoute, recoveryCodesRoute, recoverySignInRoute, devicesRoute, settingsRoute]);
+const LESSON_MODES: readonly LessonMode[] = ["learn", "redo", "preview"];
+const lessonRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/courses/$language/lessons/$lessonKey",
+  validateSearch: (search: Record<string, unknown>): { mode?: LessonMode } =>
+    LESSON_MODES.includes(search.mode as LessonMode) ? { mode: search.mode as LessonMode } : {},
+  component: function LessonRouteComponent() {
+    const { language, lessonKey } = lessonRoute.useParams();
+    const mode = lessonRoute.useSearch().mode ?? "learn";
+    // A new key for another lesson or mode, so that the page starts again with a new run.
+    return <LessonPage key={`${language} ${lessonKey} ${mode}`} language={language} lessonKey={lessonKey} mode={mode} />;
+  },
+});
+const routeTree = rootRoute.addChildren([homeRoute, signInRoute, passkeysRoute, recoveryCodesRoute, recoverySignInRoute, devicesRoute, settingsRoute, lessonRoute]);
 
 function makeRouter(initialPath?: string) {
   const history = initialPath ? createMemoryHistory({ initialEntries: [initialPath] }) : createBrowserHistory();

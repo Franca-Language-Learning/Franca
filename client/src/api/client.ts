@@ -33,23 +33,88 @@ function antiForgeryToken(): string | undefined {
   return undefined;
 }
 
-/** A request that changes something carries the anti-forgery token from the franca_csrf cookie in the X-CSRF-Token
- * header (story E02-003). The server gives the cookie with any answer, so if the browser has none yet, the health
- * check is asked for first. */
+// The refusals of the anti-forgery check after which a request is sent again, with the token read again. The server
+// refuses before the route runs, so nothing has been changed. A request refused as cross-site is not sent again.
+const ANTI_FORGERY_REFUSALS = new Set(["anti-forgery-token-wrong", "anti-forgery-token-missing"]);
+
+/** The answers still on their way to requests that were sent with no anti-forgery cookie. The server gives a new token
+ * with each of them, so a token read before they arrive can be replaced by the time the browser sends a change. */
+const answersWithNewToken = new Set<Promise<void>>();
+// The longest wait for those answers before a change is sent. If one of them comes later and replaces the token, the
+// change is refused and sent again (sendWithAntiForgeryToken).
+const ANSWER_WAIT_MS = 1000;
+
+/** Sends a request. A request that does not change anything, sent while the browser has no anti-forgery cookie, has its
+ * answer kept in answersWithNewToken until it arrives or for ANSWER_WAIT_MS. Changes are not kept there, because a
+ * change waits for the token before it is sent, and a change that is still open does not hold up the next one. */
+function send(request: Request): Promise<Response> {
+  const withoutCookie = SAFE_METHODS.has(request.method) && !antiForgeryToken();
+  const answer = globalThis.fetch(request);
+  if (withoutCookie) {
+    const arrived = answer.then(
+      () => undefined,
+      () => undefined,
+    );
+    answersWithNewToken.add(arrived);
+    void arrived.then(() => answersWithNewToken.delete(arrived));
+    // An answer that takes longer than the wait limit is not waited for again by later changes.
+    setTimeout(() => answersWithNewToken.delete(arrived), ANSWER_WAIT_MS);
+  }
+  return answer;
+}
+
+/** The token for a request that changes something, read after the answers with a new token have arrived, or after
+ * ANSWER_WAIT_MS. If the browser still has no cookie, the health check is asked for first. A second change started
+ * meanwhile waits for the same health check, so the two changes have the same token. */
+async function settledAntiForgeryToken(): Promise<string | undefined> {
+  if (answersWithNewToken.size > 0) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waitLimit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ANSWER_WAIT_MS);
+    });
+    await Promise.race([Promise.all(answersWithNewToken), waitLimit]);
+    clearTimeout(timer);
+  }
+  if (!antiForgeryToken()) await send(new Request(new URL("/api/v1/health", BASE_URL)));
+  return antiForgeryToken();
+}
+
 async function withAntiForgeryToken(request: Request): Promise<Request> {
-  if (SAFE_METHODS.has(request.method)) return request;
-  if (!antiForgeryToken()) await globalThis.fetch(new Request(new URL("/api/v1/health", BASE_URL)));
-  const token = antiForgeryToken();
+  const token = await settledAntiForgeryToken();
   if (!token) return request;
   const headers = new Headers(request.headers);
   headers.set("X-CSRF-Token", token);
   return new Request(request, { headers });
 }
 
+async function refusedForToken(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  return typeof body === "object" && body !== null && "detail" in body && typeof body.detail === "string" && ANTI_FORGERY_REFUSALS.has(body.detail);
+}
+
+/**
+ * A request that changes something sends the anti-forgery token from the franca_csrf cookie in the X-CSRF-Token header
+ * (story E02-003). The server gives a new cookie with each answer to a request that had none, so the token is read
+ * after those answers have arrived. If the server still refuses the token, for example because another tab replaced
+ * the cookie, the request is sent once more with the token read again.
+ */
+async function sendWithAntiForgeryToken(request: Request): Promise<Response> {
+  if (SAFE_METHODS.has(request.method)) return send(request);
+  // A request's body can be read once, so a copy is kept for the second try.
+  const spare = request.clone();
+  const response = await send(await withAntiForgeryToken(request));
+  if (!(await refusedForToken(response))) return response;
+  return send(await withAntiForgeryToken(spare));
+}
+
 const api = createClient<paths>({
   baseUrl: BASE_URL,
   // fetch is looked up on each call, so the mock API in the tests (which replaces fetch) is used.
-  fetch: async (request) => globalThis.fetch(await withAntiForgeryToken(request)),
+  fetch: sendWithAntiForgeryToken,
 });
 
 export async function getHealth(signal?: AbortSignal): Promise<Health> {
@@ -221,5 +286,59 @@ export async function createInvitation(email: string): Promise<Invitation> {
 /** Withdraws an open invitation by its id (owner only). */
 export async function withdrawInvitation(invitationId: number): Promise<void> {
   const { error, response } = await api.DELETE("/api/v1/invitations/{invitationId}", { params: { path: { invitationId } } });
+  if (!response.ok) throw failure(response, error);
+}
+
+// --- The lesson player (story E15-001)
+
+export type Lesson = components["schemas"]["Lesson"];
+export type LessonActivity = components["schemas"]["Activity"];
+export type LessonRun = components["schemas"]["LessonRun"];
+export type LessonRunStart = components["schemas"]["LessonRunStart"];
+export type InterfaceText = components["schemas"]["InterfaceText"];
+export type Preferences = components["schemas"]["Preferences"];
+
+/** True when the server has the route in its contract but does not have it built yet (501, decision record 0004). */
+export function isNotBuiltYet(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 501;
+}
+
+/** A lesson and its activities, step by step, from the active pack version. */
+export async function getLesson(language: string, lessonKey: string, signal?: AbortSignal): Promise<Lesson> {
+  const { data, error, response } = await api.GET("/api/v1/courses/{language}/lessons/{lessonKey}", { params: { path: { language, lessonKey } }, signal });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
+/** The pack's names for interface elements and its messages in the course language (story E13-011). */
+export async function getInterfaceText(language: string, signal?: AbortSignal): Promise<InterfaceText> {
+  const { data, error, response } = await api.GET("/api/v1/courses/{language}/interface-text", { params: { path: { language } }, signal });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
+/** The learner's display preferences, such as the EN mark setting and the header switch. */
+export async function getPreferences(signal?: AbortSignal): Promise<Preferences> {
+  const { data, error, response } = await api.GET("/api/v1/me/preferences", { signal });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
+/** Starts a run of the lesson, or picks up the learner's unfinished run of it (story E06-001). */
+export async function startLessonRun(language: string, lessonKey: string, start: LessonRunStart): Promise<LessonRun> {
+  const { data, error, response } = await api.POST("/api/v1/courses/{language}/lessons/{lessonKey}/runs", {
+    params: { path: { language, lessonKey } },
+    body: start,
+  });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
+/** Marks an activity of a run done. Marking it again changes nothing. */
+export async function completeActivity(runUuid: string, activityId: string, doneAt: string): Promise<void> {
+  const { error, response } = await api.PUT("/api/v1/lesson-runs/{runUuid}/activities/{activityId}/done", {
+    params: { path: { runUuid, activityId } },
+    body: { doneAt },
+  });
   if (!response.ok) throw failure(response, error);
 }

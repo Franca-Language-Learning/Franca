@@ -39,6 +39,18 @@ export const ENGLISH = {
   "story.your_turn": "Your turn",
   "story.sentence": "The house is big.",
   "story.english_switch": "English for everything",
+  // The lesson player and its step navigation (story E15-001).
+  "story.lesson_title": "At the market",
+  "element.step_input": "Input",
+  "element.step_notice": "Notice",
+  "element.step_practise": "Practise",
+  "element.step_your_turn": "Your turn",
+  "element.continue": "Continue",
+  "element.stop": "Stop",
+  "lesson.steps": "Steps of the lesson",
+  "lesson.step_done": "done",
+  "lesson.progress": "Lesson progress",
+  "lesson.activity_of": "Activity {index} of {count}",
 } as const;
 
 export type StoryKey = keyof typeof ENGLISH;
@@ -76,6 +88,17 @@ const DUTCH: Record<StoryKey, string> = {
   "story.your_turn": "Jouw beurt",
   "story.sentence": "Het huis is groot.",
   "story.english_switch": "Alles in het Engels",
+  "story.lesson_title": "Op de markt",
+  "element.step_input": "Luisteren en lezen",
+  "element.step_notice": "Opmerken",
+  "element.step_practise": "Oefenen",
+  "element.step_your_turn": "Jouw beurt",
+  "element.continue": "Doorgaan",
+  "element.stop": "Stoppen",
+  "lesson.steps": "Stappen van de les",
+  "lesson.step_done": "klaar",
+  "lesson.progress": "Voortgang in de les",
+  "lesson.activity_of": "Opdracht {index} van {count}",
 };
 
 const PERSIAN: Record<StoryKey, string> = {
@@ -111,6 +134,17 @@ const PERSIAN: Record<StoryKey, string> = {
   "story.your_turn": "نوبت شما",
   "story.sentence": "خانه بزرگ است.",
   "story.english_switch": "همه به انگلیسی",
+  "story.lesson_title": "در بازار",
+  "element.step_input": "شنیدن و خواندن",
+  "element.step_notice": "توجه",
+  "element.step_practise": "تمرین",
+  "element.step_your_turn": "نوبت شما",
+  "element.continue": "ادامه",
+  "element.stop": "توقف",
+  "lesson.steps": "مراحل درس",
+  "lesson.step_done": "انجام شد",
+  "lesson.progress": "پیشرفت درس",
+  "lesson.activity_of": "فعالیت {index} از {count}",
 };
 
 const ACCENTED: Readonly<Record<string, string>> = {

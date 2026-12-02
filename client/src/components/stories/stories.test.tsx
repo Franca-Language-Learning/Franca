@@ -32,6 +32,8 @@ const LIBRARY: readonly (keyof Components)[] = [
   "Cluster",
   "Grid",
   "Panel",
+  "LessonPlayer",
+  "StepNav",
 ];
 
 describe("the component library in Storybook", () => {

@@ -1,0 +1,67 @@
+/*
+ * The lesson page (story E15-001), from the design tokens in src/theme/tokens.css. The player's own layout is in
+ * src/components/lesson/lesson.css.
+ */
+
+.lesson-page__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-s);
+  padding: var(--space-xs) var(--space-s);
+}
+
+.lesson-page {
+  box-sizing: border-box;
+  min-width: 0;
+  max-inline-size: 52rem;
+  margin-inline: auto;
+  padding: 0 var(--space-s) var(--space-xl);
+}
+
+/* The status line is on the page from the start, so that it is a live region, and an empty line takes no room. */
+.lesson-page__status {
+  margin: 0;
+}
+
+/* The way back by one activity, under the player. */
+.lesson-page__back {
+  margin-block-start: var(--space-s);
+}
+
+.lesson-page__end {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+}
+
+.lesson-page__end p {
+  margin: 0;
+}
+
+.activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.activity__heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
+}
+
+.activity__heading {
+  min-width: 0;
+  margin: 0;
+}
+
+.activity__instruction,
+.activity__note {
+  margin: 0;
+}
+
+.activity__note {
+  color: var(--color-muted);
+}
