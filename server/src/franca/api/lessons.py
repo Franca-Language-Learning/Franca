@@ -476,8 +476,9 @@ def lesson_router() -> APIRouter:
                 started_at=moment(body.startedAt),
                 answered_at=moment(body.answeredAt),
             )
-            # The help rung never goes down within a run (story E07-011): the answer is saved and graded with the
-            # highest rung reached in the activity, and an answer sent again with the rung of its first send.
+            # The help rung does not go down within a run (story E07-011). The answer is saved and graded with the
+            # higher of the rung sent and the highest rung reached before in the activity, and an answer sent again
+            # with the rung of its first send.
             given = study.with_rung_reached(db, sent, saved_as=saved.attempt_id if saved is not None else None)
             if saved is not None and not same_answer(saved, learner.learner_id, runUuid, given):
                 return no_content_conflict()

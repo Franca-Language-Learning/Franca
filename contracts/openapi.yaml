@@ -277,10 +277,12 @@ components:
           title: Choices
           type: array
         helpRung:
-          description: 'The highest rung of the help ladder the learner opened, on
+          description: The highest rung of the help ladder the learner opened, on
             any gap, before this answer. The device sends it, because getHelp records
-            nothing. Each card of the answer is graded by this rung: a right answer
-            after step by step is Hard'
+            nothing. Each card of the answer is graded by this rung, and in a lesson
+            run by the higher of this rung and the highest rung of the earlier answers
+            to the activity in the run (submitAttempt). A right answer after step
+            by step is Hard
           maximum: 3.0
           minimum: 0.0
           title: Helprung
@@ -2768,10 +2770,12 @@ components:
           title: Exercisekey
           type: string
         helpRung:
-          description: 'The highest rung of the help ladder the learner opened, on
+          description: The highest rung of the help ladder the learner opened, on
             any gap, before this answer. The device sends it, because getHelp records
-            nothing. Each card of the answer is graded by this rung: a right answer
-            after step by step is Hard'
+            nothing. Each card of the answer is graded by this rung, and in a lesson
+            run by the higher of this rung and the highest rung of the earlier answers
+            to the activity in the run (submitAttempt). A right answer after step
+            by step is Hard
           maximum: 3.0
           minimum: 0.0
           title: Helprung

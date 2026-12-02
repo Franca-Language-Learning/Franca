@@ -334,7 +334,7 @@ def test_a_time_without_a_time_zone_is_refused(world: World) -> None:
         )
 
 
-# --- story E07-011: the help rung never goes down within a run
+# --- story E07-011: the help rung does not go down within a run
 
 SECOND = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
 THIRD = "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f"
@@ -371,6 +371,13 @@ def test_the_rungs_of_another_activity_and_of_another_run_do_not_count(world: Wo
     study.save_attempt(world.connection, answered(world, preview, SECOND, 3, 0), world.marks(False))
 
     assert study.with_rung_reached(world.connection, answered(world, run, THIRD, 0, 10)).help_rung == 0
+
+
+def test_an_answer_given_at_the_same_time_as_a_saved_one_is_raised_by_it(world: World) -> None:
+    run = world.start().run
+    study.save_attempt(world.connection, answered(world, run, ATTEMPT, 2, 10), world.marks(False))
+
+    assert study.with_rung_reached(world.connection, answered(world, run, SECOND, 0, 10)).help_rung == 2
 
 
 def test_an_answer_given_before_a_saved_one_is_not_raised_by_it(world: World) -> None:

@@ -1,4 +1,4 @@
-"""Story E07-011: the help rung never goes down within a run, through submitAttempt, with the fixture lesson.
+"""Story E07-011: the help rung does not go down within a run, through submitAttempt, with the fixture lesson.
 
 User story: as a learner, I want the help I used to count towards the grade, so that a card I needed help with comes
 back sooner even if my device loses track of the rung.
@@ -10,12 +10,15 @@ Acceptance criteria and the tests that show them:
   test_a_rung_reached_in_another_activity_does_not_count as its control. The rule itself is tested in
   test_lesson_runs.py.
 - Offline replay (story E05-004) keeps the same rule: the answers that count are those given before the answer, by
-  answeredAt, so answers that arrive in the order they were given get the same rungs. An answer that arrives
-  late is not raised by an answer given after it: test_an_answer_that_arrives_after_a_later_one_keeps_its_own_rung.
+  answeredAt, so answers that arrive in the order they were given get the rungs they would have had if they had been
+  sent online. An answer that arrives late is not raised by an answer given after it:
+  test_an_answer_that_arrives_after_a_later_one_keeps_its_own_rung.
 - Decision record 0004 has a dated change line (docs/decisions/0004-m1-contracts.md).
 - An answer sent again gets the result of the first send:
   test_an_answer_sent_again_gets_the_same_result_as_the_first_send, and
-  test_an_answer_sent_again_after_an_earlier_answer_arrived_late_gets_the_same_result.
+  test_an_answer_sent_again_after_an_earlier_answer_arrived_late_gets_the_same_result. The same is the case when two
+  requests with the same UUID meet:
+  test_an_answer_saved_at_the_same_time_after_an_earlier_answer_arrived_late_gets_the_same_result.
 
 The gap of fill-gap in the fixture lesson has the accepted answer "fixture answer". Enrolment is story E04-002, so the
 learner is enrolled with a row in study_enrolment.
@@ -32,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from api_calls import client_for, sign_in
 from conftest import FrancaTestClient
+from franca import study
 from franca.platform import iso
 
 LESSON_KEY = "fx:lesson:a1-u05-l03"
@@ -150,3 +154,34 @@ def test_an_answer_sent_again_after_an_earlier_answer_arrived_late_gets_the_same
     assert again.status_code == 200
     assert again.json() == first.json()
     assert first.json()["ladder"]["rung"] == 0
+
+
+@pytest.fixture
+def first_lookup_misses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first lookup of a saved answer UUID finds nothing, as when two requests with the same UUID arrive at the
+    same time and both look before either has saved. The UNIQUE constraint on study_attempt.uuid then refuses the
+    second row, and the route looks again."""
+    real = study.find_attempt
+    missed: set[str] = set()
+
+    def find_attempt(connection: Any, uuid: str) -> Any:
+        found = real(connection, uuid)
+        if found is not None and uuid not in missed:
+            missed.add(uuid)
+            return None
+        return found
+
+    monkeypatch.setattr(study, "find_attempt", find_attempt)
+
+
+@pytest.mark.usefixtures("first_lookup_misses")
+def test_an_answer_saved_at_the_same_time_after_an_earlier_answer_arrived_late_gets_the_same_result(client: FrancaTestClient) -> None:
+    first = answer(client, RIGHT_WITHOUT_RUNG, right=True, rung=0, answered_at="2026-12-01T09:07:40.000Z")
+    answer(client, LATE, right=False, rung=2, answered_at="2026-12-01T09:07:20.000Z")
+
+    # The lookup misses, so the rung is worked out as for a new answer before the save is refused and the route
+    # looks again.
+    again = answer(client, RIGHT_WITHOUT_RUNG, right=True, rung=0, answered_at="2026-12-01T09:07:40.000Z")
+
+    assert again.status_code == 200, again.text
+    assert again.json() == first.json()

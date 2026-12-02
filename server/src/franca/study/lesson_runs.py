@@ -18,7 +18,7 @@ The time an answer took (study_attempt.latency_ms) is worked out from the two ti
 MAX_LATENCY is kept as not known. The learner has most likely left the exercise, and a time that long is not used for
 the learner's usual time.
 
-The help rung of an answer never goes down within a run (story E07-011, decided by the lead session on 2 December 2026
+The help rung of an answer does not go down within a run (story E07-011, decided by the lead session on 2 December 2026
 and written in decision record 0004). An answer is saved, and graded, with the higher of the rung the device sends and
 the highest rung of the answers to the same activity in the same run that were given before it (with_rung_reached).
 The rung is one number for the answer, with no rung for each gap, so the rule is for the activity. getHelp saves
@@ -293,8 +293,9 @@ def with_rung_reached(connection: Connection, sent: GivenAnswer, *, saved_as: in
     highest rung of the earlier answers to the same activity in the same run (story E07-011).
 
     An earlier answer is one given at the same time or before (answered_at), whatever order the answers reached the
-    server in. So answers given offline and replayed in the order they were given get the same rungs (story E05-004). An answer that arrives after an answer given later is not raised by it, and the later answer keeps
-    the rung it was saved with.
+    server in. So answers given offline and replayed in the order they were given get the rungs they would have had if
+    they had been sent online (story E05-004). An answer that arrives after an answer given later is not raised by it,
+    and the later answer keeps the rung it was saved with.
 
     For an answer that is sent again, saved_as is the attempt id of its first send. Then only the answers saved before
     the first send count, so the answer gets the rung it was first saved with, even when an answer given earlier has

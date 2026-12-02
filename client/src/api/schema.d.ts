@@ -1080,7 +1080,7 @@ export interface components {
             choices?: number[];
             /**
              * Helprung
-             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. Each card of the answer is graded by this rung: a right answer after step by step is Hard
+             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. Each card of the answer is graded by this rung, and in a lesson run by the higher of this rung and the highest rung of the earlier answers to the activity in the run (submitAttempt). A right answer after step by step is Hard
              */
             helpRung: number;
             /**
@@ -3002,7 +3002,7 @@ export interface components {
             exerciseKey: string;
             /**
              * Helprung
-             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. Each card of the answer is graded by this rung: a right answer after step by step is Hard
+             * @description The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, because getHelp records nothing. Each card of the answer is graded by this rung, and in a lesson run by the higher of this rung and the highest rung of the earlier answers to the activity in the run (submitAttempt). A right answer after step by step is Hard
              */
             helpRung: number;
             /**
