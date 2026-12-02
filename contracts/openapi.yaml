@@ -5518,7 +5518,6 @@ paths:
       summary: A rung of the help ladder for a gap
       tags:
       - study
-      x-franca-stub: true
   /api/v1/lesson-runs/{runUuid}/attempts:
     post:
       description: 'Saves the answer as an attempt (study_attempt) with the help ladder
