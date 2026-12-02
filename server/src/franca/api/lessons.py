@@ -7,12 +7,16 @@ the UUID together. A UUID that belongs to another learner is answered with 409 a
 learner's run or answer is given. Each route answers 501 until the story named in its docstring is done.
 """
 
+from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Path, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
 
+from franca import catalogue, study
 from franca.api import examples
+from franca.api.catalogue import open_course_or_404
 from franca.api.course_types import (
     NOT_FOUND,
     REPLAY_CONFLICT,
@@ -33,8 +37,25 @@ from franca.api.course_types import (
     Verdict,
     not_built,
 )
-from franca.api.dependencies import NOT_SIGNED_IN, SignedIn
+from franca.api.dependencies import NOT_SIGNED_IN, Db, SignedIn
 from franca.api.exercises import AnswerFields, Help, ResultFields
+from franca.api.lesson_runs import (
+    ANSWER_RUNG,
+    Graded,
+    Marker,
+    RunLesson,
+    SavedResponse,
+    answer_checker,
+    attempt_item,
+    card_targets,
+    open_run_lesson,
+    refuse,
+    replayed_cards,
+    schedule_cards,
+)
+from franca.api.media_links import MediaLinks, media_links
+from franca.api.recall_keys import RecallKeys, recall_keys
+from franca.platform import iso, utc_now
 
 ANSWERS = {**NOT_SIGNED_IN, **NOT_FOUND}
 RUN_NOT_FOUND: dict[int | str, dict[str, str]] = {
@@ -220,13 +241,84 @@ class LessonSummary(BaseModel):
     next: NodeRef | None = Field(description="The lesson that comes next in the unit order, or null at the end of the course")
 
 
+Signer = Annotated[MediaLinks, Depends(media_links)]
+Keys = Annotated[RecallKeys, Depends(recall_keys)]
+Checker = Annotated[catalogue.AnswerChecker, Depends(answer_checker)]
+
+
+def no_content_conflict() -> Response:
+    """The 409 answer with no content, for a UUID of another learner or one sent again with different content. Nothing
+    of the other learner's run or answer is given."""
+    return Response(status_code=status.HTTP_409_CONFLICT)
+
+
+def moment(value: str) -> datetime:
+    """A Timestamp of a request as a time in UTC. A value in the right form that is not a time, such as 30 February, is
+    answered with 422."""
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        raise refuse("not-a-time") from None
+
+
+def same_answer(saved: study.SavedAttempt, learner_id: int, run_uuid: str, given: study.GivenAnswer | None = None) -> bool:
+    """Whether a saved answer is the learner's answer in this run, and, with given, whether it has the same content."""
+    return saved.learner_id == learner_id and saved.run_uuid == run_uuid and (given is None or saved.given == given)
+
+
+def learners_run(db: Db, run_uuid: str, learner_id: int) -> study.LessonRun:
+    """The learner's run with this UUID. A run that is not there, or that belongs to another learner, is answered with
+    404, so that a learner cannot tell the two apart."""
+    run = study.find_run(db, run_uuid)
+    if run is None or run.learner_id != learner_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The learner has no lesson run with this UUID")
+    return run
+
+
+def run_state(db: Db, run: study.LessonRun, lesson: RunLesson, marker: Marker, *, resumed: bool) -> LessonRun:
+    """The run with the state of each activity the learner has started, in the order the player shows them. The
+    verdict of the last answer to an activity is worked out again from the saved response."""
+    done = study.done_activities(db, run.session_id)
+    last = study.last_attempts(db, run.session_id)
+    states = []
+    for activity_id in lesson.order:
+        activity_item_id = lesson.rows[activity_id].item_id
+        attempt = last.get(activity_item_id)
+        if attempt is None and activity_item_id not in done:
+            continue
+        verdict = None
+        if attempt is not None:
+            response = SavedResponse.model_validate_json(attempt.given.response)
+            verdict = marker.mark(activity_id, response, attempt.given.help_rung, []).verdict
+        states.append(
+            ActivityState(
+                activityId=activity_id,
+                done=activity_item_id in done,
+                lastAttemptUuid=attempt.given.uuid if attempt is not None else None,
+                verdict=verdict,
+                helpRung=attempt.given.help_rung if attempt is not None else 0,
+            )
+        )
+    current = next((activity_id for activity_id in lesson.order if lesson.rows[activity_id].item_id not in done), None)
+    return LessonRun(
+        runUuid=run.uuid,
+        lessonKey=lesson.key,
+        mode=run.mode,
+        packVersion=run.pack_version,
+        startedAt=iso(run.started_at),
+        endedAt=iso(run.ended_at) if run.ended_at is not None else None,
+        resumed=resumed,
+        currentActivityId=current,
+        activities=states,
+    )
+
+
 def lesson_router() -> APIRouter:
     router = APIRouter(tags=["study"])
 
     @router.post(
         "/courses/{language}/lessons/{lessonKey}/runs",
         operation_id="startLessonRun",
-        openapi_extra=STUB,
         summary="Starts a lesson run, or resumes the unfinished one",
         status_code=status.HTTP_201_CREATED,
         response_model=LessonRun,
@@ -236,51 +328,114 @@ def lesson_router() -> APIRouter:
             200: {"description": "An unfinished run of the lesson was resumed", "model": LessonRun},
         },
     )
-    def start_run(language: Language, lessonKey: LessonKey, body: LessonRunStart, learner: SignedIn) -> LessonRun:  # noqa: N803 - the name in the URL
+    def start_run(
+        language: Language,
+        lessonKey: LessonKey,  # noqa: N803 - the name in the URL
+        body: LessonRunStart,
+        learner: SignedIn,
+        db: Db,
+        signer: Signer,
+        keys: Keys,
+        checker: Checker,
+        response: Response,
+    ) -> LessonRun | Response:
         """Starts a run of the lesson (201), or picks up the learner's unfinished run of it (200), so that the learner
         can stop at any point and go on later. An unfinished run is resumed in its own mode, whatever mode is asked
         for. learn for a completed lesson, or redo for one that is not completed, is refused with 409. A start sent
         again by the same learner with the same run UUID gives the same run. A run UUID that belongs to another
         learner is answered with 409 and no content. Stories E06-001 and E06-002."""
-        not_built("E06-001")
+        # The run UUID is looked up before the enrolment, so that another learner's UUID is refused in the same way
+        # whether or not the learner is enrolled. A learner who is not enrolled in the course gets 404 (enrolInCourse,
+        # story E04-002). A mode that does not fit the lesson gets 409 with no content, as the API description says.
+        with Session(bind=db) as session:
+            course = open_course_or_404(session, language)
+            node = course.node(lessonKey, ("lesson",))
+            if node is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "The course has no such lesson")
+            taken = study.find_run(db, body.runUuid)
+            if taken is not None and taken.learner_id != learner.learner_id:
+                return no_content_conflict()
+            enrolment = study.enrolment(db, learner.learner_id, course.pack.pack_id)
+            if enrolment is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "The learner is not enrolled in the course")
+            try:
+                start = study.start_or_resume_run(
+                    db,
+                    enrolment=enrolment,
+                    lesson_item_id=node.item_id,
+                    pack_version=course.version.version,
+                    uuid=body.runUuid,
+                    mode=body.mode,
+                    device_kind=body.deviceKind,
+                    started_at=moment(body.startedAt),
+                )
+            except study.RunUuidTaken, study.ModeDoesNotFit:
+                return no_content_conflict()
+            now = utc_now()
+            lesson = open_run_lesson(session, start.run, signer, keys, now)
+            resumed = start.outcome == "resumed"
+            if resumed:
+                response.status_code = status.HTTP_200_OK
+            return run_state(db, start.run, lesson, Marker(lesson, start.run.variety_id, checker, signer, now), resumed=resumed)
 
     @router.get(
         "/lesson-runs/{runUuid}",
         operation_id="getLessonRun",
-        openapi_extra=STUB,
         summary="A lesson run and where the learner is in it",
         response_model=LessonRun,
         responses=RUN_ANSWERS,
     )
-    def get_run(runUuid: RunUuid, learner: SignedIn) -> LessonRun:  # noqa: N803 - the name in the URL
+    def get_run(runUuid: RunUuid, learner: SignedIn, db: Db, signer: Signer, keys: Keys, checker: Checker) -> LessonRun:  # noqa: N803 - the name in the URL
         """The run with the state of each activity the learner has started. Stories E06-001 and E15-001."""
-        not_built("E06-001")
+        run = learners_run(db, runUuid, learner.learner_id)
+        now = utc_now()
+        with Session(bind=db) as session:
+            lesson = open_run_lesson(session, run, signer, keys, now)
+            return run_state(db, run, lesson, Marker(lesson, run.variety_id, checker, signer, now), resumed=False)
 
     @router.put(
         "/lesson-runs/{runUuid}/activities/{activityId}/done",
         operation_id="completeActivity",
-        openapi_extra=STUB,
         summary="Marks an activity done in a run",
         status_code=status.HTTP_204_NO_CONTENT,
         response_class=Response,
         responses=RUN_ANSWERS,
     )
-    def complete_activity(runUuid: RunUuid, activityId: ActivityId, body: ActivityDone, learner: SignedIn) -> Response:  # noqa: N803 - the names in the URL
+    def complete_activity(
+        runUuid: RunUuid,  # noqa: N803 - the name in the URL
+        activityId: ActivityId,  # noqa: N803 - the name in the URL
+        body: ActivityDone,
+        learner: SignedIn,
+        db: Db,
+        signer: Signer,
+        keys: Keys,
+    ) -> Response:
         """Marks an activity done (study_activity_completion). The client calls it for an activity with no answer, such
         as a rule card or a recording, and when the learner goes on from an activity without a right answer. An answer
         that is right, or an answer after the answer rung, marks its activity done in submitAttempt. Marking it again
         changes nothing. Story E06-001."""
-        not_built("E06-001")
+        run = learners_run(db, runUuid, learner.learner_id)
+        with Session(bind=db) as session:
+            _shown, row = open_run_lesson(session, run, signer, keys, utc_now()).activity(activityId)
+            study.mark_done(db, run.session_id, row.item_id, moment(body.doneAt))
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.post(
         "/lesson-runs/{runUuid}/attempts",
         operation_id="submitAttempt",
-        openapi_extra=STUB,
         summary="Saves an answer, checks it and schedules its review cards",
         response_model=AttemptResult,
         responses={**RUN_ANSWERS, **REPLAY_CONFLICT},
     )
-    def submit_attempt(runUuid: RunUuid, body: AttemptIn, learner: SignedIn) -> AttemptResult:  # noqa: N803 - the name in the URL
+    def submit_attempt(
+        runUuid: RunUuid,  # noqa: N803 - the name in the URL
+        body: AttemptIn,
+        learner: SignedIn,
+        db: Db,
+        signer: Signer,
+        keys: Keys,
+        checker: Checker,
+    ) -> AttemptResult | Response:
         """Saves the answer as an attempt (study_attempt) with the help ladder rung, checks it against the accepted
         answers for the learner's variety and the pack's checker rules (checking_feedback), and makes or schedules the
         review cards of the activity's production targets (memory_card, memory_review_log). Each card of the answer is
@@ -290,7 +445,69 @@ def lesson_router() -> APIRouter:
         answer sent again by the same learner with the same UUID gives the same result. An answer UUID that belongs to
         another learner, or that was saved with different content, is answered with 409 and no content. Stories
         E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003."""
-        not_built("E07-001")
+        # Answers are checked by franca.checking (story E07-001), which gives a verdict for each gap and no error
+        # types, so feedback is empty and no checking_feedback row is written until story E07-002.
+        # The answer UUID is looked up before the run, so that another learner's UUID gets 409 whichever run it names,
+        # and a new answer to another learner's run gets 404. An answer sent again is not saved again: its result is
+        # worked out from what was saved when it was first given.
+        saved = study.find_attempt(db, body.attemptUuid)
+        if saved is not None and not same_answer(saved, learner.learner_id, runUuid):
+            return no_content_conflict()
+        run = learners_run(db, runUuid, learner.learner_id)
+        now = utc_now()
+        with Session(bind=db) as session:
+            lesson = open_run_lesson(session, run, signer, keys, now)
+            _shown, row = lesson.activity(body.activityId)
+            record = SavedResponse(answers=body.answers, choices=body.choices, steps=body.steps)
+            given = study.GivenAnswer(
+                uuid=body.attemptUuid,
+                session_id=run.session_id,
+                activity_item_id=row.item_id,
+                response=record.model_dump_json(),
+                input_mode=body.inputMode,
+                help_rung=body.helpRung,
+                started_at=moment(body.startedAt),
+                answered_at=moment(body.answeredAt),
+            )
+            if saved is not None and not same_answer(saved, learner.learner_id, runUuid, given):
+                return no_content_conflict()
+            if given.answered_at < given.started_at:
+                raise refuse("answered-before-started")
+            if len(given.response) > study.RESPONSE_MAX_LENGTH:
+                raise refuse("answer-too-long")
+            targets = card_targets(lesson, body.activityId, learner.learner_id, keys)
+            marked = Marker(lesson, run.variety_id, checker, signer, now).mark(body.activityId, record, body.helpRung, targets)
+            latency_ms = study.latency_ms(given.started_at, given.answered_at)
+            graded = Graded(bool(marked.is_correct), body.helpRung, body.inputMode, latency_ms, given.answered_at)
+            scheduled = []
+            if saved is None:
+                item_id, direction = attempt_item(row, targets)
+                marks = study.AttemptMarks(row.activity_type, item_id, direction, marked.is_correct, marked.help_steps)
+                try:
+                    attempt_id = study.save_attempt(db, given, marks)
+                except study.AttemptUuidTaken:
+                    # Another request with the same UUID saved the answer after this request looked for it, so the
+                    # answer is treated as sent again.
+                    saved = study.find_attempt(db, body.attemptUuid)
+                    if saved is None or not same_answer(saved, learner.learner_id, runUuid, given):
+                        return no_content_conflict()
+                else:
+                    if marked.is_correct is not None:
+                        scheduled = schedule_cards(db, run, targets, attempt_id, graded, now)
+                    if marked.verdict == "correct" or body.helpRung >= ANSWER_RUNG:
+                        study.mark_done(db, run.session_id, row.item_id, given.answered_at)
+            if saved is not None and marked.is_correct is not None:
+                scheduled = replayed_cards(db, run, targets, saved.attempt_id, graded)
+            return AttemptResult(
+                attemptUuid=body.attemptUuid,
+                verdict=marked.verdict,
+                slots=marked.slots,
+                choices=marked.choices,
+                steps=marked.steps,
+                feedback=[],
+                ladder=marked.ladder,
+                scheduled=scheduled,
+            )
 
     @router.get(
         "/lesson-runs/{runUuid}/activities/{activityId}/help/{rung}",

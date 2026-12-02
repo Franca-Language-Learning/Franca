@@ -1,0 +1,434 @@
+"""Helpers of the lesson run routes (story E06-001) for a run's lesson: finding an activity and marking an answer, and
+the review cards that are scheduled after an answer.
+
+The lesson of a run is read at the pack version the run was started with (RunLesson). The activities are taken from
+the same lesson content that getLesson gives, so an item hidden on a card of the lesson has its opaque key in the
+result of an answer, as in the lesson (decision record 0010). The opaque key is mapped back to its item with
+RecallKeys, and a key that maps to no production target of the activity is answered with 404.
+
+Answers are marked by the AnswerChecker in app.state, which is check_answer from franca.checking (story E07-001), the
+one the pack builder uses for its answer tests. It gives a verdict for each gap and no error types, so the feedback of a
+result is empty until story E07-002.
+
+The grade of each card is inferred by franca.memory (story E05-003) and the card is scheduled by franca.memory (story
+E05-002), which writes the row of memory_review_log when the schedule is changed. For an answer that is sent again, the
+result is worked out again from what was saved. The verdicts come from the saved response, and each card's grade and
+due time come from the review log as it was when the answer was given.
+"""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from functools import cached_property
+from typing import Any, Literal, cast
+
+from fastapi import HTTPException, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy import Connection, select
+from sqlalchemy.orm import Session
+
+from franca import catalogue, memory, study
+from franca.api.catalogue import Activity, Lesson, LessonReader, lesson_content, speaker_of
+from franca.api.course_types import EnglishFirst, MediaRef, ScheduledCard, Verdict
+from franca.api.exercises import (
+    ChoiceContent,
+    ChoiceResult,
+    Ladder,
+    OptionNo,
+    RetrievalContent,
+    SlotAnswer,
+    SlotResult,
+    StepAnswer,
+    StepResult,
+    TypedContent,
+)
+from franca.api.media_links import MediaLinks
+from franca.api.recall_keys import RecallKeys
+from franca.platform import iso
+
+ANSWER_RUNG = 3
+
+
+def answer_checker(request: Request) -> catalogue.AnswerChecker:
+    """The answer checker that create_app puts in app.state."""
+    checker: catalogue.AnswerChecker = request.app.state.answer_checker
+    return checker
+
+
+def refuse(detail: str) -> HTTPException:
+    """A request whose answer cannot be saved, with the reason in detail."""
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail)
+
+
+class SavedResponse(BaseModel):
+    """The learner's answer as it is kept in study_attempt.response, in JSON, so that an answer sent again can be
+    compared with the saved one and marked again."""
+
+    answers: list[SlotAnswer] = Field(default_factory=list)
+    choices: list[OptionNo] = Field(default_factory=list)
+    steps: list[StepAnswer] = Field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class CardTarget:
+    """A production target of an activity, with the key it is shown by in the lesson and the card that is scheduled
+    for an answer."""
+
+    item_id: int
+    shown_key: str
+    card: memory.CardKey
+
+
+@dataclass(frozen=True, slots=True)
+class Marked:
+    """The marks of an answer: a verdict for the answer, and a result for each part of it that was answered."""
+
+    verdict: Verdict
+    slots: list[SlotResult]
+    choices: list[ChoiceResult]
+    steps: list[StepResult]
+    ladder: Ladder
+    help_steps: tuple[study.HelpStep, ...]
+
+    @property
+    def is_correct(self) -> bool | None:
+        """study_attempt.is_correct: None for an activity that is not checked automatically."""
+        return None if self.verdict == "not_checked" else self.verdict == "correct"
+
+
+@dataclass
+class RunLesson:
+    """The lesson of a run at the run's pack version: the content the learner sees, and the activity rows of the pack."""
+
+    course: catalogue.Course
+    key: str
+    content: Lesson
+    shown: dict[str, Activity]
+    rows: dict[str, catalogue.Activity]
+
+    @property
+    def order(self) -> list[str]:
+        """The activity ids in the order the player shows them."""
+        return list(self.shown)
+
+    def activity(self, activity_id: str) -> tuple[Activity, catalogue.Activity]:
+        """The activity as the learner sees it and as the pack has it. An id that is not an activity of the lesson is
+        answered with 404."""
+        if activity_id not in self.shown:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "The lesson has no such activity")
+        return self.shown[activity_id], self.rows[activity_id]
+
+
+def open_run_lesson(session: Session, run: study.LessonRun, signer: MediaLinks, keys: RecallKeys, now: datetime) -> RunLesson:
+    """The lesson of the run at its pack version. A version that is no longer there is answered with 404."""
+    found = session.execute(
+        select(catalogue.Pack, catalogue.PackVersion)
+        .join(catalogue.PackVersion, catalogue.PackVersion.pack_id == catalogue.Pack.pack_id)
+        .where(catalogue.Pack.pack_id == run.pack_id, catalogue.PackVersion.version == run.pack_version)
+    ).first()
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The pack version of the run is no longer there")
+    course = catalogue.Course(session, found[0], found[1])
+    node = course.nodes_by_id([run.lesson_item_id]).get(run.lesson_item_id)
+    if node is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The pack version of the run has no such lesson")
+    lesson_key = course.keys([node.item_id])[node.item_id]
+    content = lesson_content(course, node, signer, now, lambda item_key: keys.key_for(run.learner_id, lesson_key, item_key))
+    shown = {activity.id: activity for step in content.steps for activity in step.activities}
+    rows = course.activities(node.item_id)
+    row_keys = course.keys(row.item_id for row in rows)
+    by_id = {row_keys[row.item_id].partition("#")[2]: row for row in rows}
+    return RunLesson(course, lesson_key, content, shown, {activity_id: by_id[activity_id] for activity_id in shown})
+
+
+def card_targets(lesson: RunLesson, activity_id: str, learner_id: int, keys: RecallKeys) -> list[CardTarget]:
+    """The production targets of the activity that have review cards, in the order of the keys they are shown by. The
+    card of a retrieval card has the card's direction. Any other production target is practised in the recall
+    direction when its kind has one, such as a word typed in a gap or a grammar point."""
+    shown, row = lesson.activity(activity_id)
+    targets = [use.item_id for use in lesson.course.activity_uses([row.item_id]) if use.production_target]
+    real = {key: item_id for item_id, key in lesson.course.keys(targets).items()}
+    rows = lesson.course.session.execute(select(catalogue.Item.item_id, catalogue.Item.kind).where(catalogue.Item.item_id.in_(targets)))
+    kinds = {item_id: kind for item_id, kind in rows}
+    found = []
+    for shown_key in shown.productionTargets:
+        item_key = shown_key if shown_key in real else keys.item_for(learner_id, lesson.key, shown_key, real)
+        if item_key is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "The lesson has no such item")
+        item_id = real[item_key]
+        direction = card_direction(shown.content, shown_key, kinds[item_id])
+        if direction is not None:
+            found.append(CardTarget(item_id, shown_key, memory.CardKey(direction)))
+    return found
+
+
+def card_direction(content: object, shown_key: str, kind: str) -> memory.Direction | None:
+    if isinstance(content, RetrievalContent) and content.itemKey == shown_key:
+        return content.direction
+    directions = memory.FIRST_DIRECTIONS.get(kind, ())
+    if "recall" in directions:
+        return "recall"
+    return directions[0] if directions else None
+
+
+@dataclass
+class Marker:
+    """Marks the answers to the activities of a run's lesson."""
+
+    lesson: RunLesson
+    variety_id: int
+    checker: catalogue.AnswerChecker
+    signer: MediaLinks
+    now: datetime
+
+    def mark(self, activity_id: str, response: SavedResponse, help_rung: int, targets: list[CardTarget]) -> Marked:
+        """The marks of an answer. An answer that does not fit the activity, such as a gap the activity does not have
+        or an answer to a rule card, is answered with 422."""
+        shown, row = self.lesson.activity(activity_id)
+        content = shown.content
+        payload: dict[str, Any] = row.payload or {}
+        if not isinstance(content, TypedContent | ChoiceContent | RetrievalContent):
+            raise refuse("activity-takes-no-answer")
+        steps, help_steps = self.mark_steps(payload, response.steps)
+        activity_type = self.lesson.course.session.get(catalogue.ActivityType, row.activity_type)
+        checked = activity_type is not None and activity_type.auto_graded
+        if isinstance(content, ChoiceContent):
+            verdict, choices = self.mark_choice(payload, response.choices, checked)
+            slots: list[SlotResult] = []
+            rungs = list(content.rungs)
+        else:
+            verdict, slots = self.mark_gaps(row, content, response.answers, help_rung, checked, targets)
+            choices = []
+            rungs = sorted({rung for slot in content.slots for rung in slot.rungs})
+        finished = verdict in ("correct", "not_checked") or help_rung >= ANSWER_RUNG
+        if not finished:
+            # Until the answer is right or comes after the answer rung, the options that were not chosen are left out,
+            # so that the right option is not given while there is more help on the ladder (as for SlotResult.expected).
+            choices = [choice for choice in choices if choice.chosen]
+        ladder = Ladder(rung=help_rung, next=None if finished else min(rung for rung in [*rungs, ANSWER_RUNG] if rung > help_rung))
+        return Marked(verdict, slots, choices, steps, ladder, help_steps)
+
+    def mark_gaps(
+        self,
+        row: catalogue.Activity,
+        content: TypedContent | RetrievalContent,
+        answers: list[SlotAnswer],
+        help_rung: int,
+        checked: bool,
+        targets: list[CardTarget],
+    ) -> tuple[Verdict, list[SlotResult]]:
+        gaps = [slot.slot for slot in content.slots]
+        given = {answer.slot: answer.text for answer in answers}
+        if len(given) != len(answers):
+            raise refuse("gap-answered-twice")
+        if not set(given) <= set(gaps):
+            raise refuse("no-such-gap")
+        if not checked:
+            return "not_checked", [SlotResult(slot=gap, verdict="not_checked", expected=None, expectedAudio=None) for gap in gaps]
+        accepted = self.accepted_answers(row)
+        results = []
+        for gap in gaps:
+            options = accepted.get(gap, [])
+            text = given.get(gap, "")
+            verdict: Verdict = self.checker(text, options, self.variety_code).verdict if text.strip() and options else "wrong"
+            show = verdict != "wrong" or help_rung >= ANSWER_RUNG
+            expected = preferred(options, self.variety_code) if show else None
+            audio = self.recording(content, targets) if expected is not None else None
+            results.append(SlotResult(slot=gap, verdict=verdict, expected=expected, expectedAudio=audio))
+        right = all(result.verdict in ("correct", "almost") for result in results)
+        return ("correct" if right else "wrong"), results
+
+    def mark_choice(self, payload: Mapping[str, Any], chosen: list[int], checked: bool) -> tuple[Verdict, list[ChoiceResult]]:
+        options: list[dict[str, Any]] = payload.get("options", [])
+        if len(set(chosen)) != len(chosen):
+            raise refuse("option-chosen-twice")
+        if any(no >= len(options) for no in chosen):
+            raise refuse("no-such-option")
+        right = {no for no, option in enumerate(options) if option.get("correct")}
+        results = [
+            ChoiceResult(no=no, correct=no in right, chosen=no in chosen, feedback=english_first(option.get("feedback")))
+            for no, option in enumerate(options)
+        ]
+        if not checked:
+            return "not_checked", results
+        return ("correct" if right and set(chosen) == right else "wrong"), results
+
+    def mark_steps(self, payload: Mapping[str, Any], answers: list[StepAnswer]) -> tuple[list[StepResult], tuple[study.HelpStep, ...]]:
+        """The answers given in step by step, each right when it is the outcome on the path through the rule for this
+        exercise. A step key that is not an item of the pack is answered with 422."""
+        rule = payload.get("rule")
+        helps = [*payload.get("answers", []), payload.get("help", {})]
+        path = {(f"{rule}#{step['step']}", step["outcome"]) for help_fields in helps for step in help_fields.get("steps", [])}
+        results, saved = [], []
+        for answer in answers:
+            step_id = self.lesson.course.item_id(answer.stepKey)
+            if step_id is None:
+                raise refuse("no-such-step")
+            correct = (answer.stepKey, answer.outcomeNo) in path
+            results.append(StepResult(stepKey=answer.stepKey, correct=correct))
+            saved.append(study.HelpStep(step_id, correct))
+        return results, tuple(saved)
+
+    def accepted_answers(self, row: catalogue.Activity) -> dict[int, list[catalogue.Accepted]]:
+        rows = self.lesson.course.session.scalars(
+            select(catalogue.AcceptedAnswer)
+            .where(
+                catalogue.AcceptedAnswer.pack_version_id == row.pack_version_id, catalogue.AcceptedAnswer.activity_item_id == row.item_id
+            )
+            .order_by(catalogue.AcceptedAnswer.slot, catalogue.AcceptedAnswer.preferred.desc(), catalogue.AcceptedAnswer.answer_no)
+        )
+        codes = self.variety_codes
+        found: dict[int, list[catalogue.Accepted]] = {}
+        for answer in rows:
+            variety = codes.get(answer.variety_id) if answer.variety_id is not None else None
+            found.setdefault(answer.slot, []).append(catalogue.Accepted(answer.answer_text, variety))
+        return found
+
+    @cached_property
+    def variety_codes(self) -> dict[int, str]:
+        rows = self.lesson.course.session.execute(
+            select(catalogue.Variety.variety_id, catalogue.Variety.code).where(catalogue.Variety.pack_id == self.lesson.course.pack.pack_id)
+        )
+        return {variety_id: code for variety_id, code in rows}
+
+    @property
+    def variety_code(self) -> str | None:
+        return self.variety_codes.get(self.variety_id)
+
+    def recording(self, content: TypedContent | RetrievalContent, targets: list[CardTarget]) -> MediaRef | None:
+        """The recording of the word of a recall card, which comes with its answer (decision record 0010)."""
+        if not isinstance(content, RetrievalContent) or content.direction != "recall":
+            return None
+        item_id = next((target.item_id for target in targets if target.shown_key == content.itemKey), None)
+        if item_id is None:
+            return None
+        word = self.lesson.course.word_media(item_id)
+        if word.recording is None or word.recording.audio_sha256 is None:
+            return None
+        asset = self.lesson.course.media([word.recording.audio_sha256]).get(word.recording.audio_sha256)
+        if asset is None:
+            return None
+        speaker = speaker_of(word.speaker) if word.speaker else None
+        return LessonReader(self.lesson.course, self.signer, self.now).media_ref(asset, speaker=speaker)
+
+
+def preferred(options: Iterable[catalogue.Accepted], variety: str | None) -> str | None:
+    """The preferred answer for the learner's variety: the first accepted answer for any variety or for theirs. The
+    accepted answers come with the preferred ones first."""
+    return next((option.text for option in options if option.variety is None or option.variety == variety), None)
+
+
+def english_first(text: object) -> EnglishFirst | None:
+    if isinstance(text, str):
+        return EnglishFirst(en=text, tl=None)
+    if isinstance(text, Mapping) and text.get("en"):
+        return EnglishFirst(en=text["en"], tl=text.get("tl"))
+    return None
+
+
+# --- the review cards of an answer
+
+
+@dataclass(frozen=True, slots=True)
+class Graded:
+    """The answer to one card as franca.memory schedules it."""
+
+    correct: bool
+    help_rung: int
+    input_mode: memory.InputMode
+    latency_ms: int | None
+    answered_at: datetime
+
+
+def infer(connection: Connection, enrolment_id: int, target: CardTarget, answer: Graded) -> memory.InferredGrade:
+    kind = memory.CardKind(target.card.direction, answer.input_mode)
+    usual = memory.usual_time_ms(connection, enrolment_id, kind, answered_before=answer.answered_at)
+    return memory.infer_grade(
+        correct=answer.correct, help_rung=answer.help_rung, input_mode=answer.input_mode, latency_ms=answer.latency_ms, usual_time_ms=usual
+    )
+
+
+def scheduled_card(target: CardTarget, grade: int, source: str, changeable: bool, updated: bool, due_at: datetime) -> ScheduledCard:
+    return ScheduledCard(
+        itemKey=target.shown_key,
+        direction=target.card.direction,
+        grade=grade,
+        gradeSource=cast(Literal["auto", "step_by_step"], source),
+        gradeChangeable=changeable,
+        scheduleUpdated=updated,
+        nextDueAt=iso(due_at),
+    )
+
+
+def schedule_cards(
+    connection: Connection, run: study.LessonRun, targets: list[CardTarget], attempt_id: int, answer: Graded, now: datetime
+) -> list[ScheduledCard]:
+    """Grades and schedules the card of each production target. In learn and redo, the item is met first, so that its
+    cards are made (story E05-001). In preview no new card is made, so a target with no card is left out. A card whose grade
+    the learner chooses (a choice that is not typed, story E05-011) is left out as well."""
+    found = []
+    for target in targets:
+        if run.mode != "preview":
+            memory.meet_item(connection, enrolment_id=run.enrolment_id, item_id=target.item_id, met_at=answer.answered_at)
+        card_id = memory.find_card(connection, enrolment_id=run.enrolment_id, item_id=target.item_id, key=target.card)
+        grade = infer(connection, run.enrolment_id, target, answer)
+        if card_id is None or grade.grade is None or grade.grade_source is None:
+            continue
+        # A device whose clock is ahead of the server's would give an answer time after the present moment.
+        graded = memory.Answer(
+            enrolment_id=run.enrolment_id,
+            card_id=card_id,
+            grade=grade.grade,
+            grade_source=grade.grade_source,
+            context="lesson",
+            reviewed_at=min(answer.answered_at, now),
+            attempt_id=attempt_id,
+        )
+        try:
+            result = memory.schedule_answer(connection, graded, now=now)
+            updated, changeable, due_at = result.schedule_updated, result.grade_changeable, result.due_at
+        except memory.AnswerOutOfOrder:
+            # An answer older than the card's last answer is kept as an attempt and leaves the card as it is. Replaying
+            # answers given offline is story E05-004.
+            updated, changeable, due_at = False, False, memory.stored_card(connection, run.enrolment_id, card_id).due_at
+        if due_at is not None:
+            found.append(scheduled_card(target, grade.grade, grade.grade_source, changeable, updated, due_at))
+    return found
+
+
+def replayed_cards(
+    connection: Connection, run: study.LessonRun, targets: list[CardTarget], attempt_id: int, answer: Graded
+) -> list[ScheduledCard]:
+    """The cards of an answer that was saved before, as schedule_cards gave them: the cards there were when the answer
+    was given, with the grade and the due time from the review log of that moment."""
+    reviews = memory.attempt_reviews(connection, attempt_id)
+    found = []
+    for target in targets:
+        card_id = memory.find_card(
+            connection, enrolment_id=run.enrolment_id, item_id=target.item_id, key=target.card, made_by=answer.answered_at
+        )
+        if card_id is None:
+            continue
+        review = reviews.get(card_id)
+        if review is not None:
+            state = memory.replay_card(connection, run.enrolment_id, card_id, reviewed_until=review.reviewed_at)
+            if state.due_at is not None:
+                changeable = review.grade_source != "step_by_step"
+                found.append(scheduled_card(target, review.grade, review.grade_source, changeable, True, state.due_at))
+            continue
+        grade = infer(connection, run.enrolment_id, target, answer)
+        if grade.grade is None or grade.grade_source is None:
+            continue
+        due_at = memory.replay_card(connection, run.enrolment_id, card_id, reviewed_until=answer.answered_at).due_at
+        due_at = due_at or memory.stored_card(connection, run.enrolment_id, card_id).due_at
+        if due_at is not None:
+            found.append(scheduled_card(target, grade.grade, grade.grade_source, False, False, due_at))
+    return found
+
+
+def attempt_item(row: catalogue.Activity, targets: list[CardTarget]) -> tuple[int, memory.Direction]:
+    """The item and direction an attempt is saved with: the first card of the answer, or else the activity's grammar
+    point or the activity itself, as a recognition."""
+    if targets:
+        return targets[0].item_id, targets[0].card.direction
+    return (row.grammar_item_id if row.grammar_item_id is not None else row.item_id), "recognise"
