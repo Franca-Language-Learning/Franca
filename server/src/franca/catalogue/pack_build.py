@@ -28,7 +28,7 @@ listed.
    - answer-test-failed and answer-test-without-gap: an answer test that gets another verdict, or another error type,
      from the answer checker, or that names a gap with no accepted answers. The answer checker is check_answer of
      franca.checking (story E07-001), and build_pack takes another one as an argument for the tests. The answer tests
-     are run with the lenient tolerance, because almost in an answer test covers a typo and an accent slip
+     are run with the lenient tolerance, because almost in an answer test means a typo or an accent slip
      (contracts/pack/lesson.schema.json). The item's other forms, which make a typo wrong, are the lemmas, texts and
      forms of the words and chunks in the activity's items and production targets. The checker names no error type
      for a wrong answer until story E07-002, so the expected error type cannot be compared. The build goes on, and the

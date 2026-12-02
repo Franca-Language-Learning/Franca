@@ -13,6 +13,7 @@ from typing import get_args
 
 import pytest
 
+import franca.checking.answers as answers_module
 from franca import checking
 from franca.checking import Accepted, Verdict, check_answer, normalise
 
@@ -110,16 +111,36 @@ def test_an_answer_of_a_variety_is_correct_for_that_variety() -> None:
     assert check_answer("fixture southern answer", ACCEPTED, "fx-south") == CORRECT
 
 
-def test_an_answer_of_another_variety_is_wrong() -> None:
-    # The pack gives an answer a variety when the answer is not right everywhere (contracts/pack/lesson.schema.json).
-    assert check_answer("fixture northern answer", ACCEPTED, "fx-south") == WRONG
-    assert check_answer("fixture southern answer", ACCEPTED, "fx-north") == WRONG
+def test_a_northern_answer_is_correct_for_a_southern_learner_and_the_verdict_names_its_variety() -> None:
+    # An accepted answer is a standard form in at least one variety, so it is right for learners of either variety
+    # (the owner's design: the forms of both standard varieties are accepted).
+    assert check_answer("fixture northern answer", ACCEPTED, "fx-south") == Verdict("correct", variety="fx-north")
 
 
-def test_a_typo_that_makes_the_answer_of_another_variety_is_wrong() -> None:
-    accepted = [Accepted("fixturo", "fx-north"), Accepted("fixtura", "fx-south")]
-    assert check_answer("fixtura", accepted, "fx-north", tolerance="lenient") == WRONG
-    assert check_answer("fixture", accepted, "fx-north", tolerance="lenient") == ALMOST
+def test_a_southern_answer_is_correct_for_a_northern_learner_and_the_verdict_names_its_variety() -> None:
+    assert check_answer("fixture southern answer", ACCEPTED, "fx-north") == Verdict("correct", variety="fx-south")
+
+
+def test_the_verdict_names_no_variety_for_an_answer_of_the_learners_variety_or_of_each_variety() -> None:
+    assert check_answer("fixture northern answer", ACCEPTED, "fx-north").variety is None
+    assert check_answer("fixture answer", ACCEPTED, "fx-north").variety is None
+    assert check_answer("fixture northern answer", ACCEPTED, None).variety is None
+
+
+def test_an_answer_of_both_varieties_is_correct_with_no_variety_named() -> None:
+    accepted = [Accepted("fixture", "fx-south"), Accepted("fixture", "fx-north")]
+    assert check_answer("fixture", accepted, "fx-north") == CORRECT
+
+
+def test_a_typo_in_an_answer_of_another_variety_is_almost_and_the_verdict_names_its_variety() -> None:
+    accepted = [Accepted("fixturo", "fx-north"), Accepted("fixtural", "fx-south")]
+    assert check_answer("fixtura", accepted, "fx-north") == ALMOST
+    assert check_answer("fixturall", accepted, "fx-north") == Verdict("almost", variety="fx-south")
+
+
+def test_an_answer_that_is_accepted_in_neither_variety_is_wrong() -> None:
+    assert check_answer("fixture western answer", ACCEPTED, "fx-north") == WRONG
+    assert check_answer("fixture western answer", ACCEPTED, "fx-south") == WRONG
 
 
 def test_each_answer_counts_when_no_variety_is_named() -> None:
@@ -215,12 +236,45 @@ def test_a_typo_that_makes_another_form_of_the_item_is_wrong() -> None:
     assert check_answer("fixtuers", accepted, None, other_forms=others) == ALMOST
 
 
+def test_a_word_of_a_longer_answer_typed_as_another_form_of_the_item_is_wrong() -> None:
+    accepted = [Accepted("fx fixtures")]
+    others = ["fixture", "fixtured"]
+    assert check_answer("fx fixture", accepted, None, other_forms=others) == WRONG
+    assert check_answer("fx fixtured", accepted, None, other_forms=others) == WRONG
+    assert check_answer("fx fixtuers", accepted, None, other_forms=others) == ALMOST
+
+
+def test_a_word_that_is_another_form_and_is_also_the_accepted_word_is_not_a_slip() -> None:
+    # fixture is another form of the item, but it is the right word in the first place of the answer.
+    accepted = [Accepted("fixture fixtures")]
+    assert check_answer("fixture fixtuers", accepted, None, other_forms=["fixture"]) == ALMOST
+
+
 def test_an_accent_slip_that_makes_another_form_of_the_item_is_wrong() -> None:
     assert check_answer("een", ACCEPTED, None, tolerance="lenient", other_forms=["een"]) == WRONG
 
 
 def test_an_accepted_answer_that_is_also_listed_as_another_form_is_correct() -> None:
     assert check_answer("fixture answer", ACCEPTED, None, other_forms=["fixture answer"]) == CORRECT
+
+
+# --- long answers
+
+
+def test_a_word_whose_length_differs_by_more_than_the_threshold_is_not_measured(monkeypatch: pytest.MonkeyPatch) -> None:
+    def not_called(first: str, second: str) -> int:
+        raise AssertionError("the distance was computed")
+
+    monkeypatch.setattr(answers_module, "damerau_levenshtein", not_called)
+    assert check_answer("f" * 1000, [Accepted("fixture")], None) == WRONG
+    assert check_answer("fixture", [Accepted("f" * 1000)], None) == WRONG
+
+
+def test_a_word_longer_than_the_longest_measured_word_is_correct_or_wrong() -> None:
+    word = "fixture" * 10
+    assert len(word) > answers_module.LONGEST_MEASURED_WORD
+    assert check_answer(word, [Accepted(word)], None) == CORRECT
+    assert check_answer(word[:-1] + "x", [Accepted(word)], None) == WRONG
 
 
 # --- answers that are wrong
@@ -231,10 +285,9 @@ def test_another_answer_is_wrong_with_no_error_type(answer: str) -> None:
     assert check_answer(answer, ACCEPTED, None, tolerance="lenient") == WRONG
 
 
-def test_a_gap_with_no_accepted_answer_for_the_variety_marks_each_answer_wrong() -> None:
-    accepted = [Accepted("fixture", "fx-north")]
-    assert check_answer("fixture", accepted, "fx-south") == WRONG
+def test_an_answer_in_a_gap_with_no_accepted_answers_is_wrong() -> None:
     assert check_answer("fixture", [], None) == WRONG
+    assert check_answer("fixture", [], "fx-north") == WRONG
 
 
 # --- the interface for the pack builder and the lesson routes
@@ -247,6 +300,15 @@ def test_the_tolerances_are_the_values_of_the_learner_setting_in_the_database() 
     assert get_args(checking.Tolerance.__value__) == tuple(value.strip(" '") for value in found.group(1).split(","))
     assert checking.DEFAULT_TOLERANCE == "accents_strict"
     assert f"DEFAULT '{checking.DEFAULT_TOLERANCE}'" in found.group(0)
+
+
+def test_the_checker_types_are_exported_from_franca_catalogue_as_well() -> None:
+    # Code written before story E07-001 imports them from franca.catalogue.
+    import franca.catalogue
+
+    assert franca.catalogue.Accepted is checking.Accepted
+    assert franca.catalogue.AnswerChecker is checking.AnswerChecker
+    assert franca.catalogue.Verdict is checking.Verdict
 
 
 def test_the_verdicts_are_those_of_the_pack_answer_tests() -> None:

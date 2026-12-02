@@ -1,4 +1,4 @@
-"""Property tests of the answer checker (story E07-001, Hypothesis): normalisation and the typo thresholds.
+"""Property tests of the answer checker (story E07-001, Hypothesis): normalisation, varieties and the typo thresholds.
 
 tests/checking/test_answer_checker.py has the examples. Here the answers are generated: any text for the
 normalisation, and words of plain letters with edits made to them for the thresholds.
@@ -35,6 +35,12 @@ def test_a_normalised_answer_is_its_own_accepted_answer(text: str) -> None:
     assume(normalise(text))
     assert check_answer(text, [Accepted(text)], None) == Verdict("correct")
     assert check_answer(normalise(text), [Accepted(text)], None) == Verdict("correct")
+
+
+@given(text=WORDS, its_variety=st.sampled_from(["fx-north", "fx-south"]), learner=st.sampled_from(["fx-north", "fx-south"]))
+def test_an_accepted_answer_of_either_variety_is_correct_for_each_learner(text: str, its_variety: str, learner: str) -> None:
+    named = None if its_variety == learner else its_variety
+    assert check_answer(text, [Accepted(text, its_variety)], learner) == Verdict("correct", variety=named)
 
 
 @given(first=st.text(max_size=8), second=st.text(max_size=8), third=st.text(max_size=8))

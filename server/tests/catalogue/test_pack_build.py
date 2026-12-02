@@ -294,14 +294,14 @@ def test_a_failing_answer_test_does_not_print_the_answer(pack: Path, tmp_path: P
     assert PACK_VALUE not in "".join(lines)
 
 
-def test_an_answer_test_for_a_variety_uses_the_answers_of_that_variety(pack: Path, tmp_path: Path) -> None:
+def test_an_answer_of_the_other_variety_is_correct_in_an_answer_test_for_a_variety(pack: Path, tmp_path: Path) -> None:
     tests = [
         {"text": "fixture northern answer", "variety": "fx-north", "expect": "correct"},
-        {"text": "fixture northern answer", "variety": "fx-south", "expect": "correct"},
+        {"text": "fixture northern answer", "variety": "fx-south", "expect": "wrong"},
     ]
     edit(pack, LESSON, lambda document: activity(document, "fill-gap")["answer_tests"].extend(tests))
     assert lines_of(pack, tmp_path) == [
-        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-test-failed at /activities/2/answer_tests/4 (expected correct, got wrong)"
+        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-test-failed at /activities/2/answer_tests/4 (expected wrong, got correct)"
     ]
 
 
@@ -328,7 +328,7 @@ def test_an_error_type_that_the_checker_names_is_compared(pack: Path, tmp_path: 
 
 
 def test_the_answer_tests_count_an_accent_slip_as_almost(pack: Path, tmp_path: Path) -> None:
-    # The answer tests are run with the lenient tolerance, because the pack's almost covers a typo and an accent slip
+    # The answer tests are run with the lenient tolerance, because the pack's almost means a typo or an accent slip
     # (contracts/pack/lesson.schema.json). Under the stricter settings, an almost answer is wrong.
     def accented(document: Any) -> None:
         activity(document, "fill-gap")["answers"][0]["accepted"][0]["text"] = "fixture ånswer"
