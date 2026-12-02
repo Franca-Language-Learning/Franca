@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Pulls the images that are named by digest in compose.yaml, in the image files and in the rehearsals, with the retries
-# in registry-retry.sh (story E18-011). The Container bundle job runs it before the bundle test, so that the builds and
-# the rehearsals find these images on the runner and do not ask the registries for them again. Run from anywhere:
+# in registry-retry.sh (story E18-011). It is run in the Container bundle job before the bundle test, so the images are
+# on the runner when the builds and the rehearsals need them, and the registries are not asked for them again. Run from
+# anywhere:
 #   infra/tests/pull-images.sh          pulls the images
 #   infra/tests/pull-images.sh --list   prints the images and pulls nothing
 # Each image is pulled by its digest, and the registry's answer is checked against it by Docker.

@@ -9,12 +9,29 @@
 #
 #   registry_retry docker compose up --detach --build --wait
 #
-# The waits between tries are 5, 15 and 45 seconds, so a command is tried 4 times at most. REGISTRY_RETRY_DELAYS
-# replaces them (the tests use "0 0 0").
+# The waits between tries are 5, 15 and 45 seconds, so a command is tried 4 times at most and waits 65 seconds in all.
+# Other waits can be given in REGISTRY_RETRY_DELAYS (the tests use "0 0 0").
 
-# The faults that are retried. A plain "timeout" is not in the list: xcaddy prints "exec (timeout=0s)" for each command
-# of the caddy image's build, so a build that fails for another reason would be retried.
-REGISTRY_FAULTS='toomanyrequests|too many requests|(status|code|http)[ :=]*429\b|TLS handshake timeout|i/o timeout|Client\.Timeout exceeded|context deadline exceeded|connection reset by peer|connection timed out'
+# The faults that are retried, written as the registries and the download tools print them. A test name or a log line
+# in a build's output can have the words of a fault too, so the words alone are not matched. A timeout or a connection
+# reset counts only after the network address or the URL that was being read, and toomanyrequests counts only as a word
+# of its own, so test_toomanyrequests is not a fault. A plain "timeout" is not in the list, because xcaddy prints
+# "exec (timeout=0s)" for each command of the caddy image's build. The patterns are extended regular expressions, and
+# each line of the output is matched against them without regard to case.
+REGISTRY_FAULTS=(
+    '(^|[^[:alnum:]_])toomanyrequests([^[:alnum:]_]|$)'
+    '429 Too Many Requests'
+    'Too Many Requests - 429'
+    '(^|[^[:alnum:]_])ERR_PNPM_FETCH_429([^[:alnum:]_]|$)'
+    '(^|[^[:alnum:]_])HTTP error 429 while getting'
+    'net/http: TLS handshake timeout'
+    'Client\.Timeout exceeded while awaiting headers'
+    '(dial|read|write) (tcp|udp)[46]? [^ ]+: (.*: )?(i/o timeout|connection reset by peer|connection timed out)'
+    'https?://[^ ]+.*: context deadline exceeded'
+    '(^|[^[:alnum:]_])ConnectionResetError\('
+    'HTTPSConnectionPool\(host=[^)]*\): Read timed out'
+    'Could not connect to [^ ]+ .*connection timed out'
+)
 
 registry_retry() {
     # The options of the calling script are put back on return. errexit is turned off here, so that a failed try does
@@ -23,7 +40,9 @@ registry_retry() {
     set +e
     local -a delays
     read -r -a delays <<< "${REGISTRY_RETRY_DELAYS:-5 15 45}"
-    local tries=$((${#delays[@]} + 1)) try status fault log
+    local tries=$((${#delays[@]} + 1)) try status fault log pattern
+    local -a patterns=()
+    for pattern in "${REGISTRY_FAULTS[@]}"; do patterns+=(-e "$pattern"); done
     log="$(mktemp)"
     for ((try = 1; ; try++)); do
         "$@" 2>&1 | tee "$log"
@@ -32,7 +51,7 @@ registry_retry() {
             rm -f "$log"
             return 0
         fi
-        fault="$(grep -iE -m 1 "$REGISTRY_FAULTS" "$log")"
+        fault="$(grep -iE -m 1 "${patterns[@]}" "$log")"
         if [[ -z "$fault" ]]; then
             rm -f "$log"
             return "$status"
