@@ -14,6 +14,8 @@ export function examples(element: HTMLElement, text: string): React.ReactElement
   element["innerHTML"] = text;
   // ruleid: franca.typescript.inner-html
   element["outerHTML"] = text;
+  // ruleid: franca.typescript.inner-html
+  (element as HTMLIFrameElement).srcdoc = text;
 
   // ok: franca.typescript.inner-html
   element.textContent = text;
@@ -28,6 +30,8 @@ export function examples(element: HTMLElement, text: string): React.ReactElement
   element.setHTMLUnsafe(text);
   // ruleid: franca.typescript.html-parser
   Document.parseHTMLUnsafe(text);
+  // ruleid: franca.typescript.html-parser
+  window.Document.parseHTMLUnsafe(text);
   // ruleid: franca.typescript.html-parser
   window.trustedTypes.createPolicy("another", { createHTML: (input: string) => input });
   // ok: franca.typescript.html-parser

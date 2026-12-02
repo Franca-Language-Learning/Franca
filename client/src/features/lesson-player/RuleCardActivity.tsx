@@ -58,23 +58,32 @@ export interface RuleCardActivityProps {
   lang: string;
   /** The activity's heading while there is no card. The card's title is the heading once the card is there. */
   heading: ReactNode;
+  /** The activity's instruction, when it has one. It comes after the heading, and before the card. */
+  instruction?: ReactNode;
 }
 
 /**
  * The rule card of a grammar point, read with getRuleCard (story E15-004). While the card is on its way, and when it
- * cannot be loaded, there is the activity's heading and a line that says so, and the learner can go on to the next
- * activity.
+ * cannot be loaded, there is the activity's heading, its instruction and a line that says so, in the order of the
+ * placeholder, and the learner can go on to the next activity. Once the card is there, the instruction is before it.
  */
-export function RuleCardActivity({ language, grammarKey, lang, heading }: RuleCardActivityProps) {
+export function RuleCardActivity({ language, grammarKey, lang, heading, instruction }: RuleCardActivityProps) {
   const card = useQuery({
     queryKey: ["rule-card", language, grammarKey],
     queryFn: ({ signal }) => getRuleCard(language, grammarKey, signal),
     retry: retryLostConnections,
   });
-  if (card.isSuccess) return <LoadedRuleCard card={card.data} lang={lang} />;
+  if (card.isSuccess)
+    return (
+      <>
+        {instruction}
+        <LoadedRuleCard card={card.data} lang={lang} />
+      </>
+    );
   return (
     <>
       {heading}
+      {instruction}
       <p role="status" className="activity__note">
         <Text {...pageText(card.isError ? "lesson.rule_card_not_loaded" : "lesson.rule_card_loading")} kind="sentence" />
       </p>

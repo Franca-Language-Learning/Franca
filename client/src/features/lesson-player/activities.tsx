@@ -72,8 +72,13 @@ function RuleCardView({ activity, language, lang }: ActivityViewProps) {
   if (activity.content.kind !== "rule_card") return null;
   return (
     <div className="activity">
-      <ActivityInstruction prompt={activity.prompt} lang={lang} />
-      <RuleCardActivity language={language} grammarKey={activity.content.grammarKey} lang={lang} heading={<ActivityHeading kind="rule_card" />} />
+      <RuleCardActivity
+        language={language}
+        grammarKey={activity.content.grammarKey}
+        lang={lang}
+        heading={<ActivityHeading kind="rule_card" />}
+        instruction={<ActivityInstruction prompt={activity.prompt} lang={lang} />}
+      />
     </div>
   );
 }

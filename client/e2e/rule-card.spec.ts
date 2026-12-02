@@ -32,7 +32,13 @@ const HOSTILE_HTML =
   '<p>Fixture kept <strong>text</strong>.</p><img src="/api/v1/health?picture" onerror="document.documentElement.dataset.ran = \'img\'">' +
   '<script>document.documentElement.dataset.ran = "script"</script><p><a href="javascript:document.documentElement.dataset.ran = \'link\'">Fixture link text</a> ' +
   '<a href="https://example.org/fixture">Fixture address</a></p><svg><a href="javascript:x"><text>svg</text></a></svg>' +
-  '<p style="color: rgb(1, 2, 3)" onclick="document.documentElement.dataset.ran = \'click\'">Fixture clicked</p>';
+  '<p style="color: rgb(1, 2, 3)" onclick="document.documentElement.dataset.ran = \'click\'">Fixture clicked</p>' +
+  '<iframe srcdoc="<script>parent.document.documentElement.dataset.ran = \'iframe\'</script>"></iframe>' +
+  '<meta http-equiv="refresh" content="0; url=https://example.org/fixture-refresh"><base href="https://example.org/fixture-base/">' +
+  '<form action="https://example.org/fixture-form"><button>Fixture send</button></form>' +
+  // A document made by DOMParser runs no scripts, so the content of noscript is parsed as elements there.
+  '<noscript><img src="/api/v1/health?picture-noscript" onerror="document.documentElement.dataset.ran = \'noscript\'"></noscript>' +
+  '<p><a href="data:text/html,<script>alert(1)</script>">Fixture data link</a></p><math><mi href="javascript:x">math</mi></math>';
 
 async function openRuleCard(page: Page, card: unknown = RULE_CARD) {
   const notBuilt = { status: 501, json: { detail: "Not built yet: story E06-001" } };
@@ -64,9 +70,9 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
-// Chromium reports the style attribute in the hostile HTML as a violation of style-src when the HTML is parsed, in
-// the document of DOMParser, and refuses it there. So this test has a browser context of its own, where those reports
-// are expected and no other violation is.
+// Chromium reports the style attribute and the base element in the hostile HTML as violations of style-src and
+// base-uri when the HTML is parsed, in the document of DOMParser, and refuses them there. So this test has a browser
+// context of its own, where those reports are expected and no other violation is.
 test("cleans HTML that the pack builder would not let through, and runs none of it", async ({ browser }) => {
   const context = await browser.newContext();
   const violations: string[] = [];
@@ -87,10 +93,14 @@ test("cleans HTML that the pack builder would not let through, and runs none of 
   await expect(region.getByRole("link", { name: "Fixture link text" })).toHaveCount(0);
   await region.getByText("Fixture clicked").click();
   const html = region.locator(".rule-card__html");
-  await expect(html.locator("img, script, svg, [style], [onclick], [onerror]")).toHaveCount(0);
+  await expect(html.locator("img, script, svg, math, iframe, meta, base, form, button, noscript, [style], [onclick], [onerror]")).toHaveCount(0);
+  await expect(region.getByText("Fixture data link")).toBeVisible();
+  await expect(region.getByRole("link", { name: "Fixture data link" })).toHaveCount(0);
+  await expect(region.getByText("Fixture send")).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(NOTICE_PATH);
   expect(await page.evaluate(() => document.documentElement.dataset.ran ?? null)).toBeNull();
   expect(pictures).toEqual([]);
-  expect(violations.filter((violation) => !/style-src-attr|Applying inline style/.test(violation))).toEqual([]);
+  expect(violations.filter((violation) => !/style-src-attr|Applying inline style|base-uri|document's base URI/.test(violation))).toEqual([]);
   await context.close();
 });
 

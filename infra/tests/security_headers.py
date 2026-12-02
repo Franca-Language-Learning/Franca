@@ -65,6 +65,10 @@ FALLBACKS = {"worker-src": ("child-src", "script-src", "default-src"), "frame-sr
 SELF_ONLY_SOURCES = {"'self'", "'none'"}
 STYLE_HASH = re.compile(r"'sha(256|384|512)-[A-Za-z0-9+/]+={0,2}'")
 
+# The Trusted Types policies that the client makes, besides 'none'. franca-rule-card is for the HTML of rule cards from
+# the API (story E15-004, decision record 0009). A library that needs a policy later has its name added here on purpose.
+TRUSTED_TYPES_POLICIES = {"'none'", "franca-rule-card"}
+
 # Permissions-Policy: the microphone for Franca's own pages (the speaking tasks of M2), and no camera or location.
 PERMISSIONS = {"camera": "()", "geolocation": "()", "microphone": "(self)"}
 
@@ -132,12 +136,13 @@ def _csp_problems(policy: str) -> list[str]:
             for source in sources
             if source not in SELF_ONLY_SOURCES and not (name == "style-src" and STYLE_HASH.fullmatch(source))
         ]
-    # A named policy is allowed where the client needs one. A missing directive, any policy name (*), the default policy
-    # and duplicate names are not. The browser applies a default policy to every string in a place that can run code.
+    # The policies in TRUSTED_TYPES_POLICIES are allowed. A missing directive, any policy name (*), the default policy,
+    # duplicate names and other names are not. The browser applies a default policy to every string in a place that can
+    # run code.
     policies = directives.get("trusted-types")
     if policies is None:
         found.append("trusted-types is missing, so any policy can be made.")
-    elif {"*", "'allow-duplicates'", "default"} & set(policies):
+    elif not set(policies) <= TRUSTED_TYPES_POLICIES:
         found.append(f"trusted-types allows {' '.join(policies)}.")
     return found
 
