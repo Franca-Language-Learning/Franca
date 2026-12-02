@@ -18,6 +18,7 @@ import pytest
 import yaml
 from catalogue_fixture_pack import FIXTURE, Loaded, load_pack
 from fastapi.testclient import TestClient
+from hidden_answers import hidden_answers, leaks
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 from sqlalchemy import Engine, select, text
@@ -95,46 +96,6 @@ def recall_key(learner_id: int, item_key: str = ZAKJE) -> str:
     """The opaque key of a recall card's item for the learner in the fixture lesson, with the test client's secret."""
     keys = RecallKeys.for_settings(load_settings({"FRANCA_SESSION_SECRET": "x" * 32}))
     return keys.key_for(learner_id, LESSON_KEY, item_key)
-
-
-def hides_words(card: dict[str, Any]) -> bool:
-    """Whether a card of the pack hides a word until the learner answers: a recall card, or an activity with gaps."""
-    recall = card["type"] == "retrieval_card" and card.get("direction") == "recall"
-    return recall or any("slot" in segment for segment in card.get("segments", []))
-
-
-def hidden_answers(pack: Path = FIXTURE) -> dict[str, set[str]]:
-    """For each card of the fixture lesson that hides a word, the text that gives its answer away, read from the pack
-    files and not from the server. That is the accepted answers, and for each production target that is a word or a
-    chunk its item key, lemma or text, forms, picture descriptions in the course language and the content hashes of its
-    recordings. A grammar point is left out: its key names the rule that the rule card shows (decision record 0010)."""
-    entries = {}
-    for path in [*pack.glob("lexicon/*.yaml"), *pack.glob("chunks/*.yaml")]:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
-        entries[document["key"]] = document
-    lesson = yaml.safe_load((pack / "course/u05-l03.lesson.yaml").read_text(encoding="utf-8"))
-    answers: dict[str, set[str]] = {}
-    for card in lesson["activities"]:
-        if not hides_words(card):
-            continue
-        words = {accepted["text"] for answer in card.get("answers", []) for accepted in answer["accepted"]}
-        for target in card.get("production_targets", []):
-            if target not in entries:
-                continue
-            entry = entries[target]
-            words |= {target, *(entry[name] for name in ("lemma", "text_tl") if name in entry)}
-            words |= {form["form"] for form in entry.get("forms", [])}
-            pictures = [picture for sense in entry.get("senses", []) for picture in sense.get("pictures", [])]
-            words |= {picture["alt"]["tl"] for picture in pictures if picture.get("alt", {}).get("tl")}
-            words |= {recording["media"] for recording in entry.get("pronunciations", []) if "media" in recording}
-        answers[card["id"]] = words
-    return answers
-
-
-def leaks(body: Any, answers: dict[str, set[str]]) -> list[str]:
-    """The hidden answers that are in a response, as <card>: <text>."""
-    text = json.dumps(body, ensure_ascii=False).casefold()
-    return [f"{card}: {word}" for card, words in answers.items() for word in sorted(words) if word.casefold() in text]
 
 
 def without_recall_card(document: Any) -> Any:
