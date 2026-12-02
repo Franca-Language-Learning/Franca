@@ -20,8 +20,9 @@ where nothing is typed. The manual grade buttons and the link to change a grade 
 
 The lead session decided the following points on 1 December 2026, where the design does not say:
 
-- The help rung is the one the device sends with the answer (study_attempt.help_rung): 0 no help, 1 the hint, 2 step by
-  step, 3 the model answer shown.
+- The help rung is the one saved with the answer (study_attempt.help_rung): 0 no help, 1 the hint, 2 step by step, 3
+  the model answer shown. In a lesson run it is the higher of the rung the device sends and the highest rung reached
+  before in the same activity (franca.study, story E07-011, decided on 2 December).
 - A right answer after step by step is Hard with source step_by_step, and a wrong one is Again with source
   step_by_step. This is the case in any input mode, because decision record 0004 says that the help ladder is the same
   in every exercise, choices included. A grade with source step_by_step cannot be changed.

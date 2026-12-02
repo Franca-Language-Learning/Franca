@@ -33,6 +33,7 @@ from franca.study.lesson_runs import (
     mark_done,
     save_attempt,
     start_or_resume_run,
+    with_rung_reached,
 )
 from franca.study.progress import LessonProgress, NodeProgress, UpNextChoice, UpNextReason, lesson_progress, node_progress, up_next
 
@@ -71,4 +72,5 @@ __all__ = [
     "save_attempt",
     "start_or_resume_run",
     "up_next",
+    "with_rung_reached",
 ]

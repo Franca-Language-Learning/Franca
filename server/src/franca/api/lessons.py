@@ -440,13 +440,15 @@ def lesson_router() -> APIRouter:
     ) -> AttemptResult | Response:
         """Saves the answer as an attempt (study_attempt) with the help ladder rung, checks it against the accepted
         answers for the learner's variety and the pack's checker rules (checking_feedback), and makes or schedules the
-        review cards of the activity's production targets (memory_card, memory_review_log). Each card of the answer is
-        graded by the help rung. An answer to a card that is due, or to a card made by this answer, changes its schedule.
+        review cards of the activity's production targets (memory_card, memory_review_log). The help rung does not go
+        down within a run: the answer is saved with the higher of the rung the device sends and the highest rung of the
+        answers to the same activity in the run that were given before it (by answeredAt), and each card of the answer
+        is graded by that rung. An answer to a card that is due, or to a card made by this answer, changes its schedule.
         In a redo or a preview, an answer to a card that is not due changes it only if no answer has changed the item's
         schedule earlier in the learner's day (query schedule_updates_today). An answer that is right, or an answer after the answer rung, marks the activity done. An
         answer sent again by the same learner with the same UUID gives the same result. An answer UUID that belongs to
         another learner, or that was saved with different content, is answered with 409 and no content. Stories
-        E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003."""
+        E07-001, E07-002, E07-008, E07-011, E06-001, E05-001 and E05-003."""
         # Answers are checked by franca.checking (story E07-001), which gives a verdict for each gap and names the
         # errors of a wrong or almost answer (story E07-002). The errors are the feedback, and they are saved as rows of
         # checking_feedback. The checker is given the learner's typo and accent setting and the other forms of the
@@ -464,7 +466,7 @@ def lesson_router() -> APIRouter:
             lesson = open_run_lesson(session, run, signer, keys, now)
             _shown, row = lesson.activity(body.activityId)
             record = SavedResponse(answers=body.answers, choices=body.choices, steps=body.steps)
-            given = study.GivenAnswer(
+            sent = study.GivenAnswer(
                 uuid=body.attemptUuid,
                 session_id=run.session_id,
                 activity_item_id=row.item_id,
@@ -474,6 +476,10 @@ def lesson_router() -> APIRouter:
                 started_at=moment(body.startedAt),
                 answered_at=moment(body.answeredAt),
             )
+            # The help rung does not go down within a run (story E07-011). The answer is saved and graded with the
+            # higher of the rung sent and the highest rung reached before in the activity, and an answer sent again
+            # with the rung of its first send.
+            given = study.with_rung_reached(db, sent, saved_as=saved.attempt_id if saved is not None else None)
             if saved is not None and not same_answer(saved, learner.learner_id, runUuid, given):
                 return no_content_conflict()
             if given.answered_at < given.started_at:
@@ -483,7 +489,7 @@ def lesson_router() -> APIRouter:
             targets = card_targets(lesson, body.activityId, learner.learner_id, keys)
             marker = Marker.for_run(db, lesson, run, checker, signer, now)
             if saved is None:
-                marked = marker.mark(body.activityId, record, body.helpRung, targets)
+                marked = marker.mark(body.activityId, record, given.help_rung, targets)
             else:
                 marked = marker.mark_again(body.activityId, saved, targets)
             latency_ms = study.latency_ms(given.started_at, given.answered_at)
@@ -499,6 +505,8 @@ def lesson_router() -> APIRouter:
                     # Another request with the same UUID saved the answer after this request looked for it, so the
                     # answer is treated as sent again.
                     saved = study.find_attempt(db, body.attemptUuid)
+                    if saved is not None:
+                        given = study.with_rung_reached(db, sent, saved_as=saved.attempt_id)
                     if saved is None or not same_answer(saved, learner.learner_id, runUuid, given):
                         return no_content_conflict()
                     marked = marker.mark_again(body.activityId, saved, targets)
@@ -507,15 +515,15 @@ def lesson_router() -> APIRouter:
                     item_ids = {key: found for key in rule_keys if (found := lesson.course.item_id(key)) is not None}
                     checking.save_feedback(db, attempt_id, marked.feedback, item_ids)
                     if marked.is_correct is not None:
-                        graded = Graded(marked.is_correct, body.helpRung, body.inputMode, latency_ms, given.answered_at)
+                        graded = Graded(marked.is_correct, given.help_rung, body.inputMode, latency_ms, given.answered_at)
                         scheduled = schedule_cards(db, run, targets, attempt_id, graded, now)
-                    if marked.verdict == "correct" or body.helpRung >= ANSWER_RUNG:
+                    if marked.verdict == "correct" or given.help_rung >= ANSWER_RUNG:
                         study.mark_done(db, run.session_id, row.item_id, given.answered_at)
             feedback = marked.feedback
             if saved is not None:
                 feedback = checking.saved_feedback(db, saved.attempt_id)
             if saved is not None and marked.is_correct is not None:
-                graded = Graded(marked.is_correct, body.helpRung, body.inputMode, latency_ms, given.answered_at)
+                graded = Graded(marked.is_correct, given.help_rung, body.inputMode, latency_ms, given.answered_at)
                 scheduled = replayed_cards(db, run, targets, saved.attempt_id, graded)
             return AttemptResult(
                 attemptUuid=body.attemptUuid,
