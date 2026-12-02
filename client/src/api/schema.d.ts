@@ -1623,6 +1623,7 @@ export interface components {
          * @description One rung of the help ladder for one gap, in a lesson activity or a review card.
          * @example {
          *       "content": {
+         *         "grammarKey": "fx:grammar:niet-geen",
          *         "kind": "hint",
          *         "stepKey": "fx:grammar:niet-geen-rule#ng-1",
          *         "text": {
@@ -1676,13 +1677,18 @@ export interface components {
          */
         HintHelp: {
             /**
+             * Grammarkey
+             * @description The grammar point of the exercise, whose rule card the client can link to (getRuleCard), or null when there is none
+             */
+            grammarKey?: string | null;
+            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             kind: "hint";
             /**
              * Stepkey
-             * @description The rule step the tip names: the first step on the gap's path, or null when the gap has no rule
+             * @description The rule step the tip is about. After a wrong answer whose feedback names a rule step, this is that step, and otherwise it is the first step on the gap's path. It is null when there is no such step
              */
             stepKey: string | null;
             text: components["schemas"]["EnglishFirst"];
@@ -3822,6 +3828,11 @@ export interface components {
         };
         /** StepsHelp */
         StepsHelp: {
+            /**
+             * Grammarkey
+             * @description The grammar point of the exercise, whose rule card the client can link to (getRuleCard), or null when there is none
+             */
+            grammarKey?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}

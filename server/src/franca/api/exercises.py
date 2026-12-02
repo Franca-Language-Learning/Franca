@@ -165,14 +165,23 @@ class ResultFields(BaseModel):
 # --- the help ladder
 
 
+# The description of grammarKey on the hint and on step by step. The field was added to both after the contract freeze
+# (story E07-003).
+RULE_CARD_LINK = "The grammar point of the exercise, whose rule card the client can link to (getRuleCard), or null when there is none"
+
+
 class HintHelp(BaseModel):
     """The first rung: a tip that names the step of the rule to think about."""
 
     kind: Literal["hint"]
     text: EnglishFirst
     stepKey: str | None = Field(
-        description="The rule step the tip names: the first step on the gap's path, or null when the gap has no rule"
+        description=(
+            "The rule step the tip is about. After a wrong answer whose feedback names a rule step, this is that step, and"
+            " otherwise it is the first step on the gap's path. It is null when there is no such step"
+        )
     )
+    grammarKey: str | None = Field(default=None, description=RULE_CARD_LINK)
 
 
 class OutcomeChoice(BaseModel):
@@ -193,6 +202,7 @@ class StepsHelp(BaseModel):
     kind: Literal["steps"]
     rule: ItemRef
     steps: list[HelpStep] = Field(description="The steps on the path through the rule for this exercise, in order")
+    grammarKey: str | None = Field(default=None, description=RULE_CARD_LINK)
 
 
 class AnswerHelp(BaseModel):
@@ -216,7 +226,12 @@ class Help(BaseModel):
                 {
                     "slot": 0,
                     "rung": 1,
-                    "content": {"kind": "hint", "text": {"en": "Fixture hint.", "tl": None}, "stepKey": examples.STEP_KEY},
+                    "content": {
+                        "kind": "hint",
+                        "text": {"en": "Fixture hint.", "tl": None},
+                        "stepKey": examples.STEP_KEY,
+                        "grammarKey": "fx:grammar:niet-geen",
+                    },
                 },
                 {
                     "slot": 0,
