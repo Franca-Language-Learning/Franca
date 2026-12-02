@@ -18,10 +18,15 @@ The rules for starting a run are in decision record 0004:
 
 - A start sent again with the same run UUID gives the same run. A run UUID of another learner, of another lesson or
   of a session of another kind is refused (RunUuidTaken).
-- An unfinished run of the lesson is resumed in its own mode, whatever mode is asked for.
+- When learn or redo is asked for, an unfinished learn or redo run of the lesson is resumed in its own mode.
+- When preview is asked for, an unfinished run of the lesson in any mode is resumed in its own mode. A preview does
+  not end the learner's unfinished learn or redo run.
 - Otherwise a new run is started. learn is for a lesson that is not completed and redo is for a completed one. preview
-  is for any lesson. A mode that does not fit the lesson is refused (ModeDoesNotFit). What counts as completed is
-  written in progress.py (story E06-002).
+  is for any lesson. A mode that does not fit the lesson is refused (ModeDoesNotFit), and nothing is changed. What
+  counts as completed is written in progress.py (story E06-002).
+- Before a new learn or redo run is started, the unfinished preview of the lesson is ended, at the time the new run
+  was started (or at the preview's start, if that is later). A preview does not complete a lesson, so if the preview
+  were resumed, the learner could work through the lesson and still not have it completed.
 """
 
 from dataclasses import dataclass
@@ -47,12 +52,18 @@ _RUN_BY_UUID: Final = text(
     "s.lesson_mode, s.device_kind, s.started_at, s.ended_at "
     "FROM study_session s JOIN study_enrolment e ON e.enrolment_id = s.enrolment_id WHERE s.uuid = :uuid AND s.kind = 'lesson'"
 )
-_UNFINISHED_RUN: Final = text(
+_UNFINISHED_RUNS: Final = (
     "SELECT s.session_id, s.uuid, e.learner_id, s.enrolment_id, e.pack_id, e.variety_id, s.node_item_id, s.pack_version, "
     "s.lesson_mode, s.device_kind, s.started_at, s.ended_at "
     "FROM study_session s JOIN study_enrolment e ON e.enrolment_id = s.enrolment_id "
     "WHERE s.enrolment_id = :enrolment AND s.node_item_id = :lesson AND s.kind = 'lesson' AND s.ended_at IS NULL "
-    "ORDER BY s.started_at DESC, s.session_id DESC LIMIT 1"
+)
+_LATEST_FIRST: Final = "ORDER BY s.started_at DESC, s.session_id DESC LIMIT 1"
+_UNFINISHED_RUN: Final = text(_UNFINISHED_RUNS + _LATEST_FIRST)
+_UNFINISHED_LEARN_OR_REDO_RUN: Final = text(_UNFINISHED_RUNS + "AND s.lesson_mode IN ('learn', 'redo') " + _LATEST_FIRST)
+_END_UNFINISHED_PREVIEWS: Final = text(
+    "UPDATE study_session SET ended_at = max(started_at, :ended_at) "
+    "WHERE enrolment_id = :enrolment AND node_item_id = :lesson AND kind = 'lesson' AND lesson_mode = 'preview' AND ended_at IS NULL"
 )
 _ATTEMPT_BY_UUID: Final = text(
     "SELECT a.attempt_id, a.uuid, a.session_id, a.activity_item_id, a.item_id, a.direction, a.input_mode, a.response, a.is_correct, "
@@ -203,7 +214,8 @@ def start_or_resume_run(
         if existing.learner_id != enrolment.learner_id or existing.lesson_item_id != lesson_item_id:
             raise RunUuidTaken(uuid)
         return RunStart(existing, "sent_again")
-    unfinished = connection.execute(_UNFINISHED_RUN, {"enrolment": enrolment.enrolment_id, "lesson": lesson_item_id}).first()
+    lesson = {"enrolment": enrolment.enrolment_id, "lesson": lesson_item_id}
+    unfinished = connection.execute(_UNFINISHED_RUN if mode == "preview" else _UNFINISHED_LEARN_OR_REDO_RUN, lesson).first()
     if unfinished is not None:
         return RunStart(_run(unfinished), "resumed")
     completed = lesson_completed(connection, enrolment.enrolment_id, lesson_item_id)
@@ -211,6 +223,8 @@ def start_or_resume_run(
         raise ModeDoesNotFit(mode)
     try:
         with connection.begin_nested():
+            if mode != "preview":
+                connection.execute(_END_UNFINISHED_PREVIEWS, {**lesson, "ended_at": iso(started)})
             connection.execute(
                 text(
                     "INSERT INTO study_session (uuid, enrolment_id, kind, node_item_id, pack_version, device_kind, started_at, lesson_mode) "

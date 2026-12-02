@@ -271,3 +271,30 @@ def test_a_new_learner_can_learn_and_redo_every_lesson_in_any_order(learner: Lea
         assert (redo.json()["lessonKey"], redo.json()["mode"], redo.json()["activities"]) == (lesson_key, "redo", [])
         learner.end(redo.json()["runUuid"])
         assert learner.start(lesson_key, "preview").status_code == 201
+
+
+# --- an unfinished run when a run is asked for
+
+
+def test_learn_after_an_unfinished_preview_starts_a_learn_run_that_completes_the_lesson(learner: Learner) -> None:
+    preview = learner.start(LESSON_TWO, "preview").json()
+
+    learn = learner.start(LESSON_TWO, "learn")
+
+    assert learn.status_code == 201, learn.text
+    assert (learn.json()["mode"], learn.json()["resumed"]) == ("learn", False)
+    assert learner.client.get(f"/api/v1/lesson-runs/{preview['runUuid']}").json()["endedAt"] is not None
+    assert learner.up_next()["lesson"]["runUuid"] == learn.json()["runUuid"]
+    learner.end(learn.json()["runUuid"])
+    assert learner.up_next()["lesson"]["key"] == LESSON_THREE
+    assert learner.start(LESSON_TWO, "redo").status_code == 201
+
+
+def test_a_preview_asked_for_during_an_unfinished_learn_run_resumes_the_learn_run(learner: Learner) -> None:
+    learn = learner.start(LESSON_TWO, "learn").json()
+
+    preview = learner.start(LESSON_TWO, "preview")
+
+    assert preview.status_code == 200, preview.text
+    assert (preview.json()["runUuid"], preview.json()["mode"], preview.json()["resumed"]) == (learn["runUuid"], "learn", True)
+    assert preview.json()["endedAt"] is None

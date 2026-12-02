@@ -276,7 +276,7 @@ export interface LessonPageProps {
   /** The course language from the address, such as fx. */
   language: string;
   lessonKey: string;
-  /** The mode asked for in the address. An unfinished run is resumed in its own mode. */
+  /** The mode asked for in the address. The run that is started or resumed can have another mode (startLessonRun). */
   mode: LessonMode;
 }
 

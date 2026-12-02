@@ -1067,6 +1067,7 @@ def lessons_in_unit_order(course: catalogue.Course) -> list[catalogue.CourseNode
 
 
 def up_next(course: catalogue.Course, progress: study.LessonProgress) -> UpNext:
+    """The answer of getUpNext for the progress, with the lesson's unit, by the rule in franca.study."""
     lessons = lessons_in_unit_order(course)
     choice = study.up_next([lesson.item_id for lesson in lessons], progress)
     lesson = next((node for node in lessons if node.item_id == choice.lesson_item_id), None)

@@ -109,9 +109,10 @@ def test_a_start_sent_again_gives_the_same_run(world: World) -> None:
 
 
 def test_an_unfinished_run_is_resumed_in_its_own_mode(world: World) -> None:
-    first = world.start(mode="preview")
+    # An unfinished preview is not resumed by a learn or redo start (story E06-002, test_up_next.py).
+    first = world.start(mode="learn")
 
-    resumed = world.start(OTHER_RUN, mode="learn")
+    resumed = world.start(OTHER_RUN, mode="preview")
 
     assert resumed.outcome == "resumed"
     assert resumed.run == first.run

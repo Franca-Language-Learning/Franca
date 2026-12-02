@@ -14,7 +14,8 @@ study_node_progress has as skipped is not completed, so learn fits it, but it is
 Up next is chosen from the lessons of the course in unit order, in this order of preference:
 
 1. resume: the first lesson in unit order with an unfinished run in learn or redo mode, with that run. An unfinished
-   preview is not given as resume, so a preview does not change Up next.
+   preview is not given as resume, so a preview does not change Up next. The unfinished preview is ended when a
+   learn or redo run of the lesson is started (lesson_runs.py).
 2. next: the first lesson in unit order that is not completed and not skipped.
 3. finished: there is no such lesson, and no lesson is given.
 
@@ -35,10 +36,11 @@ _COMPLETED: str = (
     " AND ended_at IS NOT NULL"
     " UNION SELECT node_item_id FROM study_node_progress WHERE enrolment_id = :enrolment AND status = 'completed'"
 )
-# The latest unfinished run of each lesson, which is the one that startLessonRun resumes, whatever its mode.
+# The unfinished learn and redo runs, oldest first, so that the latest run of each lesson is kept. It is the run that
+# is resumed when learn or redo is asked for (lesson_runs.py).
 _UNFINISHED: str = (
-    "SELECT node_item_id, uuid, lesson_mode FROM study_session WHERE enrolment_id = :enrolment AND kind = 'lesson' AND ended_at IS NULL"
-    " ORDER BY started_at, session_id"
+    "SELECT node_item_id, uuid FROM study_session WHERE enrolment_id = :enrolment AND kind = 'lesson' AND ended_at IS NULL"
+    " AND lesson_mode IN ('learn', 'redo') ORDER BY started_at, session_id"
 )
 
 
@@ -76,23 +78,24 @@ def node_progress(connection: Connection, learner_id: int, pack_id: int) -> dict
 
 def lesson_completed(connection: Connection, enrolment_id: int, lesson_item_id: int) -> bool:
     """Whether the lesson is completed for the enrolment, as this module's description defines it."""
-    return lesson_item_id in lesson_progress(connection, enrolment_id).completed
+    return lesson_item_id in _completed(connection, enrolment_id)
+
+
+def _completed(connection: Connection, enrolment_id: int) -> frozenset[int]:
+    return frozenset(int(node_id) for (node_id,) in connection.execute(text(_COMPLETED), {"enrolment": enrolment_id}))
 
 
 def lesson_progress(connection: Connection, enrolment_id: int) -> LessonProgress:
     """The enrolment's completed and skipped lessons, and its unfinished learn and redo runs."""
     values = {"enrolment": enrolment_id}
-    completed = frozenset(int(node_id) for (node_id,) in connection.execute(text(_COMPLETED), values))
+    completed = _completed(connection, enrolment_id)
     skipped = frozenset(
         int(node_id)
         for (node_id,) in connection.execute(
             text("SELECT node_item_id FROM study_node_progress WHERE enrolment_id = :enrolment AND status = 'skipped'"), values
         )
     )
-    latest: dict[int, tuple[str, str]] = {}
-    for node_id, uuid, mode in connection.execute(text(_UNFINISHED), values):
-        latest[int(node_id)] = (uuid, mode)
-    unfinished = {node_id: uuid for node_id, (uuid, mode) in latest.items() if mode != "preview"}
+    unfinished = {int(node_id): str(uuid) for node_id, uuid in connection.execute(text(_UNFINISHED), values)}
     return LessonProgress(completed, skipped, unfinished)
 
 
