@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { AppRoot } from "../../AppRoot";
-import type { InterfaceText } from "../../api/client";
+import type { AttemptResult, InterfaceText, LessonRun } from "../../api/client";
+import { contract } from "../../mocks/handlers";
 import { server } from "../../mocks/server";
 import { expectNoAxeViolations } from "../../testing/axe";
 
@@ -30,6 +31,17 @@ async function openLesson(path = LESSON_PATH) {
   render(<AppRoot initialPath={path} />);
   await screen.findByText("Loading the lesson…");
   await waitFor(() => expect(screen.queryByText("Loading the lesson…")).not.toBeInTheDocument());
+}
+
+/**
+ * The run resumes at the typed answer, and Continue is off until it is done (story E15-005). This gives a right answer
+ * to it. The second example of AttemptResult in the contract is a right answer.
+ */
+async function answerTypedActivity(user: ReturnType<typeof userEvent.setup>) {
+  const right = (contract.components?.schemas?.AttemptResult?.examples ?? [])[1] as AttemptResult;
+  server.use(http.post("*/api/v1/lesson-runs/:runUuid/attempts", () => HttpResponse.json(right)));
+  await user.type(screen.getByRole("textbox", { name: "Your answer" }), "fixture answer{Enter}");
+  await waitFor(() => expect(screen.getByRole("button", { name: /^(Continue|Fixture verder)$/ })).toBeEnabled());
 }
 
 const progress = () => screen.getByRole("progressbar", { name: "Lesson progress" });
@@ -83,6 +95,7 @@ describe("the lesson player", () => {
     const user = userEvent.setup();
     const saves = recordSaves();
     await openLesson();
+    await answerTypedActivity(user);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 4 of 6");
     expect(stepHeading()).toHaveFocus();
@@ -105,6 +118,7 @@ describe("the lesson player", () => {
     const user = userEvent.setup();
     const saves = recordSaves();
     await openLesson();
+    await answerTypedActivity(user);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(screen.getByRole("button", { name: "Previous activity" }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -118,6 +132,7 @@ describe("the lesson player", () => {
     const user = userEvent.setup();
     const saves = recordSaves();
     await openLesson();
+    await answerTypedActivity(user);
     await user.dblClick(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(saves.done.length).toBeGreaterThan(0));
     await delay(50);
@@ -135,14 +150,17 @@ describe("the lesson player", () => {
     expect(stepHeading()).toHaveFocus();
   });
 
-  it("shows a placeholder for each kind of activity, with its instruction and no hidden item keys", async () => {
+  it("shows a view for each kind of activity, a placeholder for those not built yet, and no hidden item keys", async () => {
     const user = userEvent.setup();
     await openLesson();
     await user.click(screen.getByRole("link", { name: "Input (done)" }));
     const names: string[] = [];
     for (let activity = 1; activity <= 6; activity += 1) {
-      names.push(screen.getByRole("heading", { level: 3 }).textContent ?? "");
-      expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
+      const name = screen.getByRole("heading", { level: 3 }).textContent ?? "";
+      names.push(name);
+      // The typed answer is built (story E15-005, TypedActivity.test.tsx), and Continue is off until it is answered.
+      if (name === "Typed answer") await answerTypedActivity(user);
+      else expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(/fx:recall:/);
       await user.click(screen.getByRole("button", { name: "Continue" }));
     }
@@ -201,6 +219,7 @@ describe("the lesson player while saving is not available", () => {
     const saves = recordSaves();
     server.use(http.put(DONE_ROUTE, NOT_BUILT));
     await openLesson();
+    await answerTypedActivity(user);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText(/^Saving is not available yet/)).toBeInTheDocument();
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 4 of 6");
@@ -225,6 +244,7 @@ describe("the lesson player while saving is not available", () => {
       }),
     );
     await openLesson();
+    await answerTypedActivity(user);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText(SAVE_FAILED)).toBeInTheDocument();
     expect(progress()).toHaveAttribute("aria-valuetext", "Activity 4 of 6");
@@ -253,6 +273,7 @@ describe("the lesson player while saving is not available", () => {
       }),
     );
     await openLesson();
+    await answerTypedActivity(user);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(saves.done).toHaveLength(2), { timeout: 3000 });
     expect(screen.queryByText(SAVE_FAILED)).not.toBeInTheDocument();
@@ -337,6 +358,10 @@ describe("the interface text of the lesson player", () => {
 describe("the lesson player with the keyboard", () => {
   it("reaches Stop, the steps, Continue and then Previous activity with Tab, and goes on with Enter", async () => {
     const user = userEvent.setup();
+    // A run that has the typed answer done, so that Continue is on from the start.
+    const run = contract.components?.schemas?.LessonRun?.examples?.[0] as LessonRun;
+    const done = { ...run, activities: run.activities.map((state) => (state.activityId === "fill-gap" ? { ...state, done: true } : state)) };
+    server.use(http.post("*/api/v1/courses/:language/lessons/:lessonKey/runs", () => HttpResponse.json(done)));
     await openLesson();
     const reached: string[] = [];
     for (let press = 0; press < 12; press += 1) {
