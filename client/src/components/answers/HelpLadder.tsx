@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useRef } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import type { Components, ControlText, HelpLadderProps, HelpRung, MessageKey } from "../../../../contracts/ui/components";
 import { Button, useControlLabel } from "../controls";
@@ -185,12 +185,22 @@ function HintRung({ hint, focusOnArrival }: { hint: NonNullable<HelpLadderProps[
   );
 }
 
+/**
+ * The answer rung. The server gives the right options of a choice with several answers as one answer with a line break
+ * between them, so each line is shown on a line of its own.
+ */
 function AnswerRung({ answer, focusOnArrival, onOpenRuleCard }: { answer: NonNullable<HelpLadderProps["answer"]>; focusOnArrival: boolean; onOpenRuleCard?: () => void }) {
   const { lang } = useCatalogue();
+  const lines = answer.text.split("\n");
   return (
-    <Rung rung={3} focusOnArrival={focusOnArrival} description={<span lang={lang}>{answer.text}</span>}>
+    <Rung rung={3} focusOnArrival={focusOnArrival} description={<span lang={lang}>{lines.join(" ")}</span>}>
       <p className="help-ladder__answer">
-        <span lang={lang}>{answer.text}</span>
+        {lines.map((line, index) => (
+          <Fragment key={index}>
+            {index > 0 && <br />}
+            <span lang={lang}>{line}</span>
+          </Fragment>
+        ))}
       </p>
       {answer.alsoAccepted.length > 0 && (
         <dl className="answer-terms">

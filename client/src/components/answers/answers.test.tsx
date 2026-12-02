@@ -291,6 +291,15 @@ describe("HelpLadder", () => {
     expect(screen.queryByRole("button", { name: "Open the rule card" })).not.toBeInTheDocument();
   });
 
+  it("shows each right option of a choice with several answers on a line of its own", () => {
+    // The server gives the right options of such a choice as one answer, with a line break between them.
+    render(<Ladder rung={3} answer={{ text: "Fixture right one.\nFixture right two.", alsoAccepted: [] }} />);
+    const lines = [screen.getByText("Fixture right one.", { selector: "p > span" }), screen.getByText("Fixture right two.", { selector: "p > span" })];
+    for (const line of lines) expect(line).toHaveAttribute("lang", FIXTURE_LANG);
+    expect(lines[0]!.nextElementSibling?.tagName).toBe("BR");
+    expect(screen.getByRole("heading", { name: "Answer" })).toHaveAccessibleDescription("Fixture right one. Fixture right two.");
+  });
+
   it("opens the rule card from the answer when the screen gives a way to", async () => {
     const user = userEvent.setup();
     const onOpenRuleCard = vi.fn();
