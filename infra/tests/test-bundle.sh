@@ -4,6 +4,11 @@
 # Needs Docker with Compose. The bundle is stopped and its volumes removed at the end.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+# The builds and the start of the bundle pull images and download packages, and are tried again when a registry or a
+# download host answers toomanyrequests or times out (story E18-011).
+# The helper is checked on its own by shellcheck, which is run without -x and does not follow it here.
+# shellcheck source=/dev/null
+source infra/tests/registry-retry.sh
 
 export COMPOSE_PROJECT_NAME="franca-test-$$"
 export FRANCA_PORT="${FRANCA_PORT:-18080}"
@@ -24,6 +29,17 @@ failures=0
 
 fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
 pass() { echo "ok:   $*"; }
+# Builds the image of a service in a profile. The build's log is printed when the build fails, and the retries are
+# printed when it succeeds after one.
+build_in_profile() {
+    local log
+    if log="$(registry_retry "${compose[@]}" --profile "$1" build "$2" 2>&1)"; then
+        grep '^registry-retry:' <<< "$log" || true
+        return 0
+    fi
+    echo "$log" | tail -40
+    return 1
+}
 tls_container="$COMPOSE_PROJECT_NAME-tls"
 standin_pid=""
 standin_dir=""
@@ -35,7 +51,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if ! "${compose[@]}" up --detach --build --wait --wait-timeout 120; then
+if ! registry_retry "${compose[@]}" up --detach --build --wait --wait-timeout 120; then
     "${compose[@]}" logs --no-color | tail -80
     echo "The bundle did not start."
     exit 1
@@ -181,7 +197,7 @@ fi
 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import rehearsal; rehearsal.print_resource_use(sys.argv[2:])' infra/tests "${compose[@]}"
 
 # The updater image (story E01-007) is in the "updates" profile, so it is built and checked on its own here.
-if build_log="$("${compose[@]}" --profile updates build updater 2>&1)"; then pass "the updater image builds"; else echo "$build_log" | tail -40; fail "the updater image does not build"; fi
+if build_in_profile updates updater; then pass "the updater image builds"; else fail "the updater image does not build"; fi
 updater_image="franca/updater:${FRANCA_VERSION:-0.1.0-dev}"
 if docker run --rm --entrypoint sh "$updater_image" -c 'docker --version && docker compose version && cosign version' >/dev/null 2>&1; then
     pass "the updater image has docker, compose and cosign"
@@ -191,21 +207,21 @@ fi
 if [[ "$(docker inspect --format '{{.Config.User}}' "$updater_image")" == "10003:10003" ]]; then pass "the updater runs as user 10003"; else fail "the updater does not run as user 10003"; fi
 
 # The backup image (story E01-008) is in the "backups" profile, so it is built and checked on its own here.
-if build_log="$("${compose[@]}" --profile backups build backup 2>&1)"; then pass "the backup image builds"; else echo "$build_log" | tail -40; fail "the backup image does not build"; fi
+if build_in_profile backups backup; then pass "the backup image builds"; else fail "the backup image does not build"; fi
 backup_image="franca/backup:${FRANCA_VERSION:-0.1.0-dev}"
 if docker run --rm --entrypoint restic "$backup_image" version >/dev/null 2>&1; then pass "the backup image has restic"; else fail "the backup image lacks restic"; fi
 if [[ "$(docker inspect --format '{{.Config.User}}' "$backup_image")" == "10001:10001" ]]; then pass "the backup runs as the app's user"; else fail "the backup does not run as user 10001"; fi
 
 # The tailscale image (story E01-009) is in the "tailnet" profile, so it is built and checked on its own here. The
 # tailnet itself is rehearsed in rehearse_tailnet.py.
-if build_log="$("${compose[@]}" --profile tailnet build tailscale 2>&1)"; then pass "the tailscale image builds"; else echo "$build_log" | tail -40; fail "the tailscale image does not build"; fi
+if build_in_profile tailnet tailscale; then pass "the tailscale image builds"; else fail "the tailscale image does not build"; fi
 tailscale_image="franca/tailscale:${FRANCA_VERSION:-0.1.0-dev}"
 if docker run --rm --entrypoint tailscale "$tailscale_image" version >/dev/null 2>&1; then pass "the tailscale image has tailscale"; else fail "the tailscale image lacks tailscale"; fi
 if [[ "$(docker inspect --format '{{.Config.User}}' "$tailscale_image")" == "10004:10004" ]]; then pass "tailscale runs as user 10004"; else fail "tailscale does not run as user 10004"; fi
 
 # The status image (story E01-010) is in the "monitoring" profile, so it is built and checked on its own here. The
 # monitoring itself is rehearsed in rehearse_status.py.
-if build_log="$("${compose[@]}" --profile monitoring build status 2>&1)"; then pass "the status image builds"; else echo "$build_log" | tail -40; fail "the status image does not build"; fi
+if build_in_profile monitoring status; then pass "the status image builds"; else fail "the status image does not build"; fi
 status_image="franca/status:${FRANCA_VERSION:-0.1.0-dev}"
 if docker run --rm --entrypoint test "$status_image" -x /usr/local/bin/gatus; then pass "the status image has Gatus"; else fail "the status image lacks Gatus"; fi
 if [[ "$(docker inspect --format '{{.Config.User}}' "$status_image")" == "10005:10005" ]]; then pass "the status container runs as user 10005"; else fail "the status container does not run as user 10005"; fi
