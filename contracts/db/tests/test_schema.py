@@ -1078,7 +1078,7 @@ def test_ended_sign_in_sessions_are_kept_30_days(world, db):
     assert due == {signed_out: "2026-12-12T08:00:00.000Z", expired: "2026-12-20T08:00:00.000Z"}
 
 
-def test_the_purge_job_keeps_the_newest_session_and_a_session_that_a_handover_names(world, db):
+def test_the_retention_view_leaves_out_the_newest_session_and_a_session_that_a_handover_names(world, db):
     # retention_expired leaves out the two ended sessions that the server keeps (story E02-014). A new session must
     # not get the id of the newest one, because the audit log names ended sessions by id. A claimed handover needs
     # its session, because of the CHECK on study_handover.

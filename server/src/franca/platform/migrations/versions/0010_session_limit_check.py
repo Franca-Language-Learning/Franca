@@ -6,8 +6,9 @@ Revises: 0009
 Created: 2026-12-02
 
 The server moves identity_auth_session.expires_at forward when a session is used, up to 90 days after created_at.
-The two are compared in the same way by the new CHECK, as text in the format of franca.platform.iso. SQLite can add
-a CHECK only by building the table again, so the rows are copied out, the table is dropped and made again from
+The limit in the new CHECK is worked out with SQLite's date functions and compared as text in the format of
+franca.platform.iso. It is the same limit as the server's to the millisecond. SQLite can add a CHECK only by building
+the table again, so the rows are copied out, the table is dropped and made again from
 contracts/db/tables.sql, and the rows are copied back with their ids. The three indexes are made again.
 
 Before decision record 0006, the server extended a session 30 days at each use with no overall limit, so a database
@@ -23,9 +24,10 @@ Foreign keys stay on while a migration runs, because SQLite cannot turn them off
 is dropped with foreign keys on, its rows are deleted first, and study_handover.claimed_by_auth_session_id is
 ON DELETE SET NULL. The CHECK on study_handover needs that column on a claimed handover, so the drop would fail. The
 foreign keys are deferred to the end of the transaction, and each claimed handover is pointed at the negative of its
-session id while the table is dropped and made again. Then no handover names a row that is deleted, and the ids are
-turned back when the rows are in the new table. SQLite counts a deferred foreign key error when a handover is pointed
-away and takes it off again when it is turned back, so the transaction can be committed.
+session id while the table is dropped and made again. Then no handover names a row that is deleted. When the rows are
+in the new table, the ids are made positive again. SQLite forgets its count of deferred foreign key errors when
+defer_foreign_keys is turned off, so before that the claimed handovers are checked against the new table. If one of
+them names a session that is not there, an error is raised and the upgrade or downgrade is undone.
 """
 
 from alembic import op
@@ -75,6 +77,8 @@ COPY_BACK_AS_IS = """INSERT INTO identity_auth_session (auth_session_id, learner
 SELECT auth_session_id, learner_id, token_hash, device_kind, user_agent, created_at, last_seen_at,
     expires_at, revoked_at, passkey_credential_id
 FROM temp.auth_session_copy"""
+HANDOVERS_WITHOUT_THEIR_SESSION = """SELECT count(*) FROM study_handover AS h WHERE h.claimed_by_auth_session_id IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM identity_auth_session AS s WHERE s.auth_session_id = h.claimed_by_auth_session_id)"""
 
 # The two views differ in the identity_auth_session line. They are written out in full, so that the SQL is not
 # built from pieces. The view of revision 0005 is the second one.
@@ -101,8 +105,9 @@ UNION ALL SELECT 'identity_invitation', invitation_id, strftime('%Y-%m-%dT%H:%M:
 
 
 def _rebuild_session_table(create_table: str, copy_back: str, retention_view: str) -> None:
-    """Makes identity_auth_session again with create_table and copies its rows back with copy_back. The handovers keep
-    their sessions, as the module docstring explains."""
+    """Makes identity_auth_session again with create_table, copies its rows back with copy_back and makes the view
+    retention_expired again with retention_view. The handovers keep their sessions, as the module docstring explains.
+    Raises RuntimeError when a claimed handover names a session that is not in the new table."""
     connection = op.get_bind()
     connection.exec_driver_sql("PRAGMA defer_foreign_keys = ON")
     connection.exec_driver_sql("CREATE TEMP TABLE auth_session_copy AS SELECT * FROM identity_auth_session")
@@ -120,6 +125,11 @@ def _rebuild_session_table(create_table: str, copy_back: str, retention_view: st
         "UPDATE study_handover SET claimed_by_auth_session_id = -claimed_by_auth_session_id WHERE claimed_by_auth_session_id < 0"
     )
     connection.exec_driver_sql("DROP TABLE temp.auth_session_copy")
+    missing = connection.exec_driver_sql(HANDOVERS_WITHOUT_THEIR_SESSION).scalar_one()
+    if missing:
+        handovers = "claimed handover names" if missing == 1 else "claimed handovers name"
+        message = f"{missing} {handovers} a sign-in session that is not in the database. The database was not changed."
+        raise RuntimeError(message)
     connection.exec_driver_sql("PRAGMA defer_foreign_keys = OFF")
 
 
