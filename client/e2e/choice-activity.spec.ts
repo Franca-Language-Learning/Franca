@@ -14,7 +14,9 @@ interface Contract {
 
 const contract = parse(readFileSync("../contracts/openapi.yaml", "utf-8")) as Contract;
 const LESSON = contract.components.schemas.Lesson!.examples[0];
-const RUN = contract.components.schemas.LessonRun!.examples[0];
+// The run resumes at the typed answer, whose Continue is off until it is done (story E15-005), so it is done here.
+const EXAMPLE_RUN = contract.components.schemas.LessonRun!.examples[0] as { activities: { activityId: string; done: boolean }[] };
+const RUN = { ...EXAMPLE_RUN, activities: EXAMPLE_RUN.activities.map((state) => (state.activityId === "fill-gap" ? { ...state, done: true } : state)) };
 const LESSON_PATH = "/courses/fx/lessons/fx:lesson:a1-u05-l03";
 // The test server has no fx pack, so the interface text is the English of the client.
 const HINT = "Hint";
@@ -79,7 +81,7 @@ test.describe("the choice activity", () => {
 
       await page.getByRole("button", { name: HINT }).click();
       await expect(page.getByRole("heading", { name: HINT })).toBeFocused();
-      await expect(page.getByText("Fixture hint for the choice.")).toBeVisible();
+      await expect(page.getByRole("heading", { name: HINT })).toHaveAccessibleDescription("Fixture hint for the choice.");
 
       await second.focus();
       await page.keyboard.press("ArrowUp");

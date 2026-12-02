@@ -4,8 +4,9 @@ import type { ChoiceActivityOption, Components, ControlText, MessageKey } from "
 import { Button, useControlLabel } from "../controls";
 import { ContentText, useEnglishLayer } from "../en-marks";
 import { lookUp, shownText, Text, useCatalogue } from "../messages";
+import { HiddenText, Option, type ShownText } from "./ChoiceOption";
+import { EnglishFirst, useShownEnglishFirst } from "./EnglishFirst";
 import { HelpLadder } from "./HelpLadder";
-import { HiddenText, Option, type ShownText, useShownEnglishFirst } from "./options";
 import "./choice-activity.css";
 
 const message = (key: string): ControlText => ({ messageKey: key as MessageKey });
@@ -45,10 +46,11 @@ function VerdictLine({ verdict }: { verdict: Verdict | null }) {
 }
 
 /** The result of an option after a check, shown under it, and the same text for its accessible description. */
-function useOptionResult(option: ChoiceActivityOption, isSelected: boolean, lang: string) {
+function useOptionResult(option: ChoiceActivityOption, isSelected: boolean) {
   const right = useShownMessage("choice.option_right");
   const notRight = useShownMessage("choice.option_not_right");
-  const feedback = useShownEnglishFirst(option.result?.feedback, lang);
+  const shownFeedback = useShownEnglishFirst(option.result?.feedback ?? { en: "" });
+  const feedback = option.result?.feedback ? shownFeedback : null;
   if (!option.result) return {};
   const word = option.result.correct ? right : isSelected ? notRight : null;
   if (!word && !feedback) return {};
@@ -73,11 +75,7 @@ function useOptionResult(option: ChoiceActivityOption, isSelected: boolean, lang
         )}
         {option.result.feedback && (
           <span className="option__feedback">
-            {option.result.feedback.tl ? (
-              <ContentText text={{ tl: option.result.feedback.tl, en: option.result.feedback.en }} kind="sentence" lang={lang} role="content" />
-            ) : (
-              <span lang="en">{option.result.feedback.en}</span>
-            )}
+            <EnglishFirst text={option.result.feedback} />
           </span>
         )}
       </>
@@ -85,8 +83,8 @@ function useOptionResult(option: ChoiceActivityOption, isSelected: boolean, lang
   };
 }
 
-function ChoiceOption({ option, multiple, isSelected, lang }: { option: ChoiceActivityOption; multiple: boolean; isSelected: boolean; lang: string }) {
-  const { state, description, note } = useOptionResult(option, isSelected, lang);
+function ResultOption({ option, multiple, isSelected, lang }: { option: ChoiceActivityOption; multiple: boolean; isSelected: boolean; lang: string }) {
+  const { state, description, note } = useOptionResult(option, isSelected);
   return (
     <Option
       control={multiple ? "checkbox" : "radio"}
@@ -137,7 +135,7 @@ export function ChoiceActivity({ prompt, options, multiple, lang, selected, onCh
   }, [finished]);
 
   const isSelected = (no: number) => selected.includes(no);
-  const items = options.map((option) => <ChoiceOption key={option.no} option={option} multiple={multiple} isSelected={isSelected(option.no)} lang={lang} />);
+  const items = options.map((option) => <ResultOption key={option.no} option={option} multiple={multiple} isSelected={isSelected(option.no)} lang={lang} />);
   const shownVerdict: Verdict | null = verdict === "wrong" && finished ? "answer_shown" : verdict;
   return (
     <div className="choice-activity">

@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppRoot } from "../../AppRoot";
-import type { Lesson } from "../../api/client";
+import type { Lesson, LessonRun } from "../../api/client";
 import { contract } from "../../mocks/handlers";
 import { server } from "../../mocks/server";
 import { expectNoAxeViolations } from "../../testing/axe";
@@ -19,6 +19,7 @@ const HELP = "*/api/v1/lesson-runs/:runUuid/activities/:activityId/help/:rung";
 const HINT = "Fixture name one";
 const STEP_BY_STEP = "Fixture name two";
 const LESSON = contract.components!.schemas!.Lesson!.examples![0] as Lesson;
+const RUN = contract.components!.schemas!.LessonRun!.examples![0] as LessonRun;
 
 afterEach(() => server.events.removeAllListeners());
 
@@ -53,9 +54,14 @@ function answerAttempts(answers: ((body: Record<string, unknown>) => { verdict: 
   return bodies;
 }
 
-/** Opens the lesson, which resumes at the third activity, and goes on to the choice. */
+/**
+ * Opens the lesson, which resumes at the typed answer, and goes on to the choice. Continue is off until the typed answer
+ * is done (story E15-005), so the run has it as done.
+ */
 async function openChoice() {
   const user = userEvent.setup();
+  const typedDone = { ...RUN, activities: RUN.activities.map((state) => (state.activityId === "fill-gap" ? { ...state, done: true } : state)) };
+  server.use(http.post("*/api/v1/courses/:language/lessons/:lessonKey/runs", () => HttpResponse.json(typedDone)));
   render(<AppRoot initialPath={LESSON_PATH} />);
   await screen.findByRole("button", { name: "Continue" });
   await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -159,8 +165,9 @@ describe("the help ladder of the choice activity", () => {
     ]);
     const user = await openChoice();
     await user.click(screen.getByRole("button", { name: HINT }));
-    expect(await screen.findByText("Fixture hint for the choice.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: HINT })).toHaveFocus();
+    const hint = await screen.findByRole("heading", { name: HINT });
+    expect(hint).toHaveFocus();
+    expect(hint).toHaveAccessibleDescription("Fixture hint for the choice.");
     await user.click(screen.getByRole("button", { name: "Answer" }));
     expect(await screen.findByText("Fixture note on the choice.")).toBeInTheDocument();
     expect(asked).toEqual(["choose-sentence 1 0", "choose-sentence 3 0"]);
@@ -207,14 +214,14 @@ describe("the help ladder of the choice activity", () => {
     const user = await openChoice();
     await user.click(screen.getByRole("button", { name: HINT }));
     await user.click(await screen.findByRole("button", { name: STEP_BY_STEP }));
-    await user.click(await screen.findByRole("radio", { name: "Fixture outcome no." }));
-    expect(screen.getByRole("radio", { name: "Fixture outcome no." })).toHaveAccessibleDescription("Not right. Try another answer.");
-    await user.click(screen.getByRole("radio", { name: "Fixture outcome yes." }));
+    await user.click(await screen.findByRole("button", { name: "Fixture outcome no." }));
+    // A wrong choice is named at once, with the right one.
+    expect(screen.getByText("Your choice")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fixture outcome yes." })).not.toBeInTheDocument();
     await user.click(option("Fixture option one."));
     await user.click(screen.getByRole("button", { name: "Check" }));
-    // The step's own result is "Right." as well, so the verdict is looked for in the live regions.
-    await waitFor(() => expect(screen.getAllByRole("status").map((status) => status.textContent)).toContain("Right."));
-    expect(bodies[0]).toMatchObject({ helpRung: 2, steps: [{ stepKey: "fx:grammar:niet-geen-rule#ng-1", outcomeNo: 1 }] });
+    expect(await screen.findByText("Right.")).toBeInTheDocument();
+    expect(bodies[0]).toMatchObject({ helpRung: 2, steps: [{ stepKey: "fx:grammar:niet-geen-rule#ng-1", outcomeNo: 2 }] });
   });
 
   it("says so when a rung of help cannot be loaded", async () => {

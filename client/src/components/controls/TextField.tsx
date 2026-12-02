@@ -4,8 +4,9 @@ import { useCatalogue } from "../messages";
 import { useControlLabel } from "./useControlLabel";
 import "./controls.css";
 
-/** The attributes of an answer field: the course language, with no spell check, autocorrect or autocapitalise. */
-function answerAttributes(lang: string) {
+/** The attributes of an answer field: the course language, with no spell check, autocorrect or autocapitalise. The gaps
+ * of a typed answer (src/components/answers/) have them as well. */
+export function answerAttributes(lang: string) {
   return { lang, spellCheck: "false", autoCorrect: "off", autoCapitalize: "off", autoComplete: "off" } as const;
 }
 

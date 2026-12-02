@@ -34,6 +34,7 @@ const LIBRARY: readonly (keyof Components)[] = [
   "Panel",
   "LessonPlayer",
   "StepNav",
+  "TypedAnswer",
   "ChoiceActivity",
   "HelpLadder",
 ];

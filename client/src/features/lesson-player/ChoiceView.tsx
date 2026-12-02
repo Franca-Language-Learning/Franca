@@ -4,8 +4,9 @@
 import { useRef, useState } from "react";
 import type { ChoiceActivityOption, EnglishFirstText, HelpLadderProps, HelpRung } from "../../../../contracts/ui/components";
 import { ApiError, type AttemptIn, type AttemptResult, getHelp, type Help, type LessonActivity, submitAttempt } from "../../api/client";
-import { ChoiceActivity } from "../../components/lesson";
+import { ChoiceActivity } from "../../components/answers";
 import { Text } from "../../components/messages";
+import { ActivityHeading } from "./ActivityHeading";
 import { pageText } from "./text";
 
 type ChoiceContent = Extract<LessonActivity["content"], { kind: "choice" }>;
@@ -181,7 +182,8 @@ export function ChoiceView({ activity, lang, runUuid }: ChoiceViewProps) {
   };
 
   return (
-    <>
+    <div className="activity">
+      <ActivityHeading kind="choice" />
       <ChoiceActivity
         {...(activity.prompt && { prompt: activity.prompt })}
         options={optionsWithResults(content, result)}
@@ -196,6 +198,6 @@ export function ChoiceView({ activity, lang, runUuid }: ChoiceViewProps) {
       <p role="status" className="activity__note">
         {problem && <Text {...pageText(PROBLEM_TEXT[problem])} kind="sentence" />}
       </p>
-    </>
+    </div>
   );
 }

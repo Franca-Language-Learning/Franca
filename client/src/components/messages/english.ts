@@ -29,13 +29,32 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   "lesson.mode_redo": "You are doing this lesson again.",
   "lesson.mode_preview": "This is a preview. Your answers are checked, and no new words are added to your reviews.",
 
-  // The choice activity (story E15-006) and the help ladder (story E07-008). The four element names are in
-  // catalogue_ui_element, so a pack can name them in its ui.yaml.
+  // The typed answer, the choice activity and the help ladder (stories E15-005, E15-006 and E07-008). The names of the
+  // rungs and of the Check button are interface elements.
   "element.check": "Check",
   "element.hint": "Hint",
   "element.step_by_step": "Step by step",
   "element.answer": "Answer",
-  // The name of the group of options when the activity has no instruction.
+  // The name of the field when the sentence has one gap, and of each field when it has several.
+  "typed.answer": "Your answer",
+  "typed.gap": "Gap {number}",
+  "typed.empty_one": "Type your answer, then check it.",
+  "typed.empty_many": "Fill in the gaps, then check your answers.",
+  // The verdict words. almost is an answer that is accepted with a typo or a missing accent.
+  "typed.correct": "Right",
+  "typed.almost": "Right, with a small spelling mistake",
+  "typed.wrong": "Not right yet",
+  "typed.expected": "Expected answer",
+  "typed.expected_gap": "Expected answer for gap {number}",
+  "typed.remarks": "Remarks on your answer",
+  "help.for_gap": "Help for gap {number}",
+  "help.step_of": "Step {number} of {count}",
+  "help.step_right": "Right",
+  "help.your_choice": "Your choice",
+  "help.right_choice": "The right choice",
+  "help.also_accepted": "Also accepted",
+  "help.open_rule_card": "Open the rule card",
+  // The name of the group of options when the choice has no instruction.
   "choice.options": "Answers to choose from",
   "choice.several": "Choose all the answers that are right.",
   "choice.correct": "Right.",
@@ -44,8 +63,4 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   "choice.answer_shown": "Not right. The right answer is marked.",
   "choice.option_right": "Right answer",
   "choice.option_not_right": "Not right",
-  "help.step_right": "Right.",
-  "help.step_wrong": "Not right. Try another answer.",
-  "help.also_accepted": "Also accepted:",
-  "help.open_rule_card": "Open the rule card",
 };

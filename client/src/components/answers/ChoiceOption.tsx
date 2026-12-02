@@ -1,10 +1,9 @@
-// Pieces shared by the choice activity (story E15-006) and the help ladder (story E07-008): an option of a radio or
-// checkbox group whose text comes from the pack, and text that the pack gives in English with the course language
-// where it has it.
+// An option of the choice activity (story E15-006) as a radio or a checkbox, whose text comes from the pack, and a
+// hidden name for an element that has no visible label of its own.
 import { type ReactNode, useId, useState } from "react";
 import { Checkbox, Radio } from "react-aria-components";
-import type { EnglishFirstText, PromptText } from "../../../../contracts/ui/components";
-import { ContentText, EnMark, enMarkLabel, hasEnMark, useEnglishLayer } from "../en-marks";
+import type { PromptText } from "../../../../contracts/ui/components";
+import { EnMark, enMarkLabel, hasEnMark, useEnglishLayer } from "../en-marks";
 
 /** Text as it is shown, with its lang attribute. */
 export interface ShownText {
@@ -73,25 +72,6 @@ export function Option({ control, value, text, lang, note, description, state }:
       )}
     </span>
   );
-}
-
-/** Text that the pack gives in English, as a PromptText. */
-export function asPrompt(text: EnglishFirstText): PromptText {
-  return { tl: text.tl ?? null, en: text.en };
-}
-
-/** The text of an English-first text as it is shown: in the course language where the pack has it and the header
- * switch is off, and in English otherwise. */
-export function useShownEnglishFirst(text: EnglishFirstText | undefined, lang: string): ShownText | null {
-  const { showAllEnglish } = useEnglishLayer();
-  if (!text) return null;
-  return text.tl && !showAllEnglish ? { text: text.tl, lang } : { text: text.en, lang: "en" };
-}
-
-/** An English-first text: in the course language with its EN mark where the pack has it, and in English otherwise. */
-export function EnglishFirst({ text, lang }: { text: EnglishFirstText; lang: string }) {
-  if (text.tl) return <ContentText text={{ tl: text.tl, en: text.en }} kind="sentence" lang={lang} role="content" />;
-  return <span lang="en">{text.en}</span>;
 }
 
 /** A name for an element that has no visible label of its own, for aria-labelledby. A hidden element can have a lang
