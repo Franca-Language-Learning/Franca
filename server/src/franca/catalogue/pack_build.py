@@ -64,6 +64,16 @@ listed.
      may name the word that it shows as its cue. An activity with a recording is given to the learner as media and not
      as gaps, so it hides no word, as on the server. The detail is "hidden by <activity id>, <where the answer comes
      from>".
+   - answer-in-help: a gap whose help, before the answer rung, has an answer of its activity in the course language,
+     found with the same word rules (story E03-010). The texts are the gap's hint (hint.tl), the question (question.tl)
+     of each step on the gap's path through the activity's rule, and the question of each step named by a checker rule
+     of the activity's grammar points, because after a wrong answer the hint is the question of the step that the
+     feedback names. The answers are those of answer-in-recall-card or answer-in-gap-activity, and for another
+     activity with answers, such as one with a recording, its accepted answers. A step question that several gaps reach is
+     checked for each of them. The English of a hint or a question is not looked at, for the reason given for the
+     English prompt. The place is the hint, the step on the gap's path, or the activity for a checker rule's step that
+     is on no path. The detail is where the answer comes from, as for answer-in-recall-card, and for a step question
+     ", in the question of <step key>" after it.
    - focus-outside-example: the focus of a rule example does not start before it ends ("empty"), ends past the end
      of the example's tl ("past the end"), or starts or ends just before a combining mark, so that the mark would be
      left out of the underline or underlined without its letter ("splits a character"). The focus is counted in Unicode
@@ -628,6 +638,18 @@ def named_fields(activity: dict[str, Any], index: int) -> list[tuple[tuple[str |
     return fields
 
 
+def own_answers(activities: Sequence[dict[str, Any]], written: dict[str, list[tuple[str, ...]]]) -> dict[int, tuple[str, list[Answer]]]:
+    """The answers of the cards that hide words, by the index of the card, with the rule for a card that names one of
+    them in its id or course-language prompt."""
+    own: dict[int, tuple[str, list[Answer]]] = {}
+    for index, activity in enumerate(activities):
+        if is_recall_card(activity):
+            own[index] = ("answer-in-recall-card", accepted_answers(activity) + target_answers(activity, written))
+        elif has_gaps(activity):
+            own[index] = ("answer-in-gap-activity", accepted_answers(activity) + target_answers(activity, written))
+    return own
+
+
 def hidden_answer_problems(
     path: str, document: dict[str, Any], written: dict[str, list[tuple[str, ...]]], closed: Collection[str]
 ) -> Iterator[Problem]:
@@ -635,14 +657,8 @@ def hidden_answer_problems(
     0010). A card that names its own answer is answer-in-recall-card or answer-in-gap-activity, and an activity that
     names a word hidden on another card is word-hidden-elsewhere. The pack's text is not put in the problem."""
     activities = document["activities"]
-    # The answers of the cards that hide words, by the index of the card. A card that names one of them itself has
-    # its own rule.
-    own: dict[int, tuple[str, list[Answer]]] = {}
-    for index, activity in enumerate(activities):
-        if is_recall_card(activity):
-            own[index] = ("answer-in-recall-card", accepted_answers(activity) + target_answers(activity, written))
-        elif has_gaps(activity):
-            own[index] = ("answer-in-gap-activity", accepted_answers(activity) + target_answers(activity, written))
+    # A card that names one of its own answers has its own rule.
+    own = own_answers(activities, written)
     # The words hidden from the other activities, with the card they are hidden on. The accepted answers of a gap and the
     # words with a closed part of speech are left out: like the answer of a grammar gap, such as an article, they are
     # words that ordinary prompts have in them.
@@ -672,6 +688,70 @@ def hidden_answer_problems(
             found = next(hidden, None)
             if found is not None:
                 yield Problem(path, "word-hidden-elsewhere", item, pointer(segments), found)
+
+
+def step_questions(documents: dict[str, Any]) -> dict[str, str]:
+    """The course-language question of each rule step of the pack that has one, by step key (<rule key>#<step id>)."""
+    return {
+        f"{rule['key']}#{step['id']}": step["question"]["tl"]
+        for path, document in documents.items()
+        if is_grammar(path)
+        for rule in document.get("rules", [])
+        for step in rule["steps"]
+        if "tl" in step["question"]
+    }
+
+
+def help_texts(
+    activity: dict[str, Any], index: int, questions: dict[str, str], checker_steps: dict[str, list[str]]
+) -> Iterator[tuple[tuple[str | int, ...], str, str | None]]:
+    """The course-language texts of an activity's help ladder that are read before the answer, each with its place and,
+    for a step question, the step key. These are the hint of each gap, the questions of the steps on each gap's path
+    through the activity's rule, and the questions of the steps that the checker rules of the activity's grammar points
+    name. After a wrong answer whose feedback names a step, the hint is the question of that step (story E07-003). A
+    step on a path is given once for each gap whose path has it, and a checker rule's step that is on a path is given
+    at its place on the path."""
+    rule = activity.get("rule")
+    on_paths: set[str] = set()
+    for number, gap in enumerate(activity.get("answers", [])):
+        hint = gap.get("hint", {})
+        if "tl" in hint:
+            yield ("activities", index, "answers", number, "hint", "tl"), hint["tl"], None
+        if rule is None:
+            continue
+        for position, step in enumerate(gap.get("steps", [])):
+            key = f"{rule}#{step['step']}"
+            on_paths.add(key)
+            if key in questions:
+                yield ("activities", index, "answers", number, "steps", position), questions[key], key
+    grammar = dict.fromkeys([activity.get("grammar"), *activity.get("items", [])])
+    named = dict.fromkeys(key for point in grammar if isinstance(point, str) for key in checker_steps.get(point, []))
+    for key in named:
+        if key not in on_paths and key in questions:
+            yield ("activities", index), questions[key], key
+
+
+def help_problems(
+    path: str,
+    document: dict[str, Any],
+    written: dict[str, list[tuple[str, ...]]],
+    questions: dict[str, str],
+    checker_steps: dict[str, list[str]],
+) -> Iterator[Problem]:
+    """The hints and step questions of a lesson's gaps that have an answer of the activity in them (story E03-010). The
+    answers and the word rules are those of answer-in-recall-card and answer-in-gap-activity. The English of a hint or
+    a question is not looked at. The pack's text is not put in the problem."""
+    activities = document["activities"]
+    own = own_answers(activities, written)
+    for index, activity in enumerate(activities):
+        if not activity.get("answers"):
+            continue
+        answers = own[index][1] if index in own else accepted_answers(activity)
+        for segments, text, step_key in help_texts(activity, index, questions, checker_steps):
+            found = next((source for source, answer in answers if has_words(text, answer)), None)
+            if found is not None:
+                detail = found if step_key is None else f"{found}, in the question of {step_key}"
+                yield Problem(path, "answer-in-help", item_at(document, path, segments), pointer(segments), detail)
 
 
 def is_grammar(path: str) -> bool:
@@ -718,6 +798,8 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
     articles = DefiniteArticles.from_pack(documents["pack.yaml"])
     gender_articles = frozenset() if articles is None else articles.gender_articles
     tools = AnswerTestTools(checker, parser_for(documents["pack.yaml"]["language"]), rules, item_forms(documents), gender_articles)
+    questions = step_questions(documents)
+    checker_steps = {key: [rule.step_key for rule in found if rule.step_key is not None] for key, found in rules.items()}
     for path, document in documents.items():
         results.problems.extend(
             Problem(path, "not-a-number", item_at(document, path, segments), pointer(segments)) for segments in non_finite_numbers(document)
@@ -730,6 +812,7 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
             results.problems.extend(lesson_field_problems(path, document))
             results.problems.extend(gap_problems(path, document, varieties))
             results.problems.extend(hidden_answer_problems(path, document, written, closed))
+            results.problems.extend(help_problems(path, document, written, questions, checker_steps))
             run_answer_tests(path, document, varieties, tools, results)
     return results
 

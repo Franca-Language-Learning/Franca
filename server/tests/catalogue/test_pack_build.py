@@ -790,6 +790,139 @@ def test_only_the_course_language_prompt_is_looked_at(
     assert [(problem.rule, problem.place) for problem in problems_of(pack, tmp_path)] == [(rule, f"/activities/{index}/prompt/tl")]
 
 
+# --- hints and step questions that name the answer (story E03-010)
+
+GAP_STEP = "fx:grammar:niet-geen-rule#ng-1"
+OTHER_STEP = "fx:grammar:niet-geen-rule#ng-2"
+
+
+def gap_hint(hint: dict[str, str]) -> Callable[[Any], None]:
+    """A change to the fixture lesson: this hint on the cloze's gap."""
+    return lambda document: activity(document, "fill-gap")["answers"][0].update(hint=hint)
+
+
+def step_question(step: int, question: dict[str, str]) -> Callable[[Any], None]:
+    """A change to the fixture grammar point: this question on a step of its rule, from 0."""
+    return lambda document: document["rules"][0]["steps"][step].update(question=question)
+
+
+@pytest.mark.parametrize(
+    ("hint", "found"),
+    [
+        ({"en": "Fixture hint.", "tl": "Fixture: fixture answer."}, "accepted answer"),
+        ({"en": "Fixture hint.", "tl": "Fixture: FIXTURE NORTHERN ANSWER."}, "accepted answer"),
+        ({"en": "Fixture hint.", "tl": "Fixture zakjes."}, "production target 1"),
+    ],
+    ids=["accepted answer", "answer of another variety in upper case", "form of the hidden word"],
+)
+def test_a_gap_hint_that_has_the_answer_is_a_problem(pack: Path, tmp_path: Path, hint: dict[str, str], found: str) -> None:
+    # The hint is the first rung of the help ladder, so it is read before the learner answers.
+    edit(pack, LESSON, gap_hint(hint))
+    assert lines_of(pack, tmp_path) == [f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-in-help at /activities/2/answers/0/hint/tl ({found})"]
+
+
+def test_a_recall_card_hint_that_has_the_word_is_a_problem(pack: Path, tmp_path: Path) -> None:
+    edit(pack, LESSON, lambda document: activity(document, "recall-word")["answers"][0].update(hint={"en": "Hint.", "tl": "Zakje?"}))
+    assert lines_of(pack, tmp_path) == [
+        f"{LESSON} [{LESSON_KEY}#recall-word]: answer-in-help at /activities/4/answers/0/hint/tl (production target 0)"
+    ]
+
+
+def test_an_english_hint_may_have_a_word_spelled_like_the_answer(pack: Path, tmp_path: Path) -> None:
+    # The learner reads the English hint as English, so a word in it that is spelled like the answer gives nothing away.
+    edit(pack, LESSON, gap_hint({"en": "Fixture answer, not zakje: think of the fixture northern answer."}))
+    build(pack, tmp_path / "out")
+
+
+@pytest.mark.parametrize(
+    "hint",
+    ["Fixture zakjeswinkel.", "Fixture answers."],
+    ids=["the hidden word inside a longer word", "the answer with a longer last word"],
+)
+def test_a_hint_with_the_answer_inside_a_longer_word_is_accepted(pack: Path, tmp_path: Path, hint: str) -> None:
+    edit(pack, LESSON, gap_hint({"en": "Fixture hint.", "tl": hint}))
+    build(pack, tmp_path / "out")
+
+
+def test_a_short_form_in_a_hint_follows_the_same_word_rules(pack: Path, tmp_path: Path) -> None:
+    # 't is not in don't, and it is found on its own, as in the id and the prompt.
+    edit(pack, LESSON, short_form_answer)
+    edit(
+        pack, LESSON, lambda document: activity(document, "recall-word")["answers"][0].update(hint={"en": "Hint.", "tl": "Fixture don't."})
+    )
+    build(pack, tmp_path / "accepted")
+    edit(pack, LESSON, lambda document: activity(document, "recall-word")["answers"][0].update(hint={"en": "Hint.", "tl": "Fixture 't."}))
+    assert [(problem.rule, problem.place) for problem in problems_of(pack, tmp_path)] == [
+        ("answer-in-help", "/activities/4/answers/0/hint/tl")
+    ]
+
+
+def test_a_step_question_on_the_gaps_path_that_has_the_answer_is_a_problem(pack: Path, tmp_path: Path) -> None:
+    # The steps on the gap's path are the second rung. ng-1 is also the step of the grammar point's checker rule, and it is
+    # named once, at its place on the path.
+    edit(pack, GRAMMAR, step_question(0, {"en": "Fixture question?", "tl": "Fixture answer?"}))
+    assert lines_of(pack, tmp_path) == [
+        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-in-help at /activities/2/answers/0/steps/0 (accepted answer, in the question of {GAP_STEP})"
+    ]
+
+
+def test_the_question_of_a_checker_rules_step_that_has_the_answer_is_a_problem(pack: Path, tmp_path: Path) -> None:
+    # After a wrong answer whose feedback names a step, the hint is the question of that step (story E07-003), so the
+    # steps named by the checker rules of the activity's grammar points are looked at too, when they are not on the path.
+    edit(pack, GRAMMAR, lambda document: document["checker_rules"][0].update(step="ng-2"))
+    edit(pack, GRAMMAR, step_question(1, {"en": "Fixture second question?", "tl": "Fixture: zakje?"}))
+    assert lines_of(pack, tmp_path) == [
+        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-in-help at /activities/2 (production target 1, in the question of {OTHER_STEP})"
+    ]
+
+
+def test_a_step_question_in_english_may_have_a_word_spelled_like_the_answer(pack: Path, tmp_path: Path) -> None:
+    edit(pack, GRAMMAR, step_question(0, {"en": "Is it the fixture answer, or zakje?", "tl": "Fixture vraag?"}))
+    build(pack, tmp_path / "out")
+
+
+def test_a_step_that_no_gap_reaches_is_not_looked_at(pack: Path, tmp_path: Path) -> None:
+    # ng-2 is neither on the cloze's path nor the step of a checker rule, so its question is not shown for the gap.
+    edit(pack, GRAMMAR, step_question(1, {"en": "Fixture second question?", "tl": "Fixture answer?"}))
+    build(pack, tmp_path / "out")
+
+
+def second_gap_on_the_rule(document: Any) -> None:
+    """The fixture lesson with a second cloze on the same rule and path, whose answer is the word fixturo."""
+    second = json.loads(json.dumps(activity(document, "fill-gap")))
+    second.update(id="fill-second", production_targets=["fx:grammar:niet-geen"], items=["fx:grammar:niet-geen"])
+    second["answers"][0]["accepted"] = [{"text": "fixturo", "preferred": True}]
+    second.pop("answer_tests")
+    document["activities"].insert(3, second)
+
+
+@pytest.mark.parametrize(
+    ("question", "flagged"),
+    [
+        ("Fixture fixturo?", [("fill-second", 3, "accepted answer")]),
+        ("Fixture fixturo or zakje?", [("fill-gap", 2, "production target 1"), ("fill-second", 3, "accepted answer")]),
+    ],
+    ids=["the answer of one gap", "the answers of both gaps"],
+)
+def test_a_shared_step_question_is_checked_against_each_gap_that_uses_it(
+    pack: Path, tmp_path: Path, question: str, flagged: list[tuple[str, int, str]]
+) -> None:
+    edit(pack, LESSON, second_gap_on_the_rule)
+    edit(pack, GRAMMAR, step_question(0, {"en": "Fixture question?", "tl": question}))
+    assert lines_of(pack, tmp_path) == [
+        f"{LESSON} [{LESSON_KEY}#{card}]: answer-in-help at /activities/{index}/answers/0/steps/0 ({found}, in the question of {GAP_STEP})"
+        for card, index, found in flagged
+    ]
+
+
+def test_the_problem_lines_about_help_have_no_text_from_the_pack(pack: Path, tmp_path: Path) -> None:
+    edit(pack, LESSON, gap_hint({"en": "Fixture hint.", "tl": f"{PACK_VALUE} fixture answer"}))
+    edit(pack, GRAMMAR, step_question(0, {"en": "Fixture question?", "tl": f"{PACK_VALUE} zakje"}))
+    lines = lines_of(pack, tmp_path)
+    assert [line.split(": ", 1)[1].split(" at ")[0] for line in lines] == ["answer-in-help", "answer-in-help"]
+    assert not any(PACK_VALUE.casefold() in line.casefold() for line in lines)
+
+
 # --- the focus of a rule example (story E03-008)
 
 GRAMMAR = "grammar/niet-geen.yaml"
