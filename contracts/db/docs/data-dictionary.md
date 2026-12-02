@@ -845,7 +845,7 @@ Security events (OWASP ASVS V7). There are no secrets or answer text in the deta
 
 ### `identity_auth_session`
 
-A sign-in session expires 30 days after it was last used, and 90 days after created_at at the latest (decision record 0006): expires_at is moved forward when the session is used, up to that limit. There is a 256-bit random token in the session cookie. The token is not stored; its SHA-256 hash is.
+A sign-in session expires 30 days after it was last used, and 90 days after created_at at the latest (decision record 0006): expires_at is moved forward when the session is used, up to that limit. Both limits are checked by the server and by the CHECKs below. The 90 days are compared as text, as the server compares them, so expires_at can be on the limit to the millisecond (story E02-014). There is a 256-bit random token in the session cookie. The token is not stored; its SHA-256 hash is.
 
 | Column | Type | Required | Key | Refers to |
 | --- | --- | --- | --- | --- |

@@ -120,6 +120,8 @@ CREATE INDEX identity_recovery_code_learner ON identity_recovery_code (learner_i
 
 -- A sign-in session expires 30 days after it was last used, and 90 days after created_at at the
 -- latest (decision record 0006): expires_at is moved forward when the session is used, up to that limit.
+-- Both limits are checked by the server and by the CHECKs below. The 90 days are compared as text, as
+-- the server compares them, so expires_at can be on the limit to the millisecond (story E02-014).
 -- There is a 256-bit random token in the session cookie. The token is not stored; its SHA-256 hash is.
 CREATE TABLE identity_auth_session (
     auth_session_id   INTEGER PRIMARY KEY,
@@ -135,7 +137,8 @@ CREATE TABLE identity_auth_session (
     passkey_credential_id BLOB REFERENCES identity_passkey ON DELETE SET NULL,
     CHECK (expires_at > created_at),
     CHECK (last_seen_at >= created_at),
-    CHECK (julianday(expires_at) - julianday(last_seen_at) <= 30.0001)
+    CHECK (julianday(expires_at) - julianday(last_seen_at) <= 30.0001),
+    CHECK (expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+90 days'))
 ) STRICT;
 CREATE INDEX identity_auth_session_learner ON identity_auth_session (learner_id);
 CREATE INDEX identity_auth_session_expires ON identity_auth_session (expires_at);
@@ -2289,17 +2292,20 @@ UNION SELECT sha256 FROM catalogue_version_photo
 UNION SELECT media_sha256 FROM library_item WHERE media_sha256 IS NOT NULL
 UNION SELECT vtt_sha256 FROM library_caption_track;
 
--- Every row with an expiry date, and that date. A purge job is planned that deletes the rows whose
--- date has passed, files first and then rows. It is not built yet (whole-app audit, PRIV-02), so the
--- rows stay in the database until then. A sign-in session is listed 30 days after it was signed out
--- or expired (decision record 0006). The server deletes it at the first sign-in after that, but keeps
--- the newest session, so that SQLite does not give its id to a new session, and a session that a
--- claimed handover names. The purge job is to keep those two as well.
+-- Every row with an expiry date, and that date, apart from the two kinds of sign-in session named
+-- below. A purge job is planned that deletes the rows whose date has passed, files first and then
+-- rows. It is not built yet (whole-app audit, PRIV-02), so the rows stay in the database until then.
+-- A sign-in session is listed 30 days after it was signed out or expired (decision record 0006). The
+-- server deletes it at the first sign-in after that. The server keeps the newest session, so that
+-- SQLite does not give its id to a new session, and a session that a claimed handover names. Neither
+-- of them is listed (story E02-014).
 CREATE VIEW retention_expired AS
 SELECT 'speech_recording' AS table_name, recording_id AS row_id, delete_after AS expired_at FROM speech_recording
 UNION ALL SELECT 'ai_conversation', conversation_id, delete_after FROM ai_conversation
 UNION ALL SELECT 'study_handover', handover_id, expires_at FROM study_handover
-UNION ALL SELECT 'identity_auth_session', auth_session_id, strftime('%Y-%m-%dT%H:%M:%fZ', min(coalesce(revoked_at, expires_at), expires_at), '+30 days') FROM identity_auth_session
+UNION ALL SELECT 'identity_auth_session', auth_session_id, strftime('%Y-%m-%dT%H:%M:%fZ', min(coalesce(revoked_at, expires_at), expires_at), '+30 days') FROM identity_auth_session AS s
+    WHERE auth_session_id < (SELECT max(auth_session_id) FROM identity_auth_session)
+    AND NOT EXISTS (SELECT 1 FROM study_handover AS h WHERE h.claimed_by_auth_session_id = s.auth_session_id)
 UNION ALL SELECT 'identity_audit_event', audit_event_id, strftime('%Y-%m-%dT%H:%M:%fZ', at, '+365 days') FROM identity_audit_event
 UNION ALL SELECT 'ai_request', ai_request_id, strftime('%Y-%m-%dT%H:%M:%fZ', at, '+365 days') FROM ai_request
 UNION ALL SELECT 'identity_invitation', invitation_id, expires_at FROM identity_invitation WHERE accepted_at IS NULL
