@@ -69,7 +69,7 @@ Each file is checked against its schema on its own, with the format checker, and
 
 ## Definite articles and the other article
 
-A language whose definite articles differ by gender has them in `pack.yaml` under `definite_articles` (story E03-009). `by_gender` has the article of a singular noun of each gender, keyed by the `Gender` values of the lexicon files, and `plural` has the article of a plural noun. For Dutch the mapping is:
+When the definite articles of a language differ by gender, they are in `pack.yaml` under `definite_articles` (story E03-009). The field is optional, and a pack without it has no article forms. `by_gender` has the article of a singular noun of each gender, keyed by the `Gender` values of the lexicon files, and `plural` has the article of a plural noun. For Dutch the mapping is:
 
 ```yaml
 definite_articles:
@@ -81,12 +81,13 @@ The mapping is imported into `catalogue_definite_article_v`, with a row for the 
 
 The answer checker is given the other forms of the words and chunks of an activity, both in a lesson run (`Course.other_forms`) and in the pack builder's answer tests. For a noun these include the other article, so that an answer with the article of another gender is wrong rather than almost. The other article is worked out from the noun's `Gender` values:
 
-- The noun's own articles are the articles of its genders. The other articles in the singular are the articles of a gender that are not its own. A noun of both genders, which has two `Gender` values, has none. A noun with no `Gender` gets no article forms.
+- The noun's own articles are the articles of its genders. The other articles in the singular are the articles of a gender that are not its own. A noun of both genders, which has two `Gender` values, has none. A noun whose meaning changes with the article has the other article of its gender when each meaning has its own lexicon file, and none when both genders are in one file. A noun with no `Gender` has no article forms.
 - The other articles in the plural are the articles of a gender other than the plural article.
-- The other articles are forms on their own, for a gap with the article alone (*het* where *de* is right). They are also forms with the lemma, for a gap with the article and the noun (*het tafel* where *de tafel* is right), and with the plural forms (*het tafels*). The article and the noun are joined by one space.
+- The other articles are forms on their own, for a gap with the article alone (*het* where *de* is right). An article of the noun's own genders is not a form on its own, because it is right in the singular, so a noun of both genders has neither article as a form on its own.
+- The other articles in the singular are also forms with the lemma, for a gap with the article and the noun (*het tafel* where *de tafel* is right). The other articles in the plural are forms with the plural forms (*het tafels*), also for a noun of both genders. The article and the noun are joined by one space.
 - The plural forms are the forms in a paradigm cell whose `ud_feats` have `Number=Plur`. Forms in other cells, such as a diminutive, are left out, because their article need not be the article of the lemma's gender: a Dutch diminutive takes *het*.
 
-The articles of a gender are also given to the error classes. An article typed in place of another article of a gender is named `gender`, unless the parser gave one of the two words another part of speech than `DET`, as for *het* used as a pronoun. Without the mapping, the Dutch parser cannot tell *de* typed for *het* apart from another determiner, because it gives determiners no `Gender`.
+The articles of a gender are also given to the error classes. An article typed in place of another article of a gender is named `gender`, unless the parser gave one of the two words another part of speech than `DET`, as for *het* used as a pronoun. Without the mapping, *de* typed for *het* cannot be told apart from another determiner with the Dutch parser, because the parser gives determiners no `Gender`.
 
 Case is not modelled, so in a language whose articles change with case, such as German, the mapping has the articles of the nominative. An article that is joined to the noun, such as French *l'*, is not handled.
 

@@ -22,9 +22,9 @@ rule that matches. When none matches, these rules are tried in this order:
   definite article of the other gender, is gender;
 - an article typed in place of another article, when both are definite articles of a gender in the pack
   (definite_articles in pack.yaml, given as GapContext.gender_articles) and the parser gave neither of them another
-  part of speech than DET, is gender (story E03-009). This rule names de typed for het, which the rule above cannot
-  name with nl_core_news_sm, and it names a wrong article in a language with no parser. A word written like an article
-  that the parser gives another part of speech, such as het as a pronoun, is left to the rules below;
+  part of speech than DET, is gender (story E03-009). By this rule de typed for het is gender, although
+  nl_core_news_sm gives determiners no Gender, and so is a wrong article in a language with no parser. A word written
+  like an article that the parser gives another part of speech, such as het as a pronoun, is left to the rules below;
 - a word that is another form of the gap's item, and was not named by the rules above, has no class;
 - a word that is near the word it replaces, within the typo threshold of franca.checking.distance, is spelling. Under
   the lenient tolerance the accents are left out before the distance is counted, as in the checker. A word

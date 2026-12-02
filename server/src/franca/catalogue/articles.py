@@ -1,8 +1,8 @@
 """The definite articles of a pack, and the other article of a noun (story E03-009).
 
-A pack whose language has definite articles that differ by gender lists them in pack.yaml under definite_articles:
-the article of a singular noun of each gender (by_gender, keyed by the Gender values of the lexicon files) and the
-article of a plural noun (plural). For Dutch these are de for common gender, het for neuter, and de for the plural. The
+When the definite articles of a pack's language differ by gender, they are in pack.yaml under definite_articles: the
+article of a singular noun of each gender (by_gender, keyed by the Gender values of the lexicon files) and the article
+of a plural noun (plural). For Dutch these are de for common gender, het for neuter, and de for the plural. The
 mapping is imported into catalogue_definite_article_v, with the feature Gender for each gender and Number=Plur for the
 plural.
 
@@ -16,9 +16,11 @@ is worked out from the noun's genders (the Gender feature, which has two values 
   article in the pack, gets no article forms.
 - The other articles in the plural are the articles of a gender other than the plural article. A pack with no plural
   article gets no plural forms.
-- The other articles are forms on their own, for a gap with the article alone (het where de is right). They are also
-  forms with the lemma, for a gap with the article and the noun (het tafel where de tafel is right), and with the
-  plural forms (het tafels). The article and the noun are joined by one space.
+- The other articles are forms on their own, for a gap with the article alone (het where de is right). An article of
+  the noun's own genders is not a form on its own, because it is right in the singular, so a noun of both genders has
+  neither article as a form on its own. The other articles are also forms with the lemma, for a gap with the article
+  and the noun (het tafel where de tafel is right), and the other articles in the plural are forms with the plural
+  forms (het tafels, also for a noun of both genders). The article and the noun are joined by one space.
 - The plural forms are the forms in a paradigm cell whose Universal Dependencies features have Number=Plur. Forms in
   other cells, such as a diminutive, are left out, because their article need not be the article of the lemma's
   gender: a Dutch diminutive takes het.
@@ -79,7 +81,7 @@ class DefiniteArticles:
         others = self.gender_articles - own
         plural_others = self.gender_articles - {self.plural} if self.plural is not None else frozenset()
         return (
-            set(others | plural_others)
+            set(others | (plural_others - own))
             | {f"{article} {lemma}" for article in others}
             | {f"{article} {plural}" for article in plural_others for plural in plurals}
         )

@@ -164,7 +164,7 @@
     "goals": { "type": "array", "items": { "$ref": "#/$defs/goal" } },
     "exams": { "type": "array", "items": { "$ref": "#/$defs/exam" } },
     "definite_articles": {
-      "description": "For a language whose definite articles differ by gender: the article of a singular noun of each gender, and of a plural noun. For Dutch, Com is de, Neut is het and the plural is de. The genders are the values of the Gender feature in lexicon files, and the pack builder checks that each gender of a noun has an article here. The answer checker is given the other article of each noun in an activity, so that an answer with the wrong article is marked wrong and named as a gender error. How the other article is worked out is in contracts/pack/README.md. Imported into catalogue_definite_article_v.",
+      "description": "For a language whose definite articles differ by gender: the article of a singular noun of each gender, and of a plural noun. For Dutch, Com is de, Neut is het and the plural is de. The genders are the values of the Gender feature in lexicon files, and the pack builder checks that each gender of a noun has an article here. The answer checker is given the other article of the nouns in an activity, so that an answer with the wrong article is marked wrong and named as a gender error. How the other article is worked out is in contracts/pack/README.md. Imported into catalogue_definite_article_v.",
       "type": "object",
       "required": ["by_gender"],
       "additionalProperties": false,

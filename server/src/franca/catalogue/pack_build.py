@@ -30,12 +30,12 @@ listed.
      franca.checking (story E07-001), and build_pack takes another one as an argument for the tests. The answer tests
      are run with the lenient tolerance, because almost in an answer test means a typo or an accent slip
      (contracts/pack/lesson.schema.json). The item's other forms, which make a typo wrong, are the lemmas, texts and
-     forms of the words and chunks in the activity's items and production targets, and the other article of each noun
-     among them (story E03-009, franca/catalogue/articles.py). The checker is given a GapContext (story E07-002), so
-     that it names the error type of a wrong answer: the parser of the pack's language, the checker rules of the
+     forms of the words and chunks in the activity's items and production targets, and the other article of the
+     nouns among them (story E03-009, franca/catalogue/articles.py). The checker is given a GapContext (story E07-002),
+     so that it names the error type of a wrong answer: the parser of the pack's language, the checker rules of the
      grammar points in the activity's grammar and items, the text around the gap, with the other gaps filled in with
-     their preferred answers, and the definite articles of a gender in pack.yaml. When the checker names no error type, the expected one cannot be
-     compared. The build goes on, and the test is listed as error-type-not-checked.
+     their preferred answers, and the definite articles of a gender in pack.yaml. When the checker names no error
+     type, the expected one cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
    - gender-without-article: a gender of a noun (a Gender value in a lexicon file with upos NOUN) that has no article
      under definite_articles in pack.yaml (story E03-009). A pack with no definite_articles is not checked, because a
      language can have gender and no articles. The place is the value in the lexicon file.

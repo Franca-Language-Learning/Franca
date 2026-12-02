@@ -151,7 +151,7 @@ FX_ARTICLES = GapContext(gender_articles=("fa", "fo"))
 
 
 def test_an_article_of_another_gender_is_gender_when_the_pack_names_its_articles() -> None:
-    # Without a parse, or with a parser that gives determiners no Gender, the articles of the pack tell gender apart.
+    # Without a parse, or with a parser that gives determiners no Gender, gender is told apart by the articles of the pack.
     found = find_errors("Fa zakje", "fo zakje", FX_ARTICLES)
     assert [(f.error_type, f.span, f.suggestion, f.code) for f in found] == [("gender", (0, 2), "fo", "franca.gender")]
     assert classes("fa", "fo", FX_ARTICLES) == ["gender"]

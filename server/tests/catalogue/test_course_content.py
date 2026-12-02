@@ -94,11 +94,11 @@ def test_the_other_forms_of_an_activity_are_the_lemmas_texts_and_forms_of_its_wo
 def test_the_other_forms_of_a_noun_have_the_article_of_the_other_gender(session: Session) -> None:
     """Story E03-009: zakje is neuter (fo zakje) and its plural takes the plural article (fa zakjes), in the articles of
     the fx pack. The other article is a form on its own, for a gap with the article alone, and with the noun, for a gap
-    with the article and the noun."""
+    with the article and the noun. fo is not a form on its own, because it is the article of zakje."""
     course = open_course(session, "fx")
     assert course is not None
 
-    assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes", "fa", "fa zakje", "fo", "fo zakjes"}
+    assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes", "fa", "fa zakje", "fo zakjes"}
     assert course.gender_articles() == {"fa", "fo"}
 
 
@@ -125,7 +125,8 @@ def test_a_noun_of_both_genders_has_no_other_article_in_the_singular(engine: Eng
     with load_copy(engine, tmp_path, both) as session:
         course = open_course(session, "fx")
         assert course is not None
-        assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes", "fo", "fo zakjes"}
+        # Neither article is a wrong form on its own or with the lemma. fo zakjes is wrong, because the plural takes fa.
+        assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes", "fo zakjes"}
 
 
 def test_a_noun_with_no_gender_has_no_article_forms(engine: Engine, tmp_path: Path) -> None:
