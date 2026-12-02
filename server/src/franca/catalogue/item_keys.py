@@ -20,8 +20,9 @@ the one that comes first in the input, which is in frequency order in the lexico
 
 Keys stay the same from one pack version to the next. Learner history refers to items by
 key, so a lexeme that already has a key keeps it. A number that has been used is not
-given to another lexeme, even after the first one is removed from the pack: the builder
-passes every item key the pack has ever had (catalogue_item keeps them all) as ``reserved``.
+given to another lexeme, even after the first one is removed from the pack. The pack builder
+passes the word keys of the pack files of the earlier versions, named on its command line,
+as ``reserved`` (story E03-007, pack_build.py).
 If the tagger gives a word a new part of speech between builds, the word gets a new key,
 so the builder lists such changes for review.
 

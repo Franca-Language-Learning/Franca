@@ -18,6 +18,8 @@ The pack builder (story E03-002) is run on a pack folder. When the pack passes i
 PYTHONPATH=src uv run python -m franca.catalogue ../packs/fixture <output folder>
 ```
 
+For a pack that has had a version before, name the pack file of each earlier version after the output folder, for example `fx-0.1.0.franca-pack.zip fx-0.2.0.franca-pack.zip`. The words then keep the keys they had, and no key that an earlier version used is given to a new word (story E03-007).
+
 The checks, the form of the problem lines and the contents of the pack file are described at the top of `src/franca/catalogue/pack_build.py`.
 
 ## Media files
