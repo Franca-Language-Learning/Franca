@@ -119,7 +119,7 @@ describe("TypedAnswer", () => {
 
   it("names the gap of each expected answer when there are several gaps", () => {
     render(<Answer segments={TWO_GAPS} verdict="almost" values={{ 0: "a", 1: "b" }} expected={{ 1: "fixture" }} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Right, with a small slip");
+    expect(screen.getByRole("status")).toHaveTextContent("Right, with a small spelling mistake");
     expect(screen.getByText(/Expected answer for gap 2/)).toBeInTheDocument();
   });
 

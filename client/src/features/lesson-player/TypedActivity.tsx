@@ -7,7 +7,7 @@
 // "Explain my answer" (TypedAnswerProps.onExplain) belongs to story E07-004, which has no route yet, so it is not here.
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { AnswerRemark, EnglishFirstText, HelpLadderProps, HelpRung } from "../../../../contracts/ui/components";
+import type { AnswerRemark, EnglishFirstText, HelpLadderProps, HelpRung, TypedAnswerProps } from "../../../../contracts/ui/components";
 import { ApiError, type AttemptIn, type AttemptResult, getHelp, type Help, type LessonActivity, submitAttempt } from "../../api/client";
 import { TypedAnswer } from "../../components/answers";
 import { Text } from "../../components/messages";
@@ -46,6 +46,8 @@ export interface TypedActivityProps {
   lang: string;
   /** The UUID of the lesson run, or null when the run could not be started, so answers cannot be checked. */
   runUuid: string | null;
+  /** Called when the activity is done in the run: the answer is right, or it came after the answer rung. */
+  onDone?: () => void;
 }
 
 /** Tries a request again after a lost connection, and not after an answer from the server. */
@@ -123,8 +125,18 @@ function expectedOf(result: AttemptResult | null, checked: Readonly<Record<numbe
   return expected;
 }
 
+/**
+ * The verdict word for the component. The server gives correct for the whole answer when each gap is correct or
+ * almost, so the answer is almost when one of its gaps is.
+ */
+function verdictOf(result: AttemptResult | null): TypedAnswerProps["verdict"] {
+  if (result === null || result.verdict === "not_checked") return null;
+  if (result.verdict === "correct" && result.slots.some((slot) => slot.verdict === "almost")) return "almost";
+  return result.verdict;
+}
+
 /** The typed answer activity: the TypedAnswer component with the answer check and the help ladder from the API. */
-export function TypedActivity({ activity, lang, runUuid }: TypedActivityProps) {
+export function TypedActivity({ activity, lang, runUuid, onDone }: TypedActivityProps) {
   const content = activity.content as TypedContent;
   const gaps = gapsOf(content);
   const [values, setValues] = useState<Readonly<Record<number, string>>>({});
@@ -145,7 +157,8 @@ export function TypedActivity({ activity, lang, runUuid }: TypedActivityProps) {
 
   const ladderOf = (slot: number) => ladders[slot] ?? CLOSED;
   const highestRung = Math.max(0, ...gaps.map((slot) => ladderOf(slot).rung));
-  // The server says that no rung is left to open when the answer is right or came after the answer rung.
+  // No rung is left to open (ladder.next is null) when the answer is right or came after the answer rung. The activity
+  // is then done in the run.
   const isDone = result !== null && result.ladder.next === null;
 
   const sendAnswer = () => {
@@ -163,6 +176,7 @@ export function TypedActivity({ activity, lang, runUuid }: TypedActivityProps) {
           setResult(checkedResult);
           setChecked(answered);
           setProblem(null);
+          if (checkedResult.ladder.next === null) onDone?.();
           stepAnswers.current = stepAnswers.current.slice(steps.length);
           startedAt.current = now();
         },
@@ -213,7 +227,7 @@ export function TypedActivity({ activity, lang, runUuid }: TypedActivityProps) {
         onChange={(slot, value) => setValues((before) => ({ ...before, [slot]: value }))}
         onCheck={sendAnswer}
         isChecking={check.isPending}
-        verdict={result && result.verdict !== "not_checked" ? result.verdict : null}
+        verdict={verdictOf(result)}
         expected={expectedOf(result, checked)}
         remarks={remarksOf(result, checked, values)}
         ladders={ladderPropsBySlot}

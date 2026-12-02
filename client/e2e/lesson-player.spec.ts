@@ -27,8 +27,8 @@ async function answerLesson(page: Page) {
   await page.route(/\/api\/v1\/courses\/fx\/lessons\/[^/]+$/, (route) => route.fulfill({ json: LESSON }));
 }
 
-async function answerRun(page: Page) {
-  await page.route(/\/api\/v1\/courses\/fx\/lessons\/[^/]+\/runs$/, (route) => route.fulfill({ status: 200, json: RUN }));
+async function answerRun(page: Page, run: unknown = RUN) {
+  await page.route(/\/api\/v1\/courses\/fx\/lessons\/[^/]+\/runs$/, (route) => route.fulfill({ status: 200, json: run }));
   await page.route(/\/api\/v1\/lesson-runs\/[^/]+\/activities\/[^/]+\/done$/, (route) => route.fulfill({ status: 204 }));
 }
 
@@ -39,9 +39,26 @@ async function answerRunsNotBuilt(page: Page) {
   await page.route(/\/api\/v1\/lesson-runs\//, (route) => route.fulfill(notBuilt));
 }
 
-async function openResumedLesson(page: Page) {
+/** The run of the contract's example with the typed answer done, so that Continue is on at the resumed activity. */
+const RUN_TYPED_DONE = {
+  ...(RUN as { activities: { activityId: string; done: boolean }[] }),
+  activities: (RUN as { activities: { activityId: string; done: boolean }[] }).activities.map((state) =>
+    state.activityId === "fill-gap" ? { ...state, done: true } : state,
+  ),
+};
+
+/** Gives a right answer to the typed answer at the resumed activity, which turns Continue on (story E15-005). */
+async function answerTypedActivity(page: Page) {
+  const right = contract.components.schemas.AttemptResult!.examples[1];
+  await page.route(/\/api\/v1\/lesson-runs\/[^/]+\/attempts$/, (route) => route.fulfill({ json: right }));
+  await page.getByRole("textbox", { name: "Your answer" }).fill("fixture answer");
+  await page.getByRole("textbox", { name: "Your answer" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+}
+
+async function openResumedLesson(page: Page, run: unknown = RUN) {
   await answerLesson(page);
-  await answerRun(page);
+  await answerRun(page, run);
   await page.goto(LESSON_PATH);
   await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 3 of 6");
 }
@@ -171,6 +188,8 @@ test.describe("with a saved run", () => {
     await page.goto(LESSON_PATH);
     await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 3 of 6");
     const next = page.getByRole("button", { name: "Continue" });
+    await expect(next).toBeDisabled();
+    await answerTypedActivity(page);
     await next.click();
     await page.getByRole("button", { name: "Previous activity" }).click();
     await next.click();
@@ -192,7 +211,7 @@ test.describe("with a saved run", () => {
   });
 
   test("is used with the keyboard alone, with a visible focus ring and focus on the step heading after each change", async ({ page }) => {
-    await openResumedLesson(page);
+    await openResumedLesson(page, RUN_TYPED_DONE);
     const reached: string[] = [];
     for (let press = 0; press < 20 && !reached.includes("Continue"); press += 1) {
       await page.keyboard.press("Tab");
@@ -221,7 +240,7 @@ test.describe("with a saved run", () => {
   });
 
   test("lets Tab and Shift+Tab go through the page and out of it, with Continue before Previous activity", async ({ page }) => {
-    await openResumedLesson(page);
+    await openResumedLesson(page, RUN_TYPED_DONE);
     const forward = await focusPass(page, "Tab");
     const controls = ["Stop", "Input (done)", "Notice (done)", "Practise", "Your turn", "Continue", "Previous activity"].map((name) => forward.indexOf(name));
     expect(controls).not.toContain(-1);

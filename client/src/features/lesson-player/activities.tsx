@@ -21,6 +21,8 @@ export interface ActivityViewProps {
   lang: string;
   /** The UUID of the lesson run that answers are saved in, or null when the run could not be started. */
   runUuid: string | null;
+  /** Called when the activity is done in the run: the answer is right, or it came after the answer rung. */
+  onDone?: () => void;
 }
 
 /** The activity's instruction: in the course language with its EN mark, or in English when the pack has no other. */
@@ -60,8 +62,14 @@ export const ACTIVITY_VIEWS: Readonly<Record<ActivityKind, ComponentType<Activit
   later: Placeholder,
 };
 
+/**
+ * The kinds of activity that need an answer before the learner goes on, as LessonPlayerProps.canContinue has it. Their
+ * views call onDone. The placeholders need no answer.
+ */
+export const NEEDS_ANSWER: ReadonlySet<ActivityKind> = new Set<ActivityKind>(["typed"]);
+
 /** The view of the activity, by the kind of its content. */
-export function ActivityView({ activity, lang, runUuid }: ActivityViewProps) {
+export function ActivityView({ activity, lang, runUuid, onDone }: ActivityViewProps) {
   const View = ACTIVITY_VIEWS[activity.content.kind];
-  return <View activity={activity} lang={lang} runUuid={runUuid} />;
+  return <View activity={activity} lang={lang} runUuid={runUuid} {...(onDone && { onDone })} />;
 }

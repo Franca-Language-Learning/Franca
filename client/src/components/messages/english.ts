@@ -42,7 +42,7 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   "typed.empty_many": "Fill in the gaps, then check your answers.",
   // The verdict words. almost is an answer that is accepted with a typo or a missing accent.
   "typed.correct": "Right",
-  "typed.almost": "Right, with a small slip",
+  "typed.almost": "Right, with a small spelling mistake",
   "typed.wrong": "Not right yet",
   "typed.expected": "Expected answer",
   "typed.expected_gap": "Expected answer for gap {number}",

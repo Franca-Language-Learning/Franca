@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppRoot } from "../../AppRoot";
-import type { AttemptResult, Help } from "../../api/client";
+import type { AttemptResult, Help, LessonRun } from "../../api/client";
 import { contract, responseExample } from "../../mocks/handlers";
 import { server } from "../../mocks/server";
 import { expectNoAxeViolations } from "../../testing/axe";
@@ -21,7 +21,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /** The second example of AttemptResult in the contract is a right answer. The first, a wrong one, is the mock's answer. */
-const [, RIGHT] = (contract.components?.schemas?.AttemptResult?.examples ?? []) as AttemptResult[];
+const [WRONG, RIGHT] = (contract.components?.schemas?.AttemptResult?.examples ?? []) as AttemptResult[];
 const HINT = responseExample(contract.paths["/api/v1/lesson-runs/{runUuid}/activities/{activityId}/help/{rung}"]!.get!) as Help;
 
 const STEPS: Help = {
@@ -199,6 +199,55 @@ describe("the typed answer in the lesson player", () => {
     expect(screen.getByRole("button", { name: HINT_NAME })).toBeInTheDocument();
   });
 
+  it("shows the verdict word of an almost answer when a gap is accepted with a slip", async () => {
+    const user = userEvent.setup();
+    const almost: AttemptResult = { ...RIGHT!, slots: [{ slot: 0, verdict: "almost", expected: "fixture answer", expectedAudio: null }] };
+    server.use(http.post(ATTEMPTS, () => HttpResponse.json(almost)));
+    const field = await openLesson();
+    await user.type(field, "fixture anser{Enter}");
+    expect(await screen.findByText("Right, with a small spelling mistake", { selector: ".verdict span" })).toBeInTheDocument();
+    expect(screen.getByText("fixture answer", { selector: "dd span" })).toBeInTheDocument();
+  });
+
+  it("turns Continue off until the answer is right", async () => {
+    const user = userEvent.setup();
+    const field = await openLesson();
+    const next = screen.getByRole("button", { name: "Continue" });
+    expect(next).toBeDisabled();
+    await user.type(field, "fixture{Enter}");
+    await screen.findByText("Not right yet", { selector: ".verdict span" });
+    expect(next).toBeDisabled();
+    server.use(http.post(ATTEMPTS, () => HttpResponse.json(RIGHT)));
+    await user.clear(field);
+    await user.type(field, "fixture answer{Enter}");
+    await screen.findByText("Right", { selector: ".verdict span" });
+    expect(next).toBeEnabled();
+  });
+
+  it("turns Continue on after an answer that comes after the answer rung, even when it is wrong", async () => {
+    const user = userEvent.setup();
+    answerHelp();
+    const afterAnswerRung: AttemptResult = { ...WRONG!, ladder: { rung: 3, next: null } };
+    server.use(http.post(ATTEMPTS, () => HttpResponse.json(afterAnswerRung)));
+    const field = await openLesson();
+    await user.click(screen.getByRole("button", { name: HINT_NAME }));
+    await user.click(await screen.findByRole("button", { name: STEPS_NAME }));
+    await user.click(await screen.findByRole("button", { name: "Answer" }));
+    await screen.findByRole("heading", { name: "Answer" });
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await user.type(field, "fixture{Enter}");
+    await screen.findByText("Not right yet", { selector: ".verdict span" });
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+  });
+
+  it("has Continue on for a typed answer that the run has as done", async () => {
+    const run = contract.components?.schemas?.LessonRun?.examples?.[0] as LessonRun;
+    const done = { ...run, activities: run.activities.map((state) => (state.activityId === "fill-gap" ? { ...state, done: true } : state)) };
+    server.use(http.post("*/api/v1/courses/:language/lessons/:lessonKey/runs", () => HttpResponse.json(done)));
+    await openLesson();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+  });
+
   it("says that the answer cannot be checked when the run could not be started, and sends nothing", async () => {
     const user = userEvent.setup();
     const requests = recordRequests();
@@ -210,5 +259,6 @@ describe("the typed answer in the lesson player", () => {
     await user.type(field, "fixture{Enter}");
     expect(await screen.findByText("Your answer cannot be checked, because your place in the lesson is not saved. You can go on to the next activity.")).toBeInTheDocument();
     expect(requests.attempts).toEqual([]);
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
   });
 });
