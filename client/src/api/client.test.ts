@@ -1,8 +1,8 @@
 import fc from "fast-check";
-import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { delay, http, HttpResponse } from "msw";
+import { afterEach, describe, expect, it } from "vitest";
 import { server } from "../mocks/server";
-import { ApiError, cookieValue, getHealth, getMe, isNotSignedIn, needsRecentSignIn, signOut } from "./client";
+import { ApiError, cookieValue, getHealth, getMe, getPreferences, isNotSignedIn, needsRecentSignIn, type LessonRunStart, signOut, startLessonRun } from "./client";
 
 // A cookie value is made of the characters that RFC 6265 allows (cookie-octet), which include "=".
 const cookieOctet = fc.constantFrom(
@@ -108,6 +108,135 @@ describe("anti-forgery token", () => {
       }),
       { numRuns: 50 },
     );
+  });
+});
+
+// A model of the server's anti-forgery check (server/src/franca/api/anti_forgery.py) in the mock API, with
+// document.cookie in place of the browser's cookies. An answer to a request that had no cookie writes a new token, and a
+// change is refused when its header differs from the cookie that the browser sends with it.
+describe("anti-forgery token while other answers are on their way", () => {
+  const TOKEN = "franca_csrf";
+  const PREFERENCES = { enMarks: "everywhere", englishSwitch: false, grammarSwitch: false, timeZone: "Europe/Brussels", typoTolerance: "strict" };
+  const START: LessonRunStart = { runUuid: "8f0c6a52-3c1e-4b7e-9d43-2a5f0e1b7c90", mode: "learn", deviceKind: "desktop", startedAt: "2026-12-02T09:00:00.000Z" };
+  let issued = 0;
+  const tokenNow = () => cookieValue(document.cookie, TOKEN);
+  const clearToken = () => {
+    document.cookie = `${TOKEN}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  };
+  /** What the server does with the answer to a request: a new token when the request had no cookie. */
+  const answerGivesToken = (hadToken: boolean) => {
+    if (!hadToken) document.cookie = `${TOKEN}=token-${++issued}; path=/`;
+  };
+  const refusal = (detail: string) => HttpResponse.json({ detail }, { status: 403 });
+
+  afterEach(clearToken);
+
+  it("reads the token for a change after the answers to requests sent without a cookie have arrived", async () => {
+    clearToken();
+    const asked: string[] = [];
+    let preferencesAnswered: Promise<unknown> = Promise.resolve();
+    server.use(
+      http.get("*/api/v1/health", () => {
+        asked.push("health");
+        answerGivesToken(tokenNow() !== undefined);
+        return HttpResponse.json({ status: "ok", version: "0.1.0" });
+      }),
+      http.get("*/api/v1/me/preferences", async () => {
+        const hadToken = tokenNow() !== undefined;
+        await delay(30);
+        answerGivesToken(hadToken);
+        return HttpResponse.json(PREFERENCES);
+      }),
+      http.post("*/api/v1/auth/sign-out", async ({ request }) => {
+        asked.push("sign-out");
+        // The browser takes the cookie when the request goes out, which can be after the slow answer wrote a new token.
+        await preferencesAnswered;
+        return request.headers.get("X-CSRF-Token") === tokenNow() ? new HttpResponse(null, { status: 204 }) : refusal("anti-forgery-token-wrong");
+      }),
+    );
+    preferencesAnswered = getPreferences();
+    // The GET reaches the server, with no cookie, before the change is started.
+    await delay(5);
+    await expect(signOut()).resolves.toBeUndefined();
+    expect(asked).toEqual(["sign-out"]);
+  });
+
+  it("waits no more than a second for an answer that does not come", async () => {
+    clearToken();
+    server.use(
+      http.get("*/api/v1/me/preferences", () => new Promise<Response>(() => undefined)),
+      http.get("*/api/v1/health", () => {
+        answerGivesToken(tokenNow() !== undefined);
+        return HttpResponse.json({ status: "ok", version: "0.1.0" });
+      }),
+      http.post("*/api/v1/auth/sign-out", ({ request }) =>
+        request.headers.get("X-CSRF-Token") === tokenNow() ? new HttpResponse(null, { status: 204 }) : refusal("anti-forgery-token-wrong"),
+      ),
+    );
+    void getPreferences().catch(() => undefined);
+    const started = Date.now();
+    await expect(signOut()).resolves.toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+
+  it("asks for the health check once when two changes are sent at the same time with no cookie", async () => {
+    clearToken();
+    let healthChecks = 0;
+    server.use(
+      http.get("*/api/v1/health", () => {
+        healthChecks += 1;
+        answerGivesToken(tokenNow() !== undefined);
+        return HttpResponse.json({ status: "ok", version: "0.1.0" });
+      }),
+      http.post("*/api/v1/auth/sign-out", ({ request }) =>
+        request.headers.get("X-CSRF-Token") === tokenNow() ? new HttpResponse(null, { status: 204 }) : refusal("anti-forgery-token-wrong"),
+      ),
+    );
+    await Promise.all([signOut(), signOut()]);
+    expect(healthChecks).toBe(1);
+  });
+
+  it.each(["anti-forgery-token-wrong", "anti-forgery-token-missing"])(
+    "sends a change again once, with the same body and the token read again, when the server refuses it with %s",
+    async (detail) => {
+      document.cookie = `${TOKEN}=first; path=/`;
+      const sent: { token: string | null; body: unknown }[] = [];
+      server.use(
+        http.post("*/api/v1/courses/:language/lessons/:lessonKey/runs", async ({ request }) => {
+          sent.push({ token: request.headers.get("X-CSRF-Token"), body: await request.json() });
+          if (sent.length === 1) {
+            // Another answer replaced the cookie, or the refusal gave a new one.
+            document.cookie = `${TOKEN}=second; path=/`;
+            return refusal(detail);
+          }
+          return HttpResponse.json({ runUuid: START.runUuid });
+        }),
+      );
+      await expect(startLessonRun("fx", "fx:lesson:a1-u05-l03", START)).resolves.toEqual({ runUuid: START.runUuid });
+      expect(sent).toEqual([
+        { token: "first", body: START },
+        { token: "second", body: START },
+      ]);
+    },
+  );
+
+  it("sends a change again no more than once, and not after another refusal", async () => {
+    document.cookie = `${TOKEN}=first; path=/`;
+    for (const [detail, expectedTries] of [
+      ["anti-forgery-token-wrong", 2],
+      ["cross-site-request", 1],
+      ["sign-in-again", 1],
+    ] as const) {
+      let tries = 0;
+      server.use(
+        http.post("*/api/v1/auth/sign-out", () => {
+          tries += 1;
+          return refusal(detail);
+        }),
+      );
+      await expect(signOut()).rejects.toMatchObject({ status: 403, detail });
+      expect(tries).toBe(expectedTries);
+    }
   });
 });
 
