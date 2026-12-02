@@ -135,14 +135,16 @@ describe("the lesson player", () => {
     expect(stepHeading()).toHaveFocus();
   });
 
-  it("shows a placeholder for each kind of activity, with its instruction and no hidden item keys", async () => {
+  it("shows a view for each kind of activity, a placeholder for those not built yet, and no hidden item keys", async () => {
     const user = userEvent.setup();
     await openLesson();
     await user.click(screen.getByRole("link", { name: "Input (done)" }));
     const names: string[] = [];
     for (let activity = 1; activity <= 6; activity += 1) {
-      names.push(screen.getByRole("heading", { level: 3 }).textContent ?? "");
-      expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
+      const name = screen.getByRole("heading", { level: 3 }).textContent ?? "";
+      names.push(name);
+      // The typed answer is built (story E15-005, TypedActivity.test.tsx).
+      if (name !== "Typed answer") expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(/fx:recall:/);
       await user.click(screen.getByRole("button", { name: "Continue" }));
     }

@@ -334,6 +334,30 @@ export async function startLessonRun(language: string, lessonKey: string, start:
   return data;
 }
 
+// --- Answers and the help ladder in a lesson run (stories E15-005 and E07-008)
+
+export type AttemptIn = components["schemas"]["AttemptIn"];
+export type AttemptResult = components["schemas"]["AttemptResult"];
+export type Help = components["schemas"]["Help"];
+
+/** Saves an answer in the run and gives the checker's result. An answer sent again with the same UUID gives the same result. */
+export async function submitAttempt(runUuid: string, attempt: AttemptIn): Promise<AttemptResult> {
+  const { data, error, response } = await api.POST("/api/v1/lesson-runs/{runUuid}/attempts", { params: { path: { runUuid } }, body: attempt });
+  if (!data) throw failure(response, error);
+  // openapi-fetch gives the span of a remark as number[], and the contract has it as a pair, which the server sends.
+  return data as AttemptResult;
+}
+
+/** One rung of the help ladder for a gap of an activity: 1 hint, 2 step by step, 3 answer. Nothing is saved. */
+export async function getHelp(runUuid: string, activityId: string, rung: 1 | 2 | 3, slot: number, signal?: AbortSignal): Promise<Help> {
+  const { data, error, response } = await api.GET("/api/v1/lesson-runs/{runUuid}/activities/{activityId}/help/{rung}", {
+    params: { path: { runUuid, activityId, rung }, query: { slot } },
+    signal,
+  });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
 /** Marks an activity of a run done. Marking it again changes nothing. */
 export async function completeActivity(runUuid: string, activityId: string, doneAt: string): Promise<void> {
   const { error, response } = await api.PUT("/api/v1/lesson-runs/{runUuid}/activities/{activityId}/done", {

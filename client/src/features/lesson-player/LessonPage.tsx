@@ -248,7 +248,7 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
         canContinue
       >
         <SaveStatus problem={saveProblem} />
-        <ActivityView key={current.activity.id} activity={current.activity} lang={lang} />
+        <ActivityView key={current.activity.id} activity={current.activity} lang={lang} runUuid={run?.runUuid ?? null} />
       </LessonPlayer>
       {/* The contract has no way back by one activity, so the button is after the player, and comes after Continue in
           the Tab order. A learner who has answered reaches Continue first. */}

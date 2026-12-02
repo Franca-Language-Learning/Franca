@@ -263,4 +263,22 @@ test.describe("with a saved run", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await computed(segment, "transition-duration")).toBe("0s");
   });
+
+  test("checks a typed answer with Enter, and opens the hint, in both themes with no accessibility violations", async ({ page }) => {
+    const attempt = contract.components.schemas.AttemptResult!.examples[0];
+    const hint = { slot: 0, rung: 1, content: { kind: "hint", text: { en: "Fixture hint.", tl: null }, stepKey: null, grammarKey: null } };
+    await page.route(/\/api\/v1\/lesson-runs\/[^/]+\/attempts$/, (route) => route.fulfill({ json: attempt }));
+    await page.route(/\/api\/v1\/lesson-runs\/[^/]+\/activities\/fill-gap\/help\/1/, (route) => route.fulfill({ json: hint }));
+    await openResumedLesson(page);
+    const field = page.getByRole("textbox", { name: "Your answer" });
+    await field.fill("fixture");
+    await field.press("Enter");
+    await expect(page.locator(".typed-answer [role=status]")).toHaveText("Not right yet. Fixture feedback on the answer.");
+    await page.locator(".help-ladder .button").click();
+    await expect(page.getByRole("heading", { level: 4 })).toBeFocused();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expectNoAccessibilityViolations(page);
+    }
+  });
 });

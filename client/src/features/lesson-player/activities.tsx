@@ -1,34 +1,26 @@
 // The views of the activities in the lesson player (story E15-001). Each kind of activity content in the API has a
-// view. In this story, the views are placeholders, and the entries are replaced one by one in the stories of the
+// view. In that story, the views were placeholders, and the entries are replaced one by one in the stories of the
 // activities: media with watch and listen (E15-002, E15-016), rule_card with the rule card (E15-004), typed with the
-// typed answer (E15-005), choice with the choice activity (E15-006) and retrieval with the retrieval card (E15-007).
+// typed answer (E15-005, TypedActivity.tsx), choice with the choice activity (E15-006) and retrieval with the retrieval card (E15-007).
 // later is an activity type that the player does not show in M1. The contract has the player say that it comes later,
 // and the learner can go on, so that entry stays a placeholder.
 import type { ComponentType } from "react";
 import type { PromptText } from "../../../../contracts/ui/components";
 import type { LessonActivity } from "../../api/client";
-import { useControlLabel } from "../../components/controls";
 import { ContentText } from "../../components/en-marks";
 import { Text } from "../../components/messages";
+import { ActivityHeading, type ActivityKind } from "./ActivityHeading";
 import { pageText } from "./text";
+import { TypedActivity } from "./TypedActivity";
 
-export type ActivityKind = LessonActivity["content"]["kind"];
+export type { ActivityKind } from "./ActivityHeading";
 
 export interface ActivityViewProps {
   activity: LessonActivity;
   /** The lang attribute of the course language. */
   lang: string;
-}
-
-/** The activity's name as its heading, with its EN mark beside it. */
-function ActivityHeading({ kind }: { kind: ActivityKind }) {
-  const { label, mark } = useControlLabel(pageText(`activity.${kind}`));
-  return (
-    <span className="activity__heading-row">
-      <h3 className="activity__heading">{label}</h3>
-      {mark}
-    </span>
-  );
+  /** The UUID of the lesson run that answers are saved in, or null when the run could not be started. */
+  runUuid: string | null;
 }
 
 /** The activity's instruction: in the course language with its EN mark, or in English when the pack has no other. */
@@ -62,14 +54,14 @@ function Placeholder({ activity, lang }: ActivityViewProps) {
 export const ACTIVITY_VIEWS: Readonly<Record<ActivityKind, ComponentType<ActivityViewProps>>> = {
   media: Placeholder,
   rule_card: Placeholder,
-  typed: Placeholder,
+  typed: TypedActivity,
   choice: Placeholder,
   retrieval: Placeholder,
   later: Placeholder,
 };
 
 /** The view of the activity, by the kind of its content. */
-export function ActivityView({ activity, lang }: ActivityViewProps) {
+export function ActivityView({ activity, lang, runUuid }: ActivityViewProps) {
   const View = ACTIVITY_VIEWS[activity.content.kind];
-  return <View activity={activity} lang={lang} />;
+  return <View activity={activity} lang={lang} runUuid={runUuid} />;
 }
