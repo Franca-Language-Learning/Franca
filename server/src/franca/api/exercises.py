@@ -109,7 +109,9 @@ class AnswerFields(BaseModel):
         ge=0,
         le=3,
         description="The highest rung of the help ladder the learner opened, on any gap, before this answer. The device sends it, "
-        "because getHelp records nothing. Each card of the answer is graded by this rung: a right answer after step by step is Hard",
+        "because getHelp records nothing. Each card of the answer is graded by this rung, and in a lesson run by the higher of this "
+        "rung and the highest rung of the earlier answers to the activity in the run (submitAttempt). A right answer after step by "
+        "step is Hard",
     )
     steps: list[StepAnswer] = Field(default_factory=list, max_length=20, description="The answers given in step by step, in order")
     startedAt: Timestamp

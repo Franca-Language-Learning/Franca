@@ -36,10 +36,16 @@ export const LESSON_PAGE_ENGLISH = {
   // The rule card (story E15-004), while it is loading and when it cannot be loaded.
   "lesson.rule_card_loading": "Loading the rule card…",
   "lesson.rule_card_not_loaded": "The rule card could not be loaded. You can go on to the next activity, or reload the page to try again.",
+  // The button that closes the rule card opened from the answer of a typed activity (story E15-004).
+  "lesson.close_rule_card": "Close the rule card",
   "activity.typed": "Typed answer",
   "activity.choice": "Choose the answer",
   "activity.retrieval": "Recall the word",
   "activity.later": "Coming later",
+  // The typed answer (story E15-005).
+  "lesson.typed_no_run": "Your answer cannot be checked, because your place in the lesson is not saved. You can go on to the next activity.",
+  "lesson.typed_check_failed": "Your answer could not be checked. Try again in a moment.",
+  "lesson.typed_help_failed": "The help could not be loaded. Try again in a moment.",
 } as const;
 
 export type LessonPageKey = keyof typeof LESSON_PAGE_ENGLISH;

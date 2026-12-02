@@ -20,7 +20,7 @@ import { Cluster } from "../../components/layout";
 import { LessonPlayer, StepNav } from "../../components/lesson";
 import { lookUp, type MessageCatalogue, MessagesProvider, Text } from "../../components/messages";
 import { langTag } from "../../lang";
-import { ActivityView } from "./activities";
+import { ActivityView, NEEDS_ANSWER } from "./activities";
 import { deviceKind, flatten, type PlacedActivity, startIndex, stepElementKey, stepStates } from "./progress";
 import { retryLostConnections } from "./retry";
 import { lessonCatalogue, pageText } from "./text";
@@ -242,11 +242,19 @@ function LessonRunView({ lesson, run, startProblem, mode, language, lang }: Less
         onSelectStep={goToStep}
         onStop={stop}
         onContinue={goOn}
-        // The placeholders need no answer. The stories of the activities give this from the activity's state.
-        canContinue
+        // An activity that needs an answer is done when the answer is right or came after the answer rung. Without a
+        // run, answers cannot be checked, so the learner can go on.
+        canContinue={run === null || !NEEDS_ANSWER.has(current.activity.content.kind) || done.has(current.activity.id)}
       >
         <SaveStatus problem={saveProblem} />
-        <ActivityView key={current.activity.id} activity={current.activity} language={language} lang={lang} />
+        <ActivityView
+          key={current.activity.id}
+          activity={current.activity}
+          language={language}
+          lang={lang}
+          runUuid={run?.runUuid ?? null}
+          onDone={() => setDone((before) => new Set(before).add(current.activity.id))}
+        />
       </LessonPlayer>
       {/* The contract has no way back by one activity, so the button is after the player, and comes after Continue in
           the Tab order. A learner who has answered reaches Continue first. */}
