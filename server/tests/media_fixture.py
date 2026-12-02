@@ -14,7 +14,7 @@ Run as a script, it stores the video in the media store of the settings in the e
 version of fx, adding a pack and a version when there are none. It prints the video's SHA-256. Other files can be given
 as pairs of a path and a MIME type, and are stored with the video. Their SHA-256 values are printed after the video's,
 one on each line:  python tests/media_fixture.py picture.svg image/svg+xml
-The browser tests run it (client/e2e/media.spec.ts). They write the SVG and PDF files of story E01-026 themselves,
+The browser tests run it (client/e2e/media.spec.ts). They write the files of story E01-026 themselves,
 because the content guard refuses media files in the repository.
 """
 

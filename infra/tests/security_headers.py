@@ -69,13 +69,13 @@ STYLE_HASH = re.compile(r"'sha(256|384|512)-[A-Za-z0-9+/]+={0,2}'")
 PERMISSIONS = {"camera": "()", "geolocation": "()", "microphone": "(self)"}
 
 # The media policy (story E01-026). It has sandbox with no allow- flags, and default-src and frame-ancestors are 'none'.
-# Pictures, audio and video in a media file may come from Franca's origin, an SVG file may have pictures in data:
-# addresses, and its styles may be inline. Any other directive has to be 'none'.
+# An SVG file may have pictures in data: addresses, and its styles may be inline. Any other directive has to be 'none'.
+# 'self' is not allowed: a request from the sandbox has no session cookie (SameSite=Strict), so it would reach the
+# routes that need no session, and no media file.
 MEDIA_REQUIRED_DIRECTIVES = {"default-src": "'none'", "frame-ancestors": "'none'"}
 MEDIA_SOURCES = {
-    "img-src": {"'self'", "'none'", "data:"},
-    "media-src": {"'self'", "'none'"},
-    "style-src": {"'self'", "'none'", "'unsafe-inline'"},
+    "img-src": {"'none'", "data:"},
+    "style-src": {"'none'", "'unsafe-inline'"},
 }
 
 ONE_YEAR = 31_536_000
@@ -203,31 +203,54 @@ class MediaHeaders:
     when_content_type: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
-MEDIA_MATCHER = re.compile(r"^\t@media path (\S+)$", re.MULTILINE)
-HEADER_BLOCK = re.compile(r"^\theader @media \{\n(.*?)^\t\}$", re.MULTILINE | re.DOTALL)
-CONTENT_TYPE_MATCH = re.compile(r"^\s*match header Content-Type (\S+)$", re.MULTILINE)
-HEADER_LINE = re.compile(r'^\s*([A-Za-z][A-Za-z0-9-]*)\s+(?:"((?:[^"\\]|\\.)*)"|(\S+))\s*$', re.MULTILINE)
+# The lines of the (media_headers) snippet. The preview server of the browser tests knows the same lines
+# (client/build/security-headers.ts), and any other line is refused by both, so that the two cannot send different
+# headers.
+MEDIA_BLOCK_START = re.compile(r"^\theader (/\S*\*) \{$")
+CONTENT_TYPE_MATCH = re.compile(r"^\t\tmatch header Content-Type (\S+)$")
+HEADER_LINE = re.compile(r'^\t\t([A-Za-z][A-Za-z0-9-]*) (?:"((?:[^"\\]|\\.)*)"|(\S+))$')
 
 
 def media_headers(caddyfile: str) -> MediaHeaders:
-    """The headers that the (media_headers) snippet adds to the answers of the media route. The snippet has the named
-    matcher @media with one path, and header blocks for @media. A block with `match header Content-Type <type>` is
-    for answers with that Content-Type."""
-    text = snippet(caddyfile, "media_headers")
-    path = MEDIA_MATCHER.search(text)
-    if path is None:
-        raise ValueError("The (media_headers) snippet has no @media matcher with a path.")
+    """The headers that the (media_headers) snippet adds to the answers of the media route. The snippet has header
+    blocks for one path, each with defer as its first line. A block with `match header Content-Type <type>` is for
+    answers with that Content-Type. A line of another form is refused with a ValueError."""
+    paths: set[str] = set()
     always: dict[str, str] = {}
     by_type: dict[str, dict[str, str]] = {}
-    for block in HEADER_BLOCK.findall(text):
-        content_type = CONTENT_TYPE_MATCH.search(block)
-        lines = HEADER_LINE.findall(CONTENT_TYPE_MATCH.sub("", block))
-        headers = {name: quoted or bare for name, quoted, bare in lines}
-        if content_type is None:
-            always |= headers
+    block: list[str] | None = None
+    for line in snippet(caddyfile, "media_headers").splitlines()[1:-1]:
+        if not line.strip() or line.strip().startswith("#"):
+            continue
+        start = MEDIA_BLOCK_START.match(line)
+        if block is None and start is not None:
+            paths.add(start.group(1))
+            block = []
+        elif block is not None and line == "\t}":
+            content_type, headers = _media_block(block)
+            (always if content_type is None else by_type.setdefault(content_type, {})).update(headers)
+            block = None
+        elif block is not None:
+            block.append(line)
         else:
-            by_type.setdefault(content_type.group(1), {}).update(headers)
-    return MediaHeaders(path.group(1), always, by_type)
+            raise ValueError(f"The (media_headers) snippet has a line that is not known: {line.strip()}")
+    if len(paths) != 1:
+        raise ValueError(f"The header blocks of the (media_headers) snippet have different paths, or none: {sorted(paths)}")
+    return MediaHeaders(paths.pop(), always, by_type)
+
+
+def _media_block(lines: Sequence[str]) -> tuple[str | None, dict[str, str]]:
+    """The Content-Type of a header block of the (media_headers) snippet, or None, and its headers."""
+    if not lines or lines[0] != "\t\tdefer":
+        raise ValueError("A header block of the (media_headers) snippet is without defer as its first line.")
+    content_type = CONTENT_TYPE_MATCH.match(lines[1]) if len(lines) > 1 else None
+    headers = {}
+    for line in lines[2 if content_type else 1 :]:
+        header = HEADER_LINE.match(line)
+        if header is None:
+            raise ValueError(f"The (media_headers) snippet has a line that is not known: {line.strip()}")
+        headers[header.group(1)] = header.group(2) or header.group(3)
+    return (content_type.group(1) if content_type else None), headers
 
 
 def response_headers(response: str) -> dict[str, str]:

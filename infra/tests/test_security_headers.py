@@ -73,8 +73,9 @@ def test_both_sites_send_the_security_headers() -> None:
     franca = re.search(r"^\(franca\) \{\n(.*?)^\}", caddyfile, re.MULTILINE | re.DOTALL)
     assert franca, "the Caddyfile has no (franca) snippet"
     assert re.search(r"^\timport security_headers$", franca.group(1), re.MULTILINE)
-    # Error answers, such as a 502 from the proxy, are written by handle_errors, without the headers of the routes.
-    assert re.search(r"^\thandle_errors \{\n\t\timport security_headers\n", franca.group(1), re.MULTILINE)
+    # Error answers, such as a 502 from the proxy, are written by handle_errors, without the headers of the routes. The
+    # media headers are imported there too, so that an error on the media route has the media policy.
+    assert re.search(r"^\thandle_errors \{\n\t\timport security_headers\n\t\timport media_headers\n", franca.group(1), re.MULTILINE)
     sites = re.findall(r"^(?:https://\S+|:8080) \{\n.*?^\}", caddyfile, re.MULTILINE | re.DOTALL)
     assert len(sites) == 2
     for site in sites:
@@ -309,14 +310,35 @@ def test_main_returns_1_and_prints_the_problems(monkeypatch: pytest.MonkeyPatch,
 
 # --- The media headers (story E01-026)
 
-MEDIA_CSP = "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+MEDIA_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'"
 MEDIA_GOOD = {**GOOD, "content-security-policy": MEDIA_CSP}
+MEDIA_SNIPPET = [
+    "(media_headers) {",
+    "\t# A comment",
+    "\theader /api/v1/media/* {",
+    "\t\tdefer",
+    "\t\tContent-Security-Policy \"sandbox; default-src 'none'\"",
+    "\t}",
+    "\theader /api/v1/media/* {",
+    "\t\tdefer",
+    "\t\tmatch header Content-Type application/pdf",
+    "\t\tContent-Disposition attachment",
+    "\t}",
+    "}",
+]
 
 
 def with_media_csp(old: str, new: str) -> dict[str, str]:
     """The good media headers with one part of the media policy replaced."""
     assert old in MEDIA_CSP
     return {**MEDIA_GOOD, "content-security-policy": MEDIA_CSP.replace(old, new)}
+
+
+def media_snippet_with(old: str, new: str) -> str:
+    """The media snippet of the tests below with the first line that is old replaced."""
+    lines = list(MEDIA_SNIPPET)
+    lines[lines.index(old)] = new
+    return "\n".join(lines)
 
 
 def test_the_caddyfile_media_policy_passes_the_media_check() -> None:
@@ -334,22 +356,23 @@ def test_the_media_headers_are_for_the_media_route() -> None:
 
 
 def test_pdf_files_are_sent_as_downloads() -> None:
-    # The PDF viewer of Chromium does not open a PDF in a sandbox (docs/decisions/0012-media-sandbox.md).
+    # The PDF viewer of Chromium does not open a PDF in a sandbox (docs/decisions/0012-media-sandbox.md). There is no
+    # filename in the header, so no text from a pack is written into it.
     media = security_headers.media_headers(CADDYFILE.read_text())
 
     assert media.when_content_type == {"application/pdf": {"Content-Disposition": "attachment"}}
 
 
 def test_the_media_headers_are_imported_in_the_sites_and_not_in_a_handle_block() -> None:
-    # Caddy sorts a header directive with a path matcher before one without, and of two deferred header directives the
-    # first one writes its headers last. The media policy then replaces the general one. In a handle block, the media
-    # headers would be written first and the general policy would replace them.
+    # Caddy sorts a header directive with a path before one without, and of two deferred header directives the first one
+    # writes its headers last. The media policy then replaces the general one. In a handle block, the media headers would
+    # be written first and the general policy would replace them.
     caddyfile = CADDYFILE.read_text()
     franca = re.search(r"^\(franca\) \{\n(.*?)^\}", caddyfile, re.MULTILINE | re.DOTALL)
     assert franca, "the Caddyfile has no (franca) snippet"
 
-    assert re.findall(r"^(\s*)import media_headers$", franca.group(1), re.MULTILINE) == ["\t"]
-    assert re.search(r"^\t@media path /api/v1/media/\*$", security_headers.snippet(caddyfile, "media_headers"), re.MULTILINE)
+    assert re.findall(r"^(\s*)import media_headers$", franca.group(1), re.MULTILINE) == ["\t", "\t\t"]
+    assert re.search(r"^\timport security_headers\n\timport media_headers$", franca.group(1), re.MULTILINE)
 
 
 def test_the_good_media_headers_have_no_problem() -> None:
@@ -361,6 +384,7 @@ def test_the_general_policy_is_a_problem_for_media() -> None:
         "Content-Security-Policy: sandbox is missing, so a media file that is opened on its own runs on Franca's origin.",
         "Content-Security-Policy: default-src is not 'none' but 'self'.",
         "Content-Security-Policy: script-src is not 'none' but 'self'.",
+        "Content-Security-Policy: style-src allows 'self'.",
         "Content-Security-Policy: connect-src is not 'none' but 'self'.",
         "Content-Security-Policy: form-action is not 'none' but 'self'.",
         "Content-Security-Policy: require-trusted-types-for is not 'none' but 'script'.",
@@ -379,15 +403,18 @@ def test_a_sandbox_that_allows_anything_is_a_problem(flag: str) -> None:
     [
         ("default-src 'none'", "default-src 'self'", "default-src is not 'none' but 'self'."),
         ("; frame-ancestors 'none'", "", "frame-ancestors is not 'none' but missing."),
-        ("media-src 'self'", "media-src 'self' https:", "media-src allows https:."),
-        ("img-src 'self' data:", "img-src 'self' data: blob:", "img-src allows blob:."),
+        # A request from the sandbox has no session cookie (SameSite=Strict), so 'self' would reach unauthenticated
+        # routes alone, and no media file.
+        ("img-src data:", "img-src 'self' data:", "img-src allows 'self'."),
+        ("img-src data:", "img-src data: blob:", "img-src allows blob:."),
+        ("img-src data:", "img-src data:; media-src 'self'", "media-src is not 'none' but 'self'."),
         (
             "style-src 'unsafe-inline'",
             "style-src 'unsafe-inline' https://styles.example.org",
             "style-src allows https://styles.example.org.",
         ),
-        ("media-src 'self'", "media-src 'self'; script-src 'self'", "script-src is not 'none' but 'self'."),
-        ("media-src 'self'", "media-src 'self'; connect-src 'self'", "connect-src is not 'none' but 'self'."),
+        ("img-src data:", "img-src data:; script-src 'self'", "script-src is not 'none' but 'self'."),
+        ("img-src data:", "img-src data:; connect-src 'self'", "connect-src is not 'none' but 'self'."),
     ],
 )
 def test_a_media_policy_that_allows_more_is_a_problem(old: str, new: str, problem: str) -> None:
@@ -401,25 +428,7 @@ def test_the_other_security_headers_are_checked_for_media_too() -> None:
 
 
 def test_media_headers_reads_the_media_snippet() -> None:
-    caddyfile = "\n".join(
-        [
-            "(media_headers) {",
-            "\t# A comment",
-            "\t@media path /api/v1/media/*",
-            "\theader @media {",
-            "\t\tdefer",
-            "\t\tContent-Security-Policy \"sandbox; default-src 'none'\"",
-            "\t}",
-            "\theader @media {",
-            "\t\tdefer",
-            "\t\tmatch header Content-Type application/pdf",
-            "\t\tContent-Disposition attachment",
-            "\t}",
-            "}",
-        ]
-    )
-
-    assert security_headers.media_headers(caddyfile) == security_headers.MediaHeaders(
+    assert security_headers.media_headers("\n".join(MEDIA_SNIPPET)) == security_headers.MediaHeaders(
         path="/api/v1/media/*",
         headers={"Content-Security-Policy": "sandbox; default-src 'none'"},
         when_content_type={"application/pdf": {"Content-Disposition": "attachment"}},
@@ -429,6 +438,24 @@ def test_media_headers_reads_the_media_snippet() -> None:
 def test_media_headers_needs_the_snippet() -> None:
     with pytest.raises(ValueError, match=r"no \(media_headers\) snippet"):
         security_headers.media_headers(":8080 {\n}\n")
+
+
+# The preview server of the browser tests reads the same snippet (client/build/security-headers.ts) and knows the same
+# lines. A line that neither reader knows would make Caddy and the preview server send different headers, so it stops
+# the check here, and the client's tests stop on it too.
+@pytest.mark.parametrize(
+    ("old", "new", "error"),
+    [
+        ("\t\tContent-Disposition attachment", "\t\tmatch status 404", r"line that is not known: match status 404"),
+        ("\t\tdefer", "\t\t# defer is left out", r"without defer as its first line"),
+        ("\theader /api/v1/media/* {", "\theader /api/v1/other/* {", r"different paths"),
+        ("\theader /api/v1/media/* {", "\theader @media {", r"line that is not known.*header @media"),
+        ("\t# A comment", "\t@media path /api/v1/media/*", r"line that is not known.*@media path"),
+    ],
+)
+def test_media_headers_refuses_a_line_that_it_does_not_know(old: str, new: str, error: str) -> None:
+    with pytest.raises(ValueError, match=error):
+        security_headers.media_headers(media_snippet_with(old, new))
 
 
 def test_main_checks_media_headers_with_the_media_option(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
