@@ -1,0 +1,89 @@
+/* The choice activity (story E15-006). There is no error colour: a wrong answer is a hint strip with an ochre edge, and
+   a right answer has an ink tick and the verdict word. */
+
+.choice-activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.choice-activity__prompt,
+.choice-activity__several,
+.choice-activity__verdict {
+  margin: 0;
+  max-width: var(--measure);
+  overflow-wrap: anywhere;
+}
+
+.choice-activity__options {
+  gap: var(--space-2xs);
+}
+
+.choice-activity__options .option__text {
+  font-family: var(--font-course);
+}
+
+.choice-activity__options .option__text:lang(en) {
+  font-family: var(--font-interface);
+}
+
+/* The verdict line takes no room until there is a verdict. */
+.choice-activity__verdict:not([data-verdict]) {
+  display: contents;
+}
+
+.choice-activity__verdict[data-verdict] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
+}
+
+.choice-activity__verdict[data-verdict="correct"] {
+  color: var(--feedback-correct-color);
+  font-weight: var(--feedback-correct-weight);
+}
+
+.choice-activity__verdict[data-verdict="wrong"],
+.choice-activity__verdict[data-verdict="answer_shown"] {
+  padding: var(--space-2xs) var(--space-xs);
+  border-inline-start: var(--surface-hint-edge);
+  background: var(--surface-hint);
+  color: var(--color-ink);
+}
+
+.choice-activity__check {
+  display: flex;
+}
+
+/* The result and the feedback of an option are on their own line, under the option and in line with its text. */
+.option__note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  flex-basis: 100%;
+  padding-inline-start: calc(1.25rem + var(--space-2xs));
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+}
+
+.option[data-state="right"] .option__result {
+  color: var(--feedback-correct-color);
+  font-weight: var(--feedback-correct-weight);
+}
+
+.option[data-state="not-right"] .option__note {
+  border-inline-start: var(--surface-hint-edge);
+  padding-inline-start: var(--space-xs);
+  margin-inline-start: calc(1.25rem + var(--space-2xs));
+}
+
+.option__feedback {
+  color: var(--color-ink);
+}
+
+/* The answer in a read-only group cannot be changed, so its options do not look pressable. */
+.choice-activity__options[data-readonly] .choice__control {
+  cursor: default;
+}

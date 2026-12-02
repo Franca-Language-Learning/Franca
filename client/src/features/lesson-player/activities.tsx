@@ -10,6 +10,7 @@ import type { LessonActivity } from "../../api/client";
 import { useControlLabel } from "../../components/controls";
 import { ContentText } from "../../components/en-marks";
 import { Text } from "../../components/messages";
+import { ChoiceView } from "./ChoiceView";
 import { pageText } from "./text";
 
 export type ActivityKind = LessonActivity["content"]["kind"];
@@ -18,6 +19,8 @@ export interface ActivityViewProps {
   activity: LessonActivity;
   /** The lang attribute of the course language. */
   lang: string;
+  /** The UUID of the lesson run, or null when the run could not be started. */
+  runUuid: string | null;
 }
 
 /** The activity's name as its heading, with its EN mark beside it. */
@@ -58,18 +61,28 @@ function Placeholder({ activity, lang }: ActivityViewProps) {
   );
 }
 
+/** The choice activity (story E15-006) under the activity's name. */
+function Choice(props: ActivityViewProps) {
+  return (
+    <div className="activity">
+      <ActivityHeading kind="choice" />
+      <ChoiceView {...props} />
+    </div>
+  );
+}
+
 /** The view of each kind of activity content. */
 export const ACTIVITY_VIEWS: Readonly<Record<ActivityKind, ComponentType<ActivityViewProps>>> = {
   media: Placeholder,
   rule_card: Placeholder,
   typed: Placeholder,
-  choice: Placeholder,
+  choice: Choice,
   retrieval: Placeholder,
   later: Placeholder,
 };
 
 /** The view of the activity, by the kind of its content. */
-export function ActivityView({ activity, lang }: ActivityViewProps) {
-  const View = ACTIVITY_VIEWS[activity.content.kind];
-  return <View activity={activity} lang={lang} />;
+export function ActivityView(props: ActivityViewProps) {
+  const View = ACTIVITY_VIEWS[props.activity.content.kind];
+  return <View {...props} />;
 }

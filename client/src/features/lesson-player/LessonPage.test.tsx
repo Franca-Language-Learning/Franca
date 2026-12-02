@@ -135,18 +135,22 @@ describe("the lesson player", () => {
     expect(stepHeading()).toHaveFocus();
   });
 
-  it("shows a placeholder for each kind of activity, with its instruction and no hidden item keys", async () => {
+  it("shows each kind of activity under its name, a placeholder where it is not built, and no hidden item keys", async () => {
     const user = userEvent.setup();
     await openLesson();
     await user.click(screen.getByRole("link", { name: "Input (done)" }));
     const names: string[] = [];
+    const placeholders: string[] = [];
     for (let activity = 1; activity <= 6; activity += 1) {
       names.push(screen.getByRole("heading", { level: 3 }).textContent ?? "");
-      expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
+      if (screen.queryByText("This activity is not in Franca yet. You can go on to the next one.")) placeholders.push(names.at(-1)!);
       expect(document.body.textContent).not.toMatch(/fx:recall:/);
       await user.click(screen.getByRole("button", { name: "Continue" }));
     }
     expect(names).toEqual(["Watch and listen", "Rule card", "Typed answer", "Choose the answer", "Recall the word", "Coming later"]);
+    // The choice activity is built (story E15-006, ChoiceView.test.tsx).
+    expect(placeholders).not.toContain("Choose the answer");
+    expect(placeholders).toContain("Coming later");
   });
 
   it("shows the instruction in the course language with its EN mark", async () => {

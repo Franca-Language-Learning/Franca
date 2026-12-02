@@ -37,6 +37,11 @@ export const LESSON_PAGE_ENGLISH = {
   "activity.choice": "Choose the answer",
   "activity.retrieval": "Recall the word",
   "activity.later": "Coming later",
+  // The choice activity (story E15-006). The answer is checked by the server, so it cannot be checked without a run.
+  "choice.no_run": "Your answer cannot be checked and the help cannot be opened, because your place in the lesson is not being saved. You can go on to the next activity.",
+  "choice.check_failed": "Your answer could not be checked. Try again.",
+  "choice.help_failed": "The help could not be loaded. Try again.",
+  "choice.not_marked": "Your answer is saved. This activity is not marked.",
 } as const;
 
 export type LessonPageKey = keyof typeof LESSON_PAGE_ENGLISH;

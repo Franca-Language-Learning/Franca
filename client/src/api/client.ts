@@ -342,3 +342,27 @@ export async function completeActivity(runUuid: string, activityId: string, done
   });
   if (!response.ok) throw failure(response, error);
 }
+
+// --- Answers and the help ladder in a lesson run (stories E07-001, E07-008 and E15-006)
+
+export type AttemptIn = components["schemas"]["AttemptIn"];
+export type AttemptResult = components["schemas"]["AttemptResult"];
+export type Help = components["schemas"]["Help"];
+
+/** Saves an answer in the run and checks it. An answer sent again with the same attemptUuid gives the same result. */
+export async function submitAttempt(runUuid: string, attempt: AttemptIn): Promise<AttemptResult> {
+  const { data, error, response } = await api.POST("/api/v1/lesson-runs/{runUuid}/attempts", { params: { path: { runUuid } }, body: attempt });
+  if (!data) throw failure(response, error);
+  // openapi-fetch reads the two-number span of a remark (prefixItems) as number[], and the schema type has it as a pair.
+  return data as AttemptResult;
+}
+
+/** One rung of the help ladder for a gap of an activity. A choice has its help as gap 0. Nothing is saved. */
+export async function getHelp(runUuid: string, activityId: string, rung: 1 | 2 | 3, slot = 0, signal?: AbortSignal): Promise<Help> {
+  const { data, error, response } = await api.GET("/api/v1/lesson-runs/{runUuid}/activities/{activityId}/help/{rung}", {
+    params: { path: { runUuid, activityId, rung }, query: { slot } },
+    signal,
+  });
+  if (!data) throw failure(response, error);
+  return data;
+}

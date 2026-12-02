@@ -34,6 +34,8 @@ const LIBRARY: readonly (keyof Components)[] = [
   "Panel",
   "LessonPlayer",
   "StepNav",
+  "ChoiceActivity",
+  "HelpLadder",
 ];
 
 describe("the component library in Storybook", () => {
