@@ -1,0 +1,167 @@
+/*
+ * The lesson player and its step navigation (story E15-001), from the design tokens in src/theme/tokens.css. Lines and
+ * edges are in logical properties, so that they follow the direction of the text. Text containers have no fixed
+ * height, and the step navigation wraps, so the player reflows at 320 CSS pixels.
+ */
+
+.lesson-player {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-m);
+  min-width: 0;
+  max-inline-size: 48rem;
+}
+
+.lesson-player__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-s);
+}
+
+.lesson-player__title {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.lesson-player__mode {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.lesson-player__activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+}
+
+.lesson-player__step-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
+}
+
+.lesson-player__step {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-l);
+}
+
+.lesson-player__content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* --- The progress through the activities: the text, and one segment for each activity. */
+
+.lesson-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
+.lesson-progress__text {
+  color: var(--color-muted);
+  font-size: var(--text-s);
+}
+
+.lesson-progress__bar {
+  display: flex;
+  gap: var(--space-3xs);
+}
+
+.lesson-progress__segment {
+  flex: 1;
+  min-inline-size: 0.25rem;
+  block-size: 0.375rem;
+  box-sizing: border-box;
+  border: var(--line-width) solid var(--color-line);
+  border-radius: var(--radius-s);
+  transition: background-color 150ms ease-out;
+}
+
+.lesson-progress__segment[data-state="before"],
+.lesson-progress__segment[data-state="current"] {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+}
+
+/* --- The step navigation */
+
+.step-nav__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-end: var(--line-width) solid var(--color-line);
+}
+
+.step-nav__item {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* The edge under each link is transparent, so that the current step's edge does not change the height of its row. */
+.step-nav__link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  box-sizing: border-box;
+  min-block-size: 2.75rem;
+  min-width: 0;
+  padding-block: var(--space-2xs);
+  border-block-end: var(--edge-width) solid transparent;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.step-nav__link[data-hovered] .control-label {
+  text-decoration: var(--underline-link);
+  text-underline-offset: var(--underline-offset);
+}
+
+.step-nav__item[data-state="current"] .step-nav__link {
+  border-block-end-color: var(--color-ink);
+  font-weight: var(--font-weight-verdict);
+}
+
+/* A tick in front of a done step. The empty text after the slash keeps it out of the accessible name: screen readers
+ * get the word "done" from the hidden text in the link. */
+.step-nav__item[data-state="done"] .step-nav__link::before {
+  content: "\2713" / "";
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lesson-progress__segment {
+    transition: none;
+  }
+}
+
+/* In forced colours, background colours become Canvas, and a transparent edge is drawn. The filled segments and the
+ * current step's edge are given system colours, and the other edges the colour of the background. */
+@media (forced-colors: active) {
+  .lesson-progress__segment {
+    border-color: CanvasText;
+  }
+
+  .lesson-progress__segment[data-state="before"],
+  .lesson-progress__segment[data-state="current"] {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .step-nav__link {
+    border-block-end-color: Canvas;
+  }
+
+  .step-nav__item[data-state="current"] .step-nav__link {
+    border-block-end-color: Highlight;
+  }
+}

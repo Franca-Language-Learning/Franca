@@ -223,3 +223,57 @@ export async function withdrawInvitation(invitationId: number): Promise<void> {
   const { error, response } = await api.DELETE("/api/v1/invitations/{invitationId}", { params: { path: { invitationId } } });
   if (!response.ok) throw failure(response, error);
 }
+
+// --- The lesson player (story E15-001)
+
+export type Lesson = components["schemas"]["Lesson"];
+export type LessonActivity = components["schemas"]["Activity"];
+export type LessonRun = components["schemas"]["LessonRun"];
+export type LessonRunStart = components["schemas"]["LessonRunStart"];
+export type InterfaceText = components["schemas"]["InterfaceText"];
+export type Preferences = components["schemas"]["Preferences"];
+
+/** True when the server has the route in its contract but does not have it built yet (501, decision record 0004). */
+export function isNotBuiltYet(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 501;
+}
+
+/** A lesson and its activities, step by step, from the active pack version. */
+export async function getLesson(language: string, lessonKey: string, signal?: AbortSignal): Promise<Lesson> {
+  const { data, error, response } = await api.GET("/api/v1/courses/{language}/lessons/{lessonKey}", { params: { path: { language, lessonKey } }, signal });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
+/** The pack's names for interface elements and its messages in the course language (story E13-011). */
+export async function getInterfaceText(language: string, signal?: AbortSignal): Promise<InterfaceText> {
+  const { data, error, response } = await api.GET("/api/v1/courses/{language}/interface-text", { params: { path: { language } }, signal });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
+/** The learner's display preferences, such as the EN mark setting and the header switch. */
+export async function getPreferences(signal?: AbortSignal): Promise<Preferences> {
+  const { data, error, response } = await api.GET("/api/v1/me/preferences", { signal });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
+/** Starts a run of the lesson, or picks up the learner's unfinished run of it (story E06-001). */
+export async function startLessonRun(language: string, lessonKey: string, start: LessonRunStart): Promise<LessonRun> {
+  const { data, error, response } = await api.POST("/api/v1/courses/{language}/lessons/{lessonKey}/runs", {
+    params: { path: { language, lessonKey } },
+    body: start,
+  });
+  if (!data) throw failure(response, error);
+  return data;
+}
+
+/** Marks an activity of a run done. Marking it again changes nothing. */
+export async function completeActivity(runUuid: string, activityId: string, doneAt: string): Promise<void> {
+  const { error, response } = await api.PUT("/api/v1/lesson-runs/{runUuid}/activities/{activityId}/done", {
+    params: { path: { runUuid, activityId } },
+    body: { doneAt },
+  });
+  if (!response.ok) throw failure(response, error);
+}
