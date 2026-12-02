@@ -187,3 +187,74 @@ def test_the_resource_use_of_each_container_is_read_from_its_control_group(tmp_p
         "resources: caddy used at most 20 MiB of memory and 3 processes",
         "resources: gone was not measured (no control group found)",
     ]
+
+
+def fake_docker(folder: Path, image_present: bool, pull_failures: int, message: str) -> str:
+    """A stand-in for docker. `image inspect` succeeds when image_present is true. `pull` prints message and fails the
+    first pull_failures times, and then succeeds. Each call is written to the file calls next to it."""
+    script = folder / "docker"
+    script.write_text(
+        f"""#!/usr/bin/env bash
+echo "$*" >> "{folder}/calls"
+if [[ "$1 $2" == "image inspect" ]]; then {"exit 0" if image_present else "exit 1"}; fi
+pulls=$(( $(grep -c '^pull ' "{folder}/calls") ))
+if [[ "$pulls" -le {pull_failures} ]]; then echo {message!r} >&2; exit 1; fi
+echo "sha256:0123"
+""",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return str(script)
+
+
+def calls(folder: Path) -> list[str]:
+    return (folder / "calls").read_text(encoding="utf-8").splitlines()
+
+
+def test_an_image_that_is_on_this_machine_is_not_pulled(tmp_path: Path) -> None:
+    docker = fake_docker(tmp_path, image_present=True, pull_failures=0, message="")
+
+    rehearsal.pull_if_missing("example/proxy:1@sha256:" + "a" * 64, docker=docker)
+
+    assert calls(tmp_path) == ["image inspect example/proxy:1@sha256:" + "a" * 64]
+
+
+def test_a_missing_image_is_pulled_again_after_toomanyrequests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("REGISTRY_RETRY_DELAYS", "0 0 0")
+    docker = fake_docker(
+        tmp_path, image_present=False, pull_failures=1, message="Error response from daemon: toomanyrequests: retry-after: 1ms"
+    )
+
+    rehearsal.pull_if_missing("example/proxy:1", docker=docker)
+
+    assert [call for call in calls(tmp_path) if call.startswith("pull ")] == ["pull --quiet example/proxy:1"] * 2
+    printed = capfd.readouterr()
+    assert "toomanyrequests" in printed.out
+    assert "registry-retry:" in printed.err
+
+
+def test_a_pull_that_fails_for_another_reason_ends_the_rehearsal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REGISTRY_RETRY_DELAYS", "0 0 0")
+    docker = fake_docker(tmp_path, image_present=False, pull_failures=1, message="Error response from daemon: manifest unknown")
+
+    with pytest.raises(SystemExit, match="Could not pull example/proxy:1"):
+        rehearsal.pull_if_missing("example/proxy:1", docker=docker)
+
+    assert [call for call in calls(tmp_path) if call.startswith("pull ")] == ["pull --quiet example/proxy:1"]
+
+
+def test_the_image_of_a_service_is_read_from_the_compose_configuration(tmp_path: Path) -> None:
+    compose = tmp_path / "compose"
+    compose.write_text(
+        f"""#!/usr/bin/env bash
+echo "$*" > "{tmp_path}/arguments"
+echo '{{"services": {{"socket-proxy": {{"image": "example/proxy:1@sha256:{"b" * 64}"}}, "app": {{"image": "franca/app:1"}}}}}}'
+""",
+        encoding="utf-8",
+    )
+    compose.chmod(0o755)
+
+    assert rehearsal.service_image([str(compose), "--profile", "updates"], "socket-proxy") == "example/proxy:1@sha256:" + "b" * 64
+    assert (tmp_path / "arguments").read_text(encoding="utf-8").split() == ["--profile", "updates", "config", "--format", "json"]
