@@ -277,10 +277,12 @@ components:
           title: Choices
           type: array
         helpRung:
-          description: 'The highest rung of the help ladder the learner opened, on
+          description: The highest rung of the help ladder the learner opened, on
             any gap, before this answer. The device sends it, because getHelp records
-            nothing. Each card of the answer is graded by this rung: a right answer
-            after step by step is Hard'
+            nothing. Each card of the answer is graded by this rung, and in a lesson
+            run by the higher of this rung and the highest rung of the earlier answers
+            to the activity in the run (submitAttempt). A right answer after step
+            by step is Hard
           maximum: 3.0
           minimum: 0.0
           title: Helprung
@@ -2768,10 +2770,12 @@ components:
           title: Exercisekey
           type: string
         helpRung:
-          description: 'The highest rung of the help ladder the learner opened, on
+          description: The highest rung of the help ladder the learner opened, on
             any gap, before this answer. The device sends it, because getHelp records
-            nothing. Each card of the answer is graded by this rung: a right answer
-            after step by step is Hard'
+            nothing. Each card of the answer is graded by this rung, and in a lesson
+            run by the higher of this rung and the highest rung of the earlier answers
+            to the activity in the run (submitAttempt). A right answer after step
+            by step is Hard
           maximum: 3.0
           minimum: 0.0
           title: Helprung
@@ -5543,9 +5547,15 @@ paths:
         and makes or schedules the
 
         review cards of the activity''s production targets (memory_card, memory_review_log).
-        Each card of the answer is
+        The help rung does not go
 
-        graded by the help rung. An answer to a card that is due, or to a card made
+        down within a run: the answer is saved with the higher of the rung the device
+        sends and the highest rung of the
+
+        answers to the same activity in the run that were given before it (by answeredAt),
+        and each card of the answer
+
+        is graded by that rung. An answer to a card that is due, or to a card made
         by this answer, changes its schedule.
 
         In a redo or a preview, an answer to a card that is not due changes it only
@@ -5561,7 +5571,7 @@ paths:
         another learner, or that was saved with different content, is answered with
         409 and no content. Stories
 
-        E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003.'
+        E07-001, E07-002, E07-008, E07-011, E06-001, E05-001 and E05-003.'
       operationId: submitAttempt
       parameters:
       - description: The UUID of the lesson run, made by the device that started it
