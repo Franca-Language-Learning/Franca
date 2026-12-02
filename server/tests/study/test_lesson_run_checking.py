@@ -1,18 +1,21 @@
 """Story E06-012: lesson runs use the learner's tolerance and the item's other forms.
 
 User story: as a learner, I want my typo and accent setting, and the other forms of a word, used when my lesson answers
-are checked, so that the verdict follows my choice and catches a wrong form.
+are checked, so that typos are marked as I chose and a wrong form of a word is not marked almost right.
 
 Acceptance criteria and the tests that show them:
 
 - submitAttempt passes the learner's identity_preferences.typo_tolerance and the item's other forms to check_answer:
   test_a_typo_and_an_accent_slip_are_marked_by_the_learners_tolerance, for each tolerance value,
   test_a_learner_with_no_preferences_has_the_default_tolerance, and
-  test_the_verdict_in_the_run_follows_the_learners_tolerance.
+  test_the_verdict_in_the_run_is_marked_with_the_learners_tolerance.
 - A typed answer timed under a stated minimum is graded as having no known time:
   test_an_answer_quicker_than_a_person_can_type_is_graded_good, with the rule tests in tests/memory/test_grading.py.
 - A typo that makes another form: test_a_typo_that_makes_another_form_of_an_item_is_wrong, with
   test_the_same_typo_is_almost_when_it_makes_no_form_of_an_item as its control.
+- An answer sent again gets the same result after the learner changes the setting (the promise of submitAttempt):
+  test_an_answer_sent_again_after_the_learner_changes_the_setting_gives_the_same_result and
+  test_the_run_keeps_the_saved_verdict_after_the_learner_changes_the_setting.
 
 The gap of fill-gap in the fixture lesson has the accepted answer "fixture answer". "fixture answr" has a typo and
 "fixture ánswer" has an accent slip. The activity uses the noun zakje, and a form "answers" is added to zakje in the
@@ -49,10 +52,18 @@ class Learner:
     client: FrancaTestClient
     learner_id: int
 
-    def answer(self, text: str, *, started_at: str = "2026-12-01T09:07:00.000Z", answered_at: str = "2026-12-01T09:07:12.000Z") -> Any:
-        """Answers the gap of fill-gap with text, with no help, and returns the result."""
+    def answer(
+        self,
+        text: str,
+        *,
+        attempt_uuid: str | None = None,
+        started_at: str = "2026-12-01T09:07:00.000Z",
+        answered_at: str = "2026-12-01T09:07:12.000Z",
+    ) -> Any:
+        """Answers the gap of fill-gap with text, with no help, and returns the result. With attempt_uuid, the answer
+        has that UUID, so that it can be sent again."""
         body = {
-            "attemptUuid": str(uuid.uuid4()),
+            "attemptUuid": attempt_uuid or str(uuid.uuid4()),
             "activityId": "fill-gap",
             "answers": [{"slot": 0, "text": text}],
             "inputMode": "typed",
@@ -73,7 +84,10 @@ class Learner:
 def choose_tolerance(engine: Engine, learner_id: int, tolerance: str) -> None:
     with engine.begin() as connection:
         connection.execute(
-            text("INSERT INTO identity_preferences (learner_id, typo_tolerance, updated_at) VALUES (:learner, :tolerance, :at)"),
+            text(
+                "INSERT INTO identity_preferences (learner_id, typo_tolerance, updated_at) VALUES (:learner, :tolerance, :at) "
+                "ON CONFLICT (learner_id) DO UPDATE SET typo_tolerance = excluded.typo_tolerance"
+            ),
             {"learner": learner_id, "tolerance": tolerance, "at": "2026-12-01T08:00:00.000Z"},
         )
 
@@ -155,9 +169,42 @@ def test_an_almost_answer_counts_as_right_and_a_wrong_one_does_not(
 
 
 @pytest.mark.parametrize(("tolerance", "verdict"), [("strict", "wrong"), ("lenient", "correct")])
-def test_the_verdict_in_the_run_follows_the_learners_tolerance(make_learner: Callable[..., Learner], tolerance: str, verdict: str) -> None:
+def test_the_verdict_in_the_run_is_marked_with_the_learners_tolerance(
+    make_learner: Callable[..., Learner], tolerance: str, verdict: str
+) -> None:
     learner = make_learner(tolerance)
     learner.answer(TYPO)
+
+    run = learner.client.get(f"/api/v1/lesson-runs/{RUN}").json()
+
+    assert {state["activityId"]: state["verdict"] for state in run["activities"]}["fill-gap"] == verdict
+
+
+# --- an answer that was saved before
+
+
+@pytest.mark.parametrize(("first", "then", "verdict"), [("lenient", "strict", "correct"), ("strict", "lenient", "wrong")])
+def test_an_answer_sent_again_after_the_learner_changes_the_setting_gives_the_same_result(
+    make_learner: Callable[..., Learner], engine: Engine, first: str, then: str, verdict: str
+) -> None:
+    learner = make_learner(first)
+    attempt = str(uuid.uuid4())
+    result = learner.answer(TYPO, attempt_uuid=attempt)
+    choose_tolerance(engine, learner.learner_id, then)
+
+    again = learner.answer(TYPO, attempt_uuid=attempt)
+
+    assert result["verdict"] == verdict
+    assert again == result
+
+
+@pytest.mark.parametrize(("first", "then", "verdict"), [("lenient", "strict", "correct"), ("strict", "lenient", "wrong")])
+def test_the_run_keeps_the_saved_verdict_after_the_learner_changes_the_setting(
+    make_learner: Callable[..., Learner], engine: Engine, first: str, then: str, verdict: str
+) -> None:
+    learner = make_learner(first)
+    learner.answer(TYPO)
+    choose_tolerance(engine, learner.learner_id, then)
 
     run = learner.client.get(f"/api/v1/lesson-runs/{RUN}").json()
 

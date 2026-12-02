@@ -166,8 +166,8 @@ def test_an_inferred_grade_is_accepted_by_the_scheduler(connection: Connection) 
 # --- Property tests of the time threshold -------------------------------------------------------------------------
 
 # Times a person can type in. A time under FASTEST_TYPED_ANSWER_MS is graded as no time, which has its own tests.
-LATENCIES = st.integers(min_value=300, max_value=600_000)
-TOO_QUICK = st.integers(min_value=0, max_value=299)
+LATENCIES = st.integers(min_value=memory.FASTEST_TYPED_ANSWER_MS, max_value=600_000)
+TOO_QUICK = st.integers(min_value=0, max_value=memory.FASTEST_TYPED_ANSWER_MS - 1)
 USUAL_TIMES = st.one_of(
     st.integers(min_value=0, max_value=120_000).map(float), st.integers(min_value=1, max_value=240_000).map(lambda n: n / 2)
 )
@@ -385,7 +385,11 @@ def test_the_usual_time_is_the_median_of_the_latest_fifty_right_first_time_attem
         history = History(savepoints)
         for correct, help_rung, latency in attempts:
             history.attempt(latency, correct=correct, help_rung=help_rung)
-        counted = [latency for correct, rung, latency in attempts if correct and rung == 0 and latency is not None and latency >= 300][-50:]
+        counted = [
+            latency
+            for correct, rung, latency in attempts
+            if correct and rung == 0 and latency is not None and latency >= memory.FASTEST_TYPED_ANSWER_MS
+        ][-50:]
 
         expected = statistics.median(counted) if len(counted) >= 10 else 15_000
         assert history.usual() == expected

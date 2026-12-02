@@ -11,17 +11,19 @@ one the pack builder uses for its answer tests. It gives a verdict for each gap 
 result is empty until story E07-002. The checker is given the learner's typo and accent setting
 (identity_preferences.typo_tolerance, read with franca.identity) and the other forms of the words and chunks that the
 activity uses (Course.other_forms in franca.catalogue), so that a typo that makes another form is wrong (story
-E06-012). An answer that is marked again, such as the last answer to an activity in the state of a run, is marked
-with the setting the learner has now.
+E06-012).
 
 The grade of each card is inferred by franca.memory (story E05-003) and the card is scheduled by franca.memory (story
 E05-002), which writes the row of memory_review_log when the schedule is changed. For an answer that is sent again, the
-result is worked out again from what was saved. The verdicts come from the saved response, and each card's grade and
-due time come from the review log as it was when the answer was given.
+result is worked out again from what was saved, so that it is the same result, even when the learner has changed their
+typo and accent setting since. The verdict of the answer is study_attempt.is_correct, the gaps are marked again from
+the saved response (Marker.mark_again), and each card's grade and due time come from the review log as it was when the
+answer was given. In the state of a run, the verdict of the last answer to an activity is study_attempt.is_correct
+(saved_verdict).
 """
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
 from typing import Any, Literal, cast
@@ -71,6 +73,13 @@ class SavedResponse(BaseModel):
     answers: list[SlotAnswer] = Field(default_factory=list)
     choices: list[OptionNo] = Field(default_factory=list)
     steps: list[StepAnswer] = Field(default_factory=list)
+
+
+def saved_verdict(is_correct: bool | None) -> Verdict:
+    """The verdict of an answer that was saved before, from study_attempt.is_correct (the reverse of Marked.is_correct)."""
+    if is_correct is None:
+        return "not_checked"
+    return "correct" if is_correct else "wrong"
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +207,22 @@ class Marker:
     ) -> Marker:
         """The marker for the answers of the run's learner."""
         return cls(lesson, run.variety_id, identity.typo_tolerance(connection, run.learner_id), checker, signer, now)
+
+    def mark_again(self, activity_id: str, saved: study.SavedAttempt, targets: list[CardTarget]) -> Marked:
+        """The marks of an answer that was saved before, with the verdict it was saved with (study_attempt.is_correct).
+
+        The answer is marked with the learner's setting. When that gives another verdict, as it can when the learner
+        has changed the setting since, the answer is marked with lenient if it was saved as right, or with strict if it
+        was saved as wrong. Each setting accepts the answers that a stricter setting accepts, so this gives the saved
+        verdict, and the gaps get the verdicts they had when the answer was right or has one gap. For a wrong answer
+        with several gaps, a gap that was almost can be wrong now, or the other way round, because the setting that was
+        used is not saved with the attempt."""
+        response = SavedResponse.model_validate_json(saved.given.response)
+        marked = self.mark(activity_id, response, saved.given.help_rung, targets)
+        if marked.is_correct == saved.is_correct:
+            return marked
+        tolerance: checking.Tolerance = "lenient" if saved.is_correct else "strict"
+        return replace(self, tolerance=tolerance).mark(activity_id, response, saved.given.help_rung, targets)
 
     def mark(self, activity_id: str, response: SavedResponse, help_rung: int, targets: list[CardTarget]) -> Marked:
         """The marks of an answer. An answer that does not fit the activity, such as a gap the activity does not have

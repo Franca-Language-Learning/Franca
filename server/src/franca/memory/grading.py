@@ -32,7 +32,7 @@ The lead session decided the following points on 1 December 2026, where the desi
   otherwise, so an answer at exactly the threshold is Easy. An answer with no time is Good.
 - A time under FASTEST_TYPED_ANSWER_MS is treated as no time, so a right answer with no help and such a time is Good
   (story E06-012). Such a time is not used for the usual time either. An answer that took more than 10 minutes is kept
-  with no time by franca.study (MAX_LATENCY), so both ends are treated in the same way.
+  with no time by franca.study (MAX_LATENCY).
 - The grade is inferred from is_correct alone. Whether an answer the checker calls "almost" counts as right is the
   answer checker's decision.
 - Apart from step by step, grades are inferred for typed answers. For a tapped, spoken or handwritten answer at rung
@@ -68,7 +68,7 @@ FASTEST_TYPED_ANSWER_MS: Final = 300
 
 A person's simple reaction time, the time to press one key when a light comes on, is about 200 to 250 ms. A typed
 answer takes longer, because the learner has to read the prompt and type the answer before pressing Enter. A time under
-300 ms comes from a fault, for example a device clock that jumped, and it says nothing about how quickly the learner
+300 ms comes from a fault, for example a device clock that jumped, and is no measure of how quickly the learner
 remembered the answer."""
 
 HELP_RUNGS: Final = range(4)

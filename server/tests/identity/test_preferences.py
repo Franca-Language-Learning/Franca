@@ -15,6 +15,12 @@ def test_a_learner_with_no_preferences_has_the_default_tolerance(connection: Con
     assert identity.typo_tolerance(connection, learner.learner_id) == checking.DEFAULT_TOLERANCE == "accents_strict"
 
 
+def test_the_default_tolerance_is_the_default_of_the_column(connection: Connection) -> None:
+    defaults = {row.name: row.dflt_value for row in connection.execute(text("PRAGMA table_info(identity_preferences)"))}
+
+    assert defaults["typo_tolerance"] == f"'{checking.DEFAULT_TOLERANCE}'"
+
+
 @pytest.mark.parametrize("tolerance", ["strict", "accents_strict", "lenient"])
 def test_the_tolerance_is_the_one_the_learner_chose(connection: Connection, tolerance: str) -> None:
     learner = sign_in(connection)

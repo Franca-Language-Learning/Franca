@@ -51,6 +51,7 @@ from franca.api.lesson_runs import (
     open_run_lesson,
     refuse,
     replayed_cards,
+    saved_verdict,
     schedule_cards,
 )
 from franca.api.media_links import MediaLinks, media_links
@@ -275,9 +276,9 @@ def learners_run(db: Db, run_uuid: str, learner_id: int) -> study.LessonRun:
     return run
 
 
-def run_state(db: Db, run: study.LessonRun, lesson: RunLesson, marker: Marker, *, resumed: bool) -> LessonRun:
+def run_state(db: Db, run: study.LessonRun, lesson: RunLesson, *, resumed: bool) -> LessonRun:
     """The run with the state of each activity the learner has started, in the order the player shows them. The
-    verdict of the last answer to an activity is worked out again from the saved response."""
+    verdict of the last answer to an activity is the one it was saved with."""
     done = study.done_activities(db, run.session_id)
     last = study.last_attempts(db, run.session_id)
     states = []
@@ -286,10 +287,7 @@ def run_state(db: Db, run: study.LessonRun, lesson: RunLesson, marker: Marker, *
         attempt = last.get(activity_item_id)
         if attempt is None and activity_item_id not in done:
             continue
-        verdict = None
-        if attempt is not None:
-            response = SavedResponse.model_validate_json(attempt.given.response)
-            verdict = marker.mark(activity_id, response, attempt.given.help_rung, []).verdict
+        verdict = saved_verdict(attempt.is_correct) if attempt is not None else None
         states.append(
             ActivityState(
                 activityId=activity_id,
@@ -336,7 +334,6 @@ def lesson_router() -> APIRouter:
         db: Db,
         signer: Signer,
         keys: Keys,
-        checker: Checker,
         response: Response,
     ) -> LessonRun | Response:
         """Starts a run of the lesson (201), or picks up the learner's unfinished run of it (200), so that the learner
@@ -376,7 +373,7 @@ def lesson_router() -> APIRouter:
             resumed = start.outcome == "resumed"
             if resumed:
                 response.status_code = status.HTTP_200_OK
-            return run_state(db, start.run, lesson, Marker.for_run(db, lesson, start.run, checker, signer, now), resumed=resumed)
+            return run_state(db, start.run, lesson, resumed=resumed)
 
     @router.get(
         "/lesson-runs/{runUuid}",
@@ -385,13 +382,13 @@ def lesson_router() -> APIRouter:
         response_model=LessonRun,
         responses=RUN_ANSWERS,
     )
-    def get_run(runUuid: RunUuid, learner: SignedIn, db: Db, signer: Signer, keys: Keys, checker: Checker) -> LessonRun:  # noqa: N803 - the name in the URL
+    def get_run(runUuid: RunUuid, learner: SignedIn, db: Db, signer: Signer, keys: Keys) -> LessonRun:  # noqa: N803 - the name in the URL
         """The run with the state of each activity the learner has started. Stories E06-001 and E15-001."""
         run = learners_run(db, runUuid, learner.learner_id)
         now = utc_now()
         with Session(bind=db) as session:
             lesson = open_run_lesson(session, run, signer, keys, now)
-            return run_state(db, run, lesson, Marker.for_run(db, lesson, run, checker, signer, now), resumed=False)
+            return run_state(db, run, lesson, resumed=False)
 
     @router.put(
         "/lesson-runs/{runUuid}/activities/{activityId}/done",
@@ -450,7 +447,7 @@ def lesson_router() -> APIRouter:
         # the learner's typo and accent setting and the other forms of the activity's words (story E06-012, Marker).
         # The answer UUID is looked up before the run, so that another learner's UUID gets 409 whichever run it names,
         # and a new answer to another learner's run gets 404. An answer sent again is not saved again: its result is
-        # worked out from what was saved when it was first given.
+        # worked out from what was saved when it was first given (Marker.mark_again), with the saved verdict.
         saved = study.find_attempt(db, body.attemptUuid)
         if saved is not None and not same_answer(saved, learner.learner_id, runUuid):
             return no_content_conflict()
@@ -477,9 +474,12 @@ def lesson_router() -> APIRouter:
             if len(given.response) > study.RESPONSE_MAX_LENGTH:
                 raise refuse("answer-too-long")
             targets = card_targets(lesson, body.activityId, learner.learner_id, keys)
-            marked = Marker.for_run(db, lesson, run, checker, signer, now).mark(body.activityId, record, body.helpRung, targets)
+            marker = Marker.for_run(db, lesson, run, checker, signer, now)
+            if saved is None:
+                marked = marker.mark(body.activityId, record, body.helpRung, targets)
+            else:
+                marked = marker.mark_again(body.activityId, saved, targets)
             latency_ms = study.latency_ms(given.started_at, given.answered_at)
-            graded = Graded(bool(marked.is_correct), body.helpRung, body.inputMode, latency_ms, given.answered_at)
             scheduled = []
             if saved is None:
                 item_id, direction = attempt_item(row, targets)
@@ -492,12 +492,15 @@ def lesson_router() -> APIRouter:
                     saved = study.find_attempt(db, body.attemptUuid)
                     if saved is None or not same_answer(saved, learner.learner_id, runUuid, given):
                         return no_content_conflict()
+                    marked = marker.mark_again(body.activityId, saved, targets)
                 else:
                     if marked.is_correct is not None:
+                        graded = Graded(marked.is_correct, body.helpRung, body.inputMode, latency_ms, given.answered_at)
                         scheduled = schedule_cards(db, run, targets, attempt_id, graded, now)
                     if marked.verdict == "correct" or body.helpRung >= ANSWER_RUNG:
                         study.mark_done(db, run.session_id, row.item_id, given.answered_at)
             if saved is not None and marked.is_correct is not None:
+                graded = Graded(marked.is_correct, body.helpRung, body.inputMode, latency_ms, given.answered_at)
                 scheduled = replayed_cards(db, run, targets, saved.attempt_id, graded)
             return AttemptResult(
                 attemptUuid=body.attemptUuid,
