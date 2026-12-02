@@ -204,10 +204,12 @@ export interface paths {
         /**
          * Starts a lesson run, or resumes the unfinished one
          * @description Starts a run of the lesson (201), or picks up the learner's unfinished run of it (200), so that the learner
-         *     can stop at any point and go on later. An unfinished run is resumed in its own mode, whatever mode is asked
-         *     for. learn for a completed lesson, or redo for one that is not completed, is refused with 409. A start sent
-         *     again by the same learner with the same run UUID gives the same run. A run UUID that belongs to another
-         *     learner is answered with 409 and no content. Stories E06-001 and E06-002.
+         *     can stop at any point and go on later. A run that is resumed keeps its own mode. When learn or redo is asked
+         *     for, an unfinished learn or redo run is resumed, and an unfinished preview is ended and a new run is started,
+         *     as a preview does not complete the lesson. When preview is asked for, an unfinished run in any mode is resumed.
+         *     learn for a completed lesson, or redo for one that is not completed, is refused with 409. A start sent again by
+         *     the same learner with the same run UUID gives the same run. A run UUID that belongs to another learner is
+         *     answered with 409 and no content. Stories E06-001 and E06-002.
          */
         post: operations["startLessonRun"];
         delete?: never;

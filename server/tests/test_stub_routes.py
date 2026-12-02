@@ -22,7 +22,6 @@ STUBS = {
     "enrolInCourse",
     "getPreferences",
     "updatePreferences",
-    "getUpNext",
     "getWordCard",
     "getInterfaceText",
     "addLookup",
