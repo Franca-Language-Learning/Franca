@@ -10,6 +10,10 @@ and is not saved a second time. The caller compares the learner and the content,
 another learner. The UUID columns are UNIQUE, so when two requests with the same UUID arrive at the same time, the
 second row is refused by the database (RunUuidTaken, AttemptUuidTaken) and nothing of it is kept.
 
+The learner's typo and accent setting that an answer was marked with is saved with it (study_attempt.typo_tolerance,
+story E06-013), so that an answer sent again can be marked the same way after the setting is changed. Answers saved
+before the column was added have none.
+
 The time an answer took (study_attempt.latency_ms) is worked out from the two times the device sends. A time over
 MAX_LATENCY is kept as not known. The learner has most likely left the exercise, and a time that long is not used for
 the learner's usual time.
@@ -31,11 +35,12 @@ The rules for starting a run are in decision record 0004:
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 
 from sqlalchemy import Connection, Row, text
 from sqlalchemy.exc import IntegrityError
 
+from franca import checking
 from franca.platform import iso
 from franca.study.progress import lesson_completed
 
@@ -73,13 +78,13 @@ _END_UNFINISHED_PREVIEWS: Final = text(
 )
 _ATTEMPT_BY_UUID: Final = text(
     "SELECT a.attempt_id, a.uuid, a.session_id, a.activity_item_id, a.item_id, a.direction, a.input_mode, a.response, a.is_correct, "
-    "a.help_rung, a.latency_ms, a.started_at, a.answered_at, s.uuid AS run_uuid, e.learner_id "
+    "a.help_rung, a.latency_ms, a.typo_tolerance, a.started_at, a.answered_at, s.uuid AS run_uuid, e.learner_id "
     "FROM study_attempt a JOIN study_session s ON s.session_id = a.session_id JOIN study_enrolment e ON e.enrolment_id = s.enrolment_id "
     "WHERE a.uuid = :uuid"
 )
 _ATTEMPTS_OF_RUN: Final = text(
     "SELECT a.attempt_id, a.uuid, a.session_id, a.activity_item_id, a.item_id, a.direction, a.input_mode, a.response, a.is_correct, "
-    "a.help_rung, a.latency_ms, a.started_at, a.answered_at, s.uuid AS run_uuid, e.learner_id "
+    "a.help_rung, a.latency_ms, a.typo_tolerance, a.started_at, a.answered_at, s.uuid AS run_uuid, e.learner_id "
     "FROM study_attempt a JOIN study_session s ON s.session_id = a.session_id JOIN study_enrolment e ON e.enrolment_id = s.enrolment_id "
     "WHERE a.session_id = :session ORDER BY a.answered_at, a.attempt_id"
 )
@@ -164,18 +169,20 @@ class HelpStep:
 class AttemptMarks:
     """The marks of an answer that are saved with it. item_id and direction are the card that the answer practises.
     is_correct is None for an activity that is not checked automatically. steps has the steps of step by step in the
-    order they were answered."""
+    order they were answered. typo_tolerance is the typo and accent setting the answer was marked with."""
 
     activity_type: str
     item_id: int
     direction: str
     is_correct: bool | None
     steps: tuple[HelpStep, ...]
+    typo_tolerance: checking.Tolerance | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class SavedAttempt:
-    """An attempt in the database, with the learner and the run it belongs to."""
+    """An attempt in the database, with the learner and the run it belongs to. typo_tolerance is None for an answer
+    saved before the setting was kept with it (migration 0008)."""
 
     attempt_id: int
     learner_id: int
@@ -185,6 +192,7 @@ class SavedAttempt:
     direction: str
     is_correct: bool | None
     latency_ms: int | None
+    typo_tolerance: checking.Tolerance | None
 
 
 def enrolment(connection: Connection, learner_id: int, pack_id: int) -> Enrolment | None:
@@ -290,8 +298,8 @@ def _insert_attempt(connection: Connection, given: GivenAnswer, marks: AttemptMa
     attempt_id = connection.execute(
         text(
             "INSERT INTO study_attempt (uuid, session_id, activity_item_id, activity_type, item_id, direction, input_mode, response, "
-            "is_correct, help_rung, latency_ms, started_at, answered_at) VALUES (:uuid, :session, :activity, :type, :item, :direction, "
-            ":input_mode, :response, :correct, :rung, :latency, :started_at, :answered_at) RETURNING attempt_id"
+            "is_correct, help_rung, latency_ms, typo_tolerance, started_at, answered_at) VALUES (:uuid, :session, :activity, :type, :item, "
+            ":direction, :input_mode, :response, :correct, :rung, :latency, :tolerance, :started_at, :answered_at) RETURNING attempt_id"
         ),
         {
             "uuid": given.uuid,
@@ -305,6 +313,7 @@ def _insert_attempt(connection: Connection, given: GivenAnswer, marks: AttemptMa
             "correct": None if marks.is_correct is None else int(marks.is_correct),
             "rung": given.help_rung,
             "latency": latency,
+            "tolerance": marks.typo_tolerance,
             "started_at": iso(_utc(given.started_at)),
             "answered_at": iso(_utc(given.answered_at)),
         },
@@ -403,4 +412,6 @@ def _attempt(row: Row[Any]) -> SavedAttempt:
         direction=row.direction,
         is_correct=None if row.is_correct is None else bool(row.is_correct),
         latency_ms=row.latency_ms,
+        # The column's CHECK constraint holds the values of checking.Tolerance.
+        typo_tolerance=cast(checking.Tolerance | None, row.typo_tolerance),
     )

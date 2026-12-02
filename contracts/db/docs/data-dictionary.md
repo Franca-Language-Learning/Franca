@@ -1002,6 +1002,7 @@ One answer to one item. The grade and the schedule change are in memory_review_l
 | `latency_ms` | INTEGER |  |  |  |
 | `started_at` | TEXT | yes |  |  |
 | `answered_at` | TEXT | yes |  |  |
+| `typo_tolerance` | TEXT |  |  |  |
 
 ### `study_checkpoint_result`
 
