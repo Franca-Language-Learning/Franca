@@ -1048,6 +1048,44 @@ def course_tree(course: catalogue.Course, progress: Mapping[int, study.NodeProgr
     )
 
 
+def lessons_in_unit_order(course: catalogue.Course) -> list[catalogue.CourseNode]:
+    """The lessons of the course in unit order: the order of the course tree read from the top, so that the lessons of
+    a unit come before those of the next unit, and the lessons of a unit are in position order. A lesson with no unit
+    or domain module above it is left out, because it cannot be opened (lesson_content)."""
+    nodes = course.nodes()
+    by_id = {node.item_id: node for node in nodes}
+    order = tree_order(nodes)
+    lessons = [
+        node
+        for node in nodes
+        if node.node_type == "lesson"
+        and node.item_id in order
+        and node.parent_item_id in by_id
+        and by_id[node.parent_item_id].node_type in UNIT_TYPES
+    ]
+    return sorted(lessons, key=lambda node: order[node.item_id])
+
+
+def up_next(course: catalogue.Course, progress: study.LessonProgress) -> UpNext:
+    lessons = lessons_in_unit_order(course)
+    choice = study.up_next([lesson.item_id for lesson in lessons], progress)
+    lesson = next((node for node in lessons if node.item_id == choice.lesson_item_id), None)
+    if lesson is None or lesson.parent_item_id is None:
+        return UpNext(lesson=None, reason="finished")
+    unit = course.nodes_by_id([lesson.parent_item_id])[lesson.parent_item_id]
+    keys = course.keys([lesson.item_id, unit.item_id])
+    return UpNext(
+        lesson=UpNextLesson(
+            key=keys[lesson.item_id],
+            title=Bilingual(tl=lesson.title_tl, en=lesson.title_en),
+            unit=NodeRef(key=keys[unit.item_id], type=cast(NodeType, unit.node_type), title=Bilingual(tl=unit.title_tl, en=unit.title_en)),
+            estimatedMinutes=lesson.estimated_minutes,
+            runUuid=choice.run_uuid,
+        ),
+        reason=choice.reason,
+    )
+
+
 def unit_overview(course: catalogue.Course, unit: catalogue.CourseNode, progress: Mapping[int, study.NodeProgress]) -> UnitOverview:
     lessons = [node for node in course.nodes() if node.parent_item_id == unit.item_id and node.node_type == "lesson"]
     lesson_ids = [lesson.item_id for lesson in lessons]
@@ -1529,15 +1567,21 @@ def catalogue_router() -> APIRouter:
     @router.get(
         "/courses/{language}/up-next",
         operation_id="getUpNext",
-        openapi_extra=STUB,
         summary="The lesson to do next",
         response_model=UpNext,
         responses=ANSWERS,
     )
-    def up_next(language: Language, learner: SignedIn) -> UpNext:
+    def get_up_next(language: Language, learner: SignedIn, db: Db) -> UpNext:
         """The lesson to do next: an unfinished run first, otherwise the first lesson not completed, in unit order.
         Stories E06-002 and E14-001."""
-        not_built("E06-002")
+        # The rule, and what counts as completed, are written in franca.study (progress.py). A learner who is not
+        # enrolled in the course has no runs, so the first lesson is up next, as the course tree has every node not
+        # started for them. A language whose pack has no active version is answered with 404.
+        with Session(bind=db) as session:
+            course = open_course_or_404(session, language)
+            enrolment = study.enrolment(db, learner.learner_id, course.pack.pack_id)
+            progress = study.lesson_progress(db, enrolment.enrolment_id) if enrolment is not None else study.LessonProgress()
+            return up_next(course, progress)
 
     @router.get(
         "/courses/{language}/units/{unitKey}",

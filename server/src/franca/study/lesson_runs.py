@@ -20,7 +20,8 @@ The rules for starting a run are in decision record 0004:
   of a session of another kind is refused (RunUuidTaken).
 - An unfinished run of the lesson is resumed in its own mode, whatever mode is asked for.
 - Otherwise a new run is started. learn is for a lesson that is not completed and redo is for a completed one. preview
-  is for any lesson. A mode that does not fit the lesson is refused (ModeDoesNotFit).
+  is for any lesson. A mode that does not fit the lesson is refused (ModeDoesNotFit). What counts as completed is
+  written in progress.py (story E06-002).
 """
 
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ from sqlalchemy import Connection, Row, text
 from sqlalchemy.exc import IntegrityError
 
 from franca.platform import iso
+from franca.study.progress import lesson_completed
 
 LessonMode = Literal["learn", "redo", "preview"]
 DeviceKind = Literal["desktop", "tablet", "phone"]
@@ -204,7 +206,7 @@ def start_or_resume_run(
     unfinished = connection.execute(_UNFINISHED_RUN, {"enrolment": enrolment.enrolment_id, "lesson": lesson_item_id}).first()
     if unfinished is not None:
         return RunStart(_run(unfinished), "resumed")
-    completed = _lesson_completed(connection, enrolment.enrolment_id, lesson_item_id)
+    completed = lesson_completed(connection, enrolment.enrolment_id, lesson_item_id)
     if (mode == "learn" and completed) or (mode == "redo" and not completed):
         raise ModeDoesNotFit(mode)
     try:
@@ -325,14 +327,6 @@ def done_activities(connection: Connection, session_id: int) -> set[int]:
 
 def _session_uuid_used(connection: Connection, uuid: str) -> bool:
     return connection.execute(text("SELECT 1 FROM study_session WHERE uuid = :uuid"), {"uuid": uuid}).first() is not None
-
-
-def _lesson_completed(connection: Connection, enrolment_id: int, lesson_item_id: int) -> bool:
-    status = connection.execute(
-        text("SELECT status FROM study_node_progress WHERE enrolment_id = :enrolment AND node_item_id = :lesson"),
-        {"enrolment": enrolment_id, "lesson": lesson_item_id},
-    ).scalar_one_or_none()
-    return status == "completed"
 
 
 def _utc(moment: datetime) -> datetime:

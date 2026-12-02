@@ -5087,7 +5087,6 @@ paths:
       summary: The lesson to do next
       tags:
       - catalogue
-      x-franca-stub: true
   /api/v1/courses/{language}/words/{itemKey}:
     get:
       description: A word's class, features, pronunciations with recordings, senses
