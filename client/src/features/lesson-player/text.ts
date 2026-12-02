@@ -36,7 +36,7 @@ export const LESSON_PAGE_ENGLISH = {
   // The rule card (story E15-004), while it is loading and when it cannot be loaded.
   "lesson.rule_card_loading": "Loading the rule card…",
   "lesson.rule_card_not_loaded": "The rule card could not be loaded. You can go on to the next activity, or reload the page to try again.",
-  // The button that closes the rule card opened from the answer of a typed activity (story E15-004).
+  // The button that closes the rule card opened from the answer of a typed activity or a choice (story E15-004).
   "lesson.close_rule_card": "Close the rule card",
   "lesson.rule_card_not_loaded_in_dialog": "The rule card could not be loaded. You can close the rule card and go on with your answer.",
   "activity.typed": "Typed answer",

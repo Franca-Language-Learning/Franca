@@ -1,7 +1,7 @@
 // The choice activity in the lesson page (story E15-006): the answer is checked by the server (submitAttempt), and the
 // help ladder comes from getHelp as gap 0. The lesson in the mock API is the example of getLesson in the contract,
 // where the fourth activity is a choice with two options and the rungs 1 and 3.
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,6 +22,13 @@ const LESSON = contract.components!.schemas!.Lesson!.examples![0] as Lesson;
 const RUN = contract.components!.schemas!.LessonRun!.examples![0] as LessonRun;
 
 afterEach(() => server.events.removeAllListeners());
+
+/** The hint, or for rung 3 the answer, with the grammar point that the answer links to. */
+function answerHelp(grammarKey: string | null, rung: unknown) {
+  return rung === "1"
+      ? { slot: 0, rung: 1, content: { kind: "hint", text: { en: "Fixture hint for the choice.", tl: null }, stepKey: null, grammarKey: null } }
+      : { slot: 0, rung: 3, content: { kind: "answer", answer: "Fixture option one.", alsoAccepted: [], note: null, grammarKey, ruleKey: null } };
+}
 
 /** The step by step rung of the choice from getHelp: one step with two outcomes, of which the first is right. */
 const STEPS_HELP = {
@@ -294,6 +301,36 @@ describe("the help ladder of the choice activity", () => {
     await screen.findByText("Right");
     expect(screen.queryByRole("button", { name: HINT })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Answer" })).not.toBeInTheDocument();
+  });
+
+  it("opens the rule card that the answer links to in a dialog, and closes it again", async () => {
+    const asked: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      const path = decodeURIComponent(new URL(request.url).pathname);
+      if (path.includes("/rule-cards/")) asked.push(path);
+    });
+    server.use(http.get(HELP, ({ params }) => HttpResponse.json(answerHelp("fx:grammar:niet-geen", params.rung))));
+    const user = await openChoice();
+    await user.click(screen.getByRole("button", { name: HINT }));
+    await user.click(await screen.findByRole("button", { name: "Answer" }));
+    const link = await screen.findByRole("button", { name: "Open the rule card" });
+    await user.click(link);
+    const dialog = await screen.findByRole("dialog", { name: "Rule card" });
+    expect(await within(dialog).findByRole("region", { name: /^Fixture grammar point/ })).toBeInTheDocument();
+    expect(asked).toEqual(["/api/v1/courses/fx/rule-cards/fx:grammar:niet-geen"]);
+    await expectNoAxeViolations(document.body);
+    await user.click(within(dialog).getByRole("button", { name: "Close the rule card" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(link).toHaveFocus();
+  });
+
+  it("has no link to a rule card when the answer links to none", async () => {
+    server.use(http.get(HELP, ({ params }) => HttpResponse.json(answerHelp(null, params.rung))));
+    const user = await openChoice();
+    await user.click(screen.getByRole("button", { name: HINT }));
+    await user.click(await screen.findByRole("button", { name: "Answer" }));
+    await screen.findByRole("heading", { name: "Answer" });
+    expect(screen.queryByRole("button", { name: "Open the rule card" })).not.toBeInTheDocument();
   });
 
   it("says so when a rung of help cannot be loaded", async () => {

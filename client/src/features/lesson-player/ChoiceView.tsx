@@ -2,14 +2,18 @@
 // not say which options are right, so the answer is sent to the server (submitAttempt), and the verdict and the
 // result of each option come back from it. The help ladder comes from getHelp, where a choice has its help as gap 0.
 // Nothing is saved when a rung opens, so the highest rung open and the step by step answers are sent with the next
-// answer, as in TypedActivity.tsx.
+// answer, as in TypedActivity.tsx. When the answer on the last rung links to a grammar point, the learner can open its
+// rule card in a dialog (story E15-004).
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ChoiceActivityOption, EnglishFirstText, HelpLadderProps, HelpRung } from "../../../../contracts/ui/components";
-import { ApiError, type AttemptIn, type AttemptResult, getHelp, type Help, type LessonActivity, submitAttempt } from "../../api/client";
+import { type AttemptIn, type AttemptResult, getHelp, type Help, type LessonActivity, submitAttempt } from "../../api/client";
 import { ChoiceActivity } from "../../components/answers";
+import { Button, Dialog } from "../../components/controls";
 import { Text } from "../../components/messages";
 import { ActivityHeading } from "./ActivityHeading";
+import { retryLostConnections } from "./retry";
+import { RuleCardActivity } from "./RuleCardActivity";
 import { pageText } from "./text";
 
 type ChoiceContent = Extract<LessonActivity["content"], { kind: "choice" }>;
@@ -18,6 +22,8 @@ type StepAnswer = NonNullable<AttemptIn["steps"]>[number];
 
 export interface ChoiceViewProps {
   activity: LessonActivity;
+  /** The course language from the address, such as fx, for the API. */
+  language: string;
   /** The lang attribute of the course language. */
   lang: string;
   /** The UUID of the lesson run, or null when the run could not be started, so answers cannot be checked. */
@@ -47,11 +53,6 @@ interface LadderState {
 
 const CLOSED: LadderState = { rung: 0, chosen: {} };
 
-/** Tries a request again after a lost connection, and not after an answer from the server. */
-function retryLostConnections(failures: number, error: unknown): boolean {
-  return !(error instanceof ApiError) && failures < 2;
-}
-
 function now(): string {
   return new Date().toISOString();
 }
@@ -67,7 +68,9 @@ function ladderProps(
   offered: "all" | "open" | "none",
   onOpen: (rung: HelpRung) => void,
   onChooseOutcome: (stepKey: string, outcomeNo: number) => void,
+  onOpenRuleCard: (grammarKey: string) => void,
 ): HelpLadderProps {
+  const grammarKey = ladder.answer?.grammarKey;
   const available = offered === "all" ? rungs : offered === "open" ? rungs.filter((rung) => rung <= ladder.rung) : [];
   return {
     rung: ladder.rung,
@@ -91,6 +94,7 @@ function ladderProps(
         ...(ladder.answer.note && { note: englishFirst(ladder.answer.note) }),
       },
     }),
+    ...(grammarKey && { onOpenRuleCard: () => onOpenRuleCard(grammarKey) }),
   };
 }
 
@@ -108,12 +112,14 @@ function optionsWithResults(content: ChoiceContent, result: AttemptResult | null
 const sameChoice = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((no, index) => no === b[index]);
 
 /** The choice activity with its answer, its result and its help ladder kept in the page. */
-export function ChoiceView({ activity, lang, runUuid, onDone }: ChoiceViewProps) {
+export function ChoiceView({ activity, language, lang, runUuid, onDone }: ChoiceViewProps) {
   const content = activity.content as ChoiceContent;
   const [selected, setSelected] = useState<number[]>([]);
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [ladder, setLadder] = useState<LadderState>(CLOSED);
   const [problem, setProblem] = useState<Problem | null>(null);
+  // The grammar point whose rule card is open in the dialog, or null.
+  const [ruleCard, setRuleCard] = useState<string | null>(null);
   // Whether the run has the activity as done, after which no rung above the open ones is offered.
   const [isDone, setDone] = useState(false);
   // The selection now, so that a result that comes back after the learner has changed the answer is not shown.
@@ -196,11 +202,15 @@ export function ChoiceView({ activity, lang, runUuid, onDone }: ChoiceViewProps)
         onChange={change}
         onCheck={sendAnswer}
         verdict={verdict}
-        ladder={ladderProps(ladder, content.rungs, offered, openRung, chooseOutcome)}
+        ladder={ladderProps(ladder, content.rungs, offered, openRung, chooseOutcome, setRuleCard)}
       />
       <p role="status" className="activity__note">
         {problem && <Text {...pageText(PROBLEM_TEXT[problem])} kind="sentence" />}
       </p>
+      <Dialog title={pageText("activity.rule_card")} isOpen={ruleCard !== null} onClose={() => setRuleCard(null)}>
+        {ruleCard !== null && <RuleCardActivity language={language} grammarKey={ruleCard} lang={lang} heading={null} inDialog />}
+        <Button label={pageText("lesson.close_rule_card")} variant="secondary" onPress={() => setRuleCard(null)} />
+      </Dialog>
     </div>
   );
 }
