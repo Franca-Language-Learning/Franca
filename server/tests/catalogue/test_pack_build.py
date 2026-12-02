@@ -384,7 +384,7 @@ def test_an_accepted_answer_with_an_unknown_variety_is_a_problem(pack: Path, tmp
         ({"id": "zakjes-recall"}, "/id", "production target 0"),
         ({"id": "recall-fixture-word"}, "/id", "accepted answer"),
         ({"prompt": {"tl": "Fixture instruction for Zakje.", "en": "Fixture instruction."}}, "/prompt/tl", "production target 0"),
-        ({"prompt": {"en": "Fixture: the fixture word?"}}, "/prompt/en", "accepted answer"),
+        ({"prompt": {"tl": "Fixture: the fixture word?"}}, "/prompt/tl", "accepted answer"),
     ],
     ids=["lemma in the id", "form in the id", "accepted answer in the id", "lemma in the prompt", "accepted answer in the prompt"],
 )
@@ -404,9 +404,9 @@ def short_form_answer(document: Any) -> None:
 
 
 def test_an_apostrophe_inside_a_word_is_part_of_the_word(pack: Path, tmp_path: Path) -> None:
-    # 't is not in don't, so an English prompt with a short form like it is not a problem.
+    # 't is not in don't, so a prompt with a word like it is not a problem.
     edit(pack, LESSON, short_form_answer)
-    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(prompt={"en": "Don't look it up."}))
+    edit(pack, LESSON, lambda document: activity(document, "recall-word").update(prompt={"tl": "Fixture don't."}))
     build(pack, tmp_path / "out")
 
 
@@ -438,7 +438,7 @@ def test_a_word_that_has_the_answer_inside_it_is_not_the_answer(pack: Path, tmp_
         ({"id": "fill-zakje"}, "/id", "production target 1"),
         ({"id": "zakjes-gap"}, "/id", "production target 1"),
         ({"id": "fill-fixture-answer"}, "/id", "accepted answer"),
-        ({"prompt": {"en": "Fixture: fixture northern answer?"}}, "/prompt/en", "accepted answer"),
+        ({"prompt": {"tl": "Fixture: fixture northern answer?"}}, "/prompt/tl", "accepted answer"),
         ({"prompt": {"tl": "Fixture instruction for Zakje."}}, "/prompt/tl", "production target 1"),
     ],
     ids=["lemma in the id", "form in the id", "accepted answer in the id", "accepted answer in the prompt", "lemma in the prompt"],
@@ -455,10 +455,10 @@ def test_a_gap_activity_whose_id_or_prompt_has_its_answer_is_a_problem(
 @pytest.mark.parametrize(
     ("activity_id", "index", "change", "place", "found"),
     [
-        ("choose-sentence", 3, {"prompt": {"en": "Fixture: which sentence has zakjes?"}}, "/prompt/en", "fill-gap, production target 1"),
+        ("choose-sentence", 3, {"prompt": {"tl": "Fixture: which sentence has zakjes?"}}, "/prompt/tl", "fill-gap, production target 1"),
         ("listen-fixture", 0, {"id": "listen-zakje"}, "/id", "fill-gap, production target 1"),
-        ("choose-sentence", 3, {"prompt": {"en": "Fixture word sentence."}}, "/prompt/en", "recall-word, accepted answer"),
-        ("recall-word", 4, {"prompt": {"en": "Fixture: not fixture northern answer."}}, None, None),
+        ("choose-sentence", 3, {"prompt": {"tl": "Fixture word sentence."}}, "/prompt/tl", "recall-word, accepted answer"),
+        ("recall-word", 4, {"prompt": {"tl": "Fixture: not fixture northern answer."}}, None, None),
     ],
     ids=["form in another prompt", "lemma in another id", "recall answer in another prompt", "gap answer in another prompt"],
 )
@@ -509,7 +509,7 @@ def test_the_choices_of_a_cloze_may_have_its_answer(pack: Path, tmp_path: Path) 
 @pytest.mark.parametrize(
     "change",
     [
-        {"prompt": {"en": "Fixture: which sentence has ZAKJES?"}},
+        {"prompt": {"tl": "Fixture: which sentence has ZAKJES?"}},
         {"prompt": {"tl": "Fixture zakje."}},
     ],
     ids=["upper case", "lemma"],
@@ -542,8 +542,8 @@ def zakje_as_a_pronoun(document: Any) -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        {"prompt": {"en": "Fixture: which sentence has zakjes?"}},
-        {"prompt": {"en": "Fixture word sentence."}},
+        {"prompt": {"tl": "Fixture: which sentence has zakjes?"}},
+        {"prompt": {"tl": "Fixture word sentence."}},
     ],
     ids=["the gap's word", "the recall card's accepted answer"],
 )
@@ -577,7 +577,7 @@ def gaps_with_a_recording(document: Any) -> None:
 
 def test_an_activity_with_a_recording_hides_no_word(pack: Path, tmp_path: Path) -> None:
     edit(pack, LESSON, gaps_with_a_recording)
-    edit(pack, LESSON, lambda document: activity(document, "choose-sentence").update(prompt={"en": "Fixture zakjes?"}))
+    edit(pack, LESSON, lambda document: activity(document, "choose-sentence").update(prompt={"tl": "Fixture zakjes?"}))
     build(pack, tmp_path / "out")
 
 
@@ -596,6 +596,31 @@ def test_a_recognition_card_shows_its_first_target_in_the_order_of_the_keys(pack
     assert lines_of(pack, tmp_path) == [
         f"{LESSON} [{LESSON_KEY}#recognise-card]: word-hidden-elsewhere at /activities/4/prompt/tl (hidden by fill-gap, production target 1)"
     ]
+
+
+# --- English prompts (decision record 0010)
+
+
+@pytest.mark.parametrize(
+    ("activity_id", "index", "text", "rule"),
+    [
+        ("recall-word", 4, "Fixture: the fixture word?", "answer-in-recall-card"),
+        ("fill-gap", 2, "Fill in the gap: fixture answer?", "answer-in-gap-activity"),
+        ("choose-sentence", 3, "Fixture: which sentence has zakjes?", "word-hidden-elsewhere"),
+    ],
+    ids=["recall card", "gap", "another activity"],
+)
+@pytest.mark.parametrize("language", ["en", "tl"])
+def test_only_the_course_language_prompt_is_looked_at(
+    pack: Path, tmp_path: Path, activity_id: str, index: int, text: str, rule: str, language: str
+) -> None:
+    # The learner reads the English instruction as English, so a word in it that is spelled like the answer, such as
+    # "in" in "Fill in the gap", does not give the answer away. The same word in the course language does.
+    edit(pack, LESSON, lambda document: activity(document, activity_id).update(prompt={language: text}))
+    if language == "en":
+        build(pack, tmp_path / "out")
+        return
+    assert [(problem.rule, problem.place) for problem in problems_of(pack, tmp_path)] == [(rule, f"/activities/{index}/prompt/tl")]
 
 
 # --- the focus of a rule example (story E03-008)

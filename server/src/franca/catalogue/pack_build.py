@@ -32,18 +32,20 @@ listed.
      cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
    - not-a-number: a number written as .nan, or as .inf where a schema has no limit. NaN passes the schemas, because no
      comparison with NaN is true. JSON has no NaN and no infinity, so they cannot be written to the pack file.
-   - answer-in-recall-card: a recall card (a retrieval_card with direction recall) whose id or prompt has its answer
-     in it. The answer is an accepted answer, or for a production target in lexicon/ or chunks/ the last part of its
+   - answer-in-recall-card: a recall card (a retrieval_card with direction recall) whose id or prompt in the course
+     language (prompt.tl) has its answer in it. The English prompt is not looked at, because the learner reads it as
+     English, so "in" in "Fill in the gap" is not the Dutch word in. The answer is an accepted answer, or for a production target in lexicon/ or chunks/ the last part of its
      item key, its lemma or text, or one of its forms. The answer has to be there as whole words, so zakje is found in
      recall-zakje and not in recall-zakjeswinkel. An apostrophe inside a word is part of the word, so 't is not found
      in don't. The id is in the lesson that the server gives the learner's device, and in the paths of the lesson run,
      so the learner could read the answer there before answering (decision record 0010). The detail is "accepted
      answer" or "production target <n>", the number of the target in the card's list, from 0.
-   - answer-in-gap-activity: an activity with gaps, such as a cloze, whose id or prompt has the answer of one of its
-     gaps in it, found in the same way. The answer is an accepted answer of a gap, or a production target in lexicon/
+   - answer-in-gap-activity: an activity with gaps, such as a cloze, whose id or course-language prompt has the
+     answer of one of its gaps in it, found in the same way. The answer is an accepted answer of a gap, or a production target in lexicon/
      or chunks/, because a word or chunk that the learner has to produce in an activity with gaps is typed in a gap
      (story E04-008). The detail is as for answer-in-recall-card.
-   - word-hidden-elsewhere: an activity whose id or prompt names a word hidden on another card of the same lesson:
+   - word-hidden-elsewhere: an activity whose id or course-language prompt names a word hidden on another card of
+     the same lesson:
      a recall card's answer, or a production target in lexicon/ or chunks/ of an activity with gaps. The accepted
      answers of a gap are not looked for here, because the answer of a grammar gap, such as an article, is a word that
      ordinary prompts have in them. For the same reason a word with a closed part of speech (ADP, AUX, CCONJ, DET, NUM,
@@ -538,10 +540,13 @@ def shown_word(activity: dict[str, Any], written: dict[str, list[tuple[str, ...]
 
 
 def named_fields(activity: dict[str, Any], index: int) -> list[tuple[tuple[str | int, ...], str]]:
-    """The id and the prompt of an activity, which are in the lesson before the learner answers."""
-    prompt = activity.get("prompt", {})
+    """The id and the course-language prompt of an activity, which are in the lesson before the learner answers. The
+    English prompt is read as English, so a word in it that is spelled like the answer, such as "in" in "Fill in the
+    gap", gives nothing away."""
     fields: list[tuple[tuple[str | int, ...], str]] = [(("activities", index, "id"), activity["id"])]
-    fields += [(("activities", index, "prompt", language), prompt[language]) for language in ("tl", "en") if language in prompt]
+    prompt = activity.get("prompt", {})
+    if "tl" in prompt:
+        fields.append((("activities", index, "prompt", "tl"), prompt["tl"]))
     return fields
 
 

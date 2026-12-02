@@ -82,18 +82,20 @@ A media file is named by the SHA-256 of its content, and its link is `/api/v1/me
 
 ### Activity ids and prompts in the pack
 
-The activity id is in the lesson and in the paths of the lesson run, and it is part of the exercise key of a review card. It cannot be made opaque without changing those paths. A recall card whose id or prompt has its answer in it is now refused by the pack builder, with the rule `answer-in-recall-card` (`franca.catalogue.pack_build`). The answer is any of these:
+The activity id is in the lesson and in the paths of the lesson run, and it is part of the exercise key of a review card. It cannot be made opaque without changing those paths. A recall card whose id or course-language prompt has its answer in it is now refused by the pack builder, with the rule `answer-in-recall-card` (`franca.catalogue.pack_build`). The answer is any of these:
 
 - an accepted answer of the card
 - the lemma or text of a production target, or one of its forms
 - the last part of a production target's item key
 
-The answer has to be there as whole words, so `recall-zakje` is refused and `recall-zakjeswinkel` is not. An apostrophe inside a word is part of the word, so the Dutch short form `'t` is not found in the English "don't". The problem line says whether an accepted answer or a production target was found, without the pack's text.
+The answer has to be there as whole words, so `recall-zakje` is refused and `recall-zakjeswinkel` is not. An apostrophe inside a word is part of the word, so the Dutch short form `'t` is not found in a word like "don't". The problem line says whether an accepted answer or a production target was found, without the pack's text.
+
+The id and the prompt in the course language (`prompt.tl`) are looked at, and the English prompt (`prompt.en`) is not. The learner reads the English instruction as English, so a word in it that is spelled like the answer, such as "in" in "Fill in the gap", does not give the Dutch answer away. This was decided in the review of story E04-008, and it applies to `answer-in-recall-card` as well.
 
 For story E04-008 there are these rules as well, and the words are found in the same way.
 
-- `answer-in-gap-activity`: an activity with gaps whose id or prompt has the answer of one of its gaps. The answer is an accepted answer of a gap, or a production target that is a word or a chunk, written in one of the ways listed above. A prompt that lists the choices of a gap, such as two articles, is refused too, because it has the answer in it.
-- `word-hidden-elsewhere`: an activity whose id or prompt names a word hidden on another card of the same lesson. The ids and prompts of a lesson are all in the response of `getLesson`, so a word hidden on one card cannot be named by another. The words are the answers of the recall cards and the production targets of the activities with gaps that are words or chunks. The accepted answers of a gap are not looked for in other activities, because the answer of a grammar gap, such as an article, is a word that ordinary prompts have in them. For the same reason, a word with a closed part of speech, such as a pronoun, an article, a preposition or an auxiliary, is not looked for in other activities, and it is looked for in the id and prompt of its own card. A recognition card may name the word that it shows as its cue. An activity with a recording is given to the learner as media and not as gaps, so it hides no word. The problem line has the id of the card on which the word is hidden.
+- `answer-in-gap-activity`: an activity with gaps whose id or course-language prompt has the answer of one of its gaps. The answer is an accepted answer of a gap, or a production target that is a word or a chunk, written in one of the ways listed above. A prompt that lists the choices of a gap, such as two articles, is refused too, because it has the answer in it.
+- `word-hidden-elsewhere`: an activity whose id or course-language prompt names a word hidden on another card of the same lesson. The ids and prompts of a lesson are all in the response of `getLesson`, so a word hidden on one card cannot be named by another. The words are the answers of the recall cards and the production targets of the activities with gaps that are words or chunks. The accepted answers of a gap are not looked for in other activities, because the answer of a grammar gap, such as an article, is a word that ordinary prompts have in them. For the same reason, a word with a closed part of speech, such as a pronoun, an article, a preposition or an auxiliary, is not looked for in other activities, and it is looked for in the id and prompt of its own card. A recognition card may name the word that it shows as its cue. An activity with a recording is given to the learner as media and not as gaps, so it hides no word. The problem line has the id of the card on which the word is hidden.
 
 ### Recognition cards and other activities
 
