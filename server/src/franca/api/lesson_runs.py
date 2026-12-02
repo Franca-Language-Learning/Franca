@@ -1,5 +1,5 @@
-"""What the lesson run routes do with a run's lesson (story E06-001): finding an activity, marking an answer, and the
-review cards an answer schedules.
+"""Helpers of the lesson run routes (story E06-001) for a run's lesson: finding an activity and marking an answer, and
+the review cards that are scheduled after an answer.
 
 The lesson of a run is read at the pack version the run was started with (RunLesson). The activities are taken from
 the same lesson content that getLesson gives, so an item hidden on a card of the lesson has its opaque key in the
@@ -11,9 +11,9 @@ franca.catalogue, the one the pack builder uses for its answer tests. It gives a
 the feedback of a result is empty until stories E07-001 and E07-002.
 
 The grade of each card is inferred by franca.memory (story E05-003) and the card is scheduled by franca.memory (story
-E05-002), which writes the row of memory_review_log when the answer changes the schedule. An answer that is sent again
-gets its result worked out again from what was saved: the verdicts from the saved response, and each card's grade and
-due time from the review log as it was when the answer was given.
+E05-002), which writes the row of memory_review_log when the schedule is changed. For an answer that is sent again, the
+result is worked out again from what was saved. The verdicts come from the saved response, and each card's grade and
+due time come from the review log as it was when the answer was given.
 """
 
 from collections.abc import Iterable, Mapping
@@ -71,7 +71,8 @@ class SavedResponse(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class CardTarget:
-    """A production target of an activity, with the key it is shown by in the lesson and the card an answer moves."""
+    """A production target of an activity, with the key it is shown by in the lesson and the card that is scheduled
+    for an answer."""
 
     item_id: int
     shown_key: str
@@ -80,7 +81,7 @@ class CardTarget:
 
 @dataclass(frozen=True, slots=True)
 class Marked:
-    """The marks of an answer: the verdict for the whole answer and for each gap, option and step."""
+    """The marks of an answer: a verdict for the answer, and a result for each part of it that was answered."""
 
     verdict: Verdict
     slots: list[SlotResult]
@@ -200,6 +201,10 @@ class Marker:
             choices = []
             rungs = sorted({rung for slot in content.slots for rung in slot.rungs})
         finished = verdict in ("correct", "not_checked") or help_rung >= ANSWER_RUNG
+        if not finished:
+            # Until the answer is right or comes after the answer rung, the options that were not chosen are left out,
+            # so that the right option is not given while there is more help on the ladder (as for SlotResult.expected).
+            choices = [choice for choice in choices if choice.chosen]
         ladder = Ladder(rung=help_rung, next=None if finished else min(rung for rung in [*rungs, ANSWER_RUNG] if rung > help_rung))
         return Marked(verdict, slots, choices, steps, ladder, help_steps)
 
@@ -358,8 +363,8 @@ def scheduled_card(target: CardTarget, grade: int, source: str, changeable: bool
 def schedule_cards(
     connection: Connection, run: study.LessonRun, targets: list[CardTarget], attempt_id: int, answer: Graded, now: datetime
 ) -> list[ScheduledCard]:
-    """Grades and schedules the card of each production target. In learn and redo, the item is met first, which makes
-    its cards (story E05-001). In preview no new card is made, so a target with no card is left out. A card whose grade
+    """Grades and schedules the card of each production target. In learn and redo, the item is met first, so that its
+    cards are made (story E05-001). In preview no new card is made, so a target with no card is left out. A card whose grade
     the learner chooses (a choice that is not typed, story E05-011) is left out as well."""
     found = []
     for target in targets:

@@ -160,6 +160,21 @@ def test_the_mode_has_to_fit_the_lesson(world: World, completed: bool, mode: stu
             world.start(mode=mode)
 
 
+def test_a_run_uuid_of_a_session_of_another_kind_is_refused(world: World) -> None:
+    world.connection.execute(
+        text(
+            "INSERT INTO study_session (uuid, enrolment_id, kind, pack_version, device_kind, started_at) "
+            "VALUES (:uuid, :enrolment, 'review', '0.1.0', 'desktop', '2026-12-01T08:00:00.000Z')"
+        ),
+        {"uuid": RUN, "enrolment": world.other.enrolment_id},
+    )
+
+    with pytest.raises(study.RunUuidTaken):
+        world.start()
+
+    assert world.connection.execute(text("SELECT count(*) FROM study_session WHERE kind = 'lesson'")).scalar_one() == 0
+
+
 def test_an_ended_run_is_not_resumed(world: World) -> None:
     world.start()
     world.connection.execute(text("UPDATE study_session SET ended_at = '2026-12-01T09:30:00.000Z' WHERE uuid = :uuid"), {"uuid": RUN})
@@ -184,6 +199,43 @@ def test_an_answer_is_saved_as_one_attempt_with_its_time(world: World) -> None:
     assert (saved.is_correct, saved.item_id, saved.direction, saved.latency_ms) == (True, world.word, "recall", 12_345)
     row = world.connection.execute(text("SELECT activity_type, help_rung, answered_at FROM study_attempt")).one()
     assert tuple(row) == ("cloze", 1, "2026-12-01T09:05:12.345Z")
+
+
+def test_an_answer_uuid_that_is_saved_already_is_refused_and_nothing_more_is_written(world: World) -> None:
+    run = world.start().run
+    study.save_attempt(world.connection, world.given(run), world.marks())
+    steps = (study.HelpStep(world.word, True),)
+    marks = study.AttemptMarks(activity_type="cloze", item_id=world.word, direction="recall", is_correct=True, steps=steps)
+
+    with pytest.raises(study.AttemptUuidTaken):
+        study.save_attempt(world.connection, world.given(run, text="other"), marks)
+
+    assert world.connection.execute(text("SELECT count(*) FROM study_attempt")).scalar_one() == 1
+    assert world.connection.execute(text("SELECT count(*) FROM study_help_step")).scalar_one() == 0
+
+
+@pytest.mark.parametrize(
+    ("taken", "expected"),
+    [
+        (timedelta(0), 0),
+        (timedelta(seconds=12, milliseconds=345), 12_345),
+        (study.MAX_LATENCY, int(study.MAX_LATENCY.total_seconds() * 1000)),
+        (study.MAX_LATENCY + timedelta(milliseconds=1), None),
+        (timedelta(days=740_000), None),
+    ],
+)
+def test_the_time_an_answer_took_is_known_up_to_a_limit(taken: timedelta, expected: int | None) -> None:
+    assert study.latency_ms(STARTED, STARTED + taken) == expected
+
+
+def test_an_answer_that_took_longer_than_the_limit_is_saved_with_no_time(world: World) -> None:
+    run = world.start().run
+    given = replace(world.given(run), started_at=datetime(1, 1, 1, tzinfo=UTC))
+
+    study.save_attempt(world.connection, given, world.marks())
+
+    saved = study.find_attempt(world.connection, ATTEMPT)
+    assert saved is not None and saved.latency_ms is None
 
 
 def test_an_answer_that_is_not_checked_has_no_correctness(world: World) -> None:

@@ -141,7 +141,7 @@ def stored_card(connection: Connection, enrolment_id: int, card_id: int) -> Card
 def replay_card(connection: Connection, enrolment_id: int, card_id: int, *, reviewed_until: datetime | None = None) -> CardState:
     """The card's schedule worked out again from its review log, with the learner's present FSRS settings. A row that
     a later row corrects is left out, and the correcting row takes its place. With reviewed_until, the answers given
-    after that moment are left out, which gives the schedule the card had at that moment."""
+    after that moment are left out, and the result is the schedule the card had at that moment."""
     _card_row(connection, enrolment_id, card_id)
     fsrs = fsrs_settings(connection, enrolment_id)
     until = None if reviewed_until is None else iso(check_moment(reviewed_until, "moment"))
@@ -162,7 +162,7 @@ def replay_card(connection: Connection, enrolment_id: int, card_id: int, *, revi
 
 @dataclass(frozen=True, slots=True)
 class AttemptReview:
-    """A row of the review log that an attempt wrote: the card, its grade and when the answer was given."""
+    """A row of the review log that was written for an attempt."""
 
     card_id: int
     grade: int
@@ -171,8 +171,8 @@ class AttemptReview:
 
 
 def attempt_reviews(connection: Connection, attempt_id: int) -> dict[int, AttemptReview]:
-    """The review log rows that the attempt wrote, by card id. A changed grade (an override row) is left out, so that
-    an answer sent again gets the grade it was first given."""
+    """The review log rows that were written for the attempt, by card id. A changed grade (an override row) is left
+    out, so that an answer that is sent again is given the grade it had at first."""
     rows = connection.execute(
         text(
             "SELECT card_id, grade, grade_source, reviewed_at FROM memory_review_log "

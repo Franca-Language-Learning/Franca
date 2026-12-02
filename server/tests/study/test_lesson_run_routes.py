@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from api_calls import LEARNER_EMAIL, client_for, sign_in
 from catalogue.catalogue_fixture_pack import FIXTURE, load_pack
 from conftest import FrancaTestClient
+from franca import study
 from franca.api.recall_keys import RecallKeys
 from franca.platform import load_settings
 
@@ -298,7 +299,8 @@ def test_an_answer_is_saved_as_one_attempt_as_soon_as_it_is_sent(learner: Learne
         ).one()
     assert tuple(row)[:7] == ("cloze", "typed", 1, 0, 12_000, "2026-12-01T09:07:00.000Z", "2026-12-01T09:07:12.000Z")
     assert "fixture answer" in row.response
-    # A right answer marks its activity done, so the player opens at the next one.
+    # A right answer marks its activity done. A resumed run opens at the first activity that is not done, which is
+    # still listen-fixture.
     assert learner.run().json()["currentActivityId"] == "listen-fixture"
     assert learner.run().json()["activities"][0]["done"] is True
 
@@ -316,7 +318,7 @@ def test_a_right_answer_schedules_the_cards_of_the_production_targets(learner: L
         assert card["scheduleUpdated"] is True
         assert (card["grade"], card["gradeSource"], card["gradeChangeable"]) == (4, "auto", True)
     assert count(engine, "SELECT count(*) FROM memory_review_log WHERE attempt_id IS NOT NULL AND context = 'lesson'") == 2
-    # Meeting the word made its recognition card as well.
+    # When the word was met, its recognition card was made as well.
     assert count(engine, "SELECT count(*) FROM memory_card") == 3
 
 
@@ -388,18 +390,30 @@ def test_the_answer_for_another_variety_counts_for_the_learner_variety(learner: 
     assert result["verdict"] == "correct"
 
 
-def test_a_choice_is_marked_with_each_option(learner: Learner) -> None:
+def test_a_wrong_choice_before_the_answer_rung_is_marked_without_naming_the_right_option(learner: Learner) -> None:
     learner.start()
 
     result = learner.answer(activityId="choose-sentence", answers=[], choices=[1], inputMode="tapped").json()
 
     assert result["verdict"] == "wrong"
     assert result["choices"] == [
-        {"no": 0, "correct": True, "chosen": False, "feedback": None},
         {"no": 1, "correct": False, "chosen": True, "feedback": {"en": "Fixture feedback on option two.", "tl": None}},
     ]
     assert result["ladder"] == {"rung": 0, "next": 1}
     assert result["scheduled"] == []
+
+
+@pytest.mark.parametrize(("chosen", "help_rung"), [(1, 3), (0, 0)])
+def test_a_choice_that_is_right_or_after_the_answer_rung_is_marked_with_each_option(learner: Learner, chosen: int, help_rung: int) -> None:
+    learner.start()
+
+    result = learner.answer(activityId="choose-sentence", answers=[], choices=[chosen], inputMode="tapped", helpRung=help_rung).json()
+
+    assert [(option["no"], option["correct"], option["chosen"]) for option in result["choices"]] == [
+        (0, True, chosen == 0),
+        (1, False, chosen == 1),
+    ]
+    assert result["ladder"]["next"] is None
 
 
 def test_a_recall_card_answer_gives_the_word_and_its_recording(learner: Learner) -> None:
@@ -428,8 +442,8 @@ def test_an_answer_sent_twice_is_saved_once_and_gets_the_same_result(learner: Le
 def test_a_practice_answer_sent_twice_gets_the_same_result(learner: Learner) -> None:
     learner.start()
     learner.answer()
-    # A second answer in the same minute: the cards are in their learning steps and not due, and the morning's answer
-    # changed them already, so this answer leaves them as they are.
+    # A second answer in the same minute: the cards are in their learning steps and not due, and they were changed by
+    # the first answer already, so they are not changed again.
     first = learner.answer(attemptUuid="b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e", answeredAt="2026-12-01T09:07:30.000Z")
 
     again = learner.answer(attemptUuid="b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e", answeredAt="2026-12-01T09:07:30.000Z")
@@ -502,6 +516,133 @@ def test_an_answer_that_cannot_be_saved_is_refused(learner: Learner, engine: Eng
 
     assert answer.status_code == status, answer.text
     assert count(engine, "SELECT count(*) FROM study_attempt") == 0
+
+
+@pytest.mark.parametrize(
+    ("route", "field"),
+    [("start", "startedAt"), ("done", "doneAt"), ("answer", "startedAt"), ("answer", "answeredAt")],
+)
+@pytest.mark.parametrize("value", ["2026-02-30T09:07:00.000Z", "2026-13-01T09:07:00.000Z", "2026-12-01T24:07:00.000Z"])
+def test_a_time_that_is_not_a_date_is_refused(learner: Learner, engine: Engine, route: str, field: str, value: str) -> None:
+    if route != "start":
+        learner.start()
+    sessions = count(engine, "SELECT count(*) FROM study_session")
+
+    if route == "start":
+        body = {"runUuid": OTHER_RUN, "mode": "learn", "deviceKind": "desktop", field: value}
+        answer = learner.client.post(START, json=body)
+    elif route == "done":
+        answer = learner.done("rule-card", at=value)
+    else:
+        answer = learner.answer(**{field: value})
+
+    assert answer.status_code == 422, answer.text
+    assert count(engine, "SELECT count(*) FROM study_session") == sessions
+    assert count(engine, "SELECT count(*) FROM study_attempt") == 0
+    assert count(engine, "SELECT count(*) FROM study_activity_completion") == 0
+
+
+def test_an_answer_that_took_too_long_to_time_is_saved_with_no_time_and_graded_good(learner: Learner, engine: Engine) -> None:
+    learner.start()
+
+    result = learner.answer(startedAt="0001-01-01T00:00:00.000Z").json()
+
+    assert {card["grade"] for card in result["scheduled"]} == {3}
+    assert count(engine, "SELECT count(*) FROM study_attempt WHERE latency_ms IS NULL") == 1
+
+
+@pytest.mark.parametrize("route", ["start", "done", "answer"])
+def test_a_change_to_a_run_without_the_anti_forgery_token_is_refused(learner: Learner, engine: Engine, route: str) -> None:
+    if route != "start":
+        learner.start()
+    sessions = count(engine, "SELECT count(*) FROM study_session")
+    no_token = {"X-CSRF-Token": ""}
+
+    if route == "start":
+        body = {"runUuid": OTHER_RUN, "mode": "preview", "deviceKind": "desktop", "startedAt": "2026-12-01T09:00:00.000Z"}
+        answer = learner.client.post(START, json=body, headers=no_token)
+    elif route == "done":
+        answer = learner.client.put(
+            f"/api/v1/lesson-runs/{RUN}/activities/rule-card/done", json={"doneAt": "2026-12-01T09:06:00.000Z"}, headers=no_token
+        )
+    else:
+        answer = learner.client.post(f"/api/v1/lesson-runs/{RUN}/attempts", json=attempt(), headers=no_token)
+
+    assert answer.status_code == 403
+    assert count(engine, "SELECT count(*) FROM study_session") == sessions
+    assert count(engine, "SELECT count(*) FROM study_attempt") == 0
+    assert count(engine, "SELECT count(*) FROM study_activity_completion") == 0
+
+
+def test_a_run_uuid_of_a_session_of_another_kind_is_refused_with_no_content(learner: Learner, other: Learner, engine: Engine) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO study_session (uuid, enrolment_id, kind, pack_version, device_kind, started_at) SELECT :uuid, enrolment_id,"
+                " 'review', '0.1.0', 'desktop', '2026-12-01T08:00:00.000Z' FROM study_enrolment WHERE learner_id = :learner"
+            ),
+            {"uuid": RUN, "learner": other.learner_id},
+        )
+
+    answer = learner.start()
+
+    assert answer.status_code == 409
+    assert answer.content == b""
+    assert count(engine, "SELECT count(*) FROM study_session") == 1
+
+
+@pytest.fixture
+def first_lookup_misses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first lookup of a saved answer UUID finds nothing, as when two requests with the same UUID arrive at the
+    same time and both look before either has saved. The UNIQUE constraint on study_attempt.uuid then refuses the
+    second row, and the route looks again."""
+    real = study.find_attempt
+    missed: set[str] = set()
+
+    def find_attempt(connection: Any, uuid: str) -> Any:
+        found = real(connection, uuid)
+        if found is not None and uuid not in missed:
+            missed.add(uuid)
+            return None
+        return found
+
+    monkeypatch.setattr(study, "find_attempt", find_attempt)
+
+
+@pytest.mark.usefixtures("first_lookup_misses")
+def test_an_answer_saved_by_a_request_at_the_same_time_gets_the_same_result(learner: Learner, engine: Engine) -> None:
+    learner.start()
+    first = learner.answer()
+
+    again = learner.answer()
+
+    assert again.status_code == 200, again.text
+    assert again.json() == first.json()
+    assert count(engine, "SELECT count(*) FROM study_attempt") == 1
+    assert count(engine, "SELECT count(*) FROM memory_review_log") == 2
+
+
+@pytest.mark.usefixtures("first_lookup_misses")
+def test_an_answer_uuid_saved_at_the_same_time_with_other_content_is_refused(learner: Learner, engine: Engine) -> None:
+    learner.start()
+    learner.answer()
+
+    answer = learner.answer(answers=[{"slot": 0, "text": "another answer"}])
+
+    assert (answer.status_code, answer.content) == (409, b"")
+    assert count(engine, "SELECT count(*) FROM study_attempt") == 1
+
+
+@pytest.mark.usefixtures("first_lookup_misses")
+def test_an_answer_uuid_saved_at_the_same_time_by_another_learner_is_refused(learner: Learner, other: Learner, engine: Engine) -> None:
+    learner.start()
+    learner.answer()
+    other.start(OTHER_RUN)
+
+    answer = other.answer(OTHER_RUN)
+
+    assert (answer.status_code, answer.content) == (409, b"")
+    assert count(engine, "SELECT count(*) FROM study_attempt") == 1
 
 
 def test_an_answer_to_a_run_that_is_not_there_is_refused(learner: Learner) -> None:

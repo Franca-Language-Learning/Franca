@@ -253,8 +253,17 @@ def no_content_conflict() -> Response:
 
 
 def moment(value: str) -> datetime:
-    """A Timestamp of a request as a time in UTC."""
-    return datetime.fromisoformat(value)
+    """A Timestamp of a request as a time in UTC. A value in the right form that is not a time, such as 30 February, is
+    answered with 422."""
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        raise refuse("not-a-time") from None
+
+
+def same_answer(saved: study.SavedAttempt, learner_id: int, run_uuid: str, given: study.GivenAnswer | None = None) -> bool:
+    """Whether a saved answer is the learner's answer in this run, and, with given, whether it has the same content."""
+    return saved.learner_id == learner_id and saved.run_uuid == run_uuid and (given is None or saved.given == given)
 
 
 def learners_run(db: Db, run_uuid: str, learner_id: int) -> study.LessonRun:
@@ -442,7 +451,7 @@ def lesson_router() -> APIRouter:
         # and a new answer to another learner's run gets 404. An answer sent again is not saved again: its result is
         # worked out from what was saved when it was first given.
         saved = study.find_attempt(db, body.attemptUuid)
-        if saved is not None and (saved.learner_id != learner.learner_id or saved.run_uuid != runUuid):
+        if saved is not None and not same_answer(saved, learner.learner_id, runUuid):
             return no_content_conflict()
         run = learners_run(db, runUuid, learner.learner_id)
         now = utc_now()
@@ -460,7 +469,7 @@ def lesson_router() -> APIRouter:
                 started_at=moment(body.startedAt),
                 answered_at=moment(body.answeredAt),
             )
-            if saved is not None and saved.given != given:
+            if saved is not None and not same_answer(saved, learner.learner_id, runUuid, given):
                 return no_content_conflict()
             if given.answered_at < given.started_at:
                 raise refuse("answered-before-started")
@@ -468,20 +477,27 @@ def lesson_router() -> APIRouter:
                 raise refuse("answer-too-long")
             targets = card_targets(lesson, body.activityId, learner.learner_id, keys)
             marked = Marker(lesson, run.variety_id, checker, signer, now).mark(body.activityId, record, body.helpRung, targets)
-            latency_ms = int((given.answered_at - given.started_at).total_seconds() * 1000 + 0.5)
+            latency_ms = study.latency_ms(given.started_at, given.answered_at)
             graded = Graded(bool(marked.is_correct), body.helpRung, body.inputMode, latency_ms, given.answered_at)
             scheduled = []
-            if saved is not None:
-                if marked.is_correct is not None:
-                    scheduled = replayed_cards(db, run, targets, saved.attempt_id, graded)
-            else:
+            if saved is None:
                 item_id, direction = attempt_item(row, targets)
                 marks = study.AttemptMarks(row.activity_type, item_id, direction, marked.is_correct, marked.help_steps)
-                attempt_id = study.save_attempt(db, given, marks)
-                if marked.is_correct is not None:
-                    scheduled = schedule_cards(db, run, targets, attempt_id, graded, now)
-                if marked.verdict == "correct" or body.helpRung >= ANSWER_RUNG:
-                    study.mark_done(db, run.session_id, row.item_id, given.answered_at)
+                try:
+                    attempt_id = study.save_attempt(db, given, marks)
+                except study.AttemptUuidTaken:
+                    # Another request with the same UUID saved the answer after this request looked for it, so the
+                    # answer is treated as sent again.
+                    saved = study.find_attempt(db, body.attemptUuid)
+                    if saved is None or not same_answer(saved, learner.learner_id, runUuid, given):
+                        return no_content_conflict()
+                else:
+                    if marked.is_correct is not None:
+                        scheduled = schedule_cards(db, run, targets, attempt_id, graded, now)
+                    if marked.verdict == "correct" or body.helpRung >= ANSWER_RUNG:
+                        study.mark_done(db, run.session_id, row.item_id, given.answered_at)
+            if saved is not None and marked.is_correct is not None:
+                scheduled = replayed_cards(db, run, targets, saved.attempt_id, graded)
             return AttemptResult(
                 attemptUuid=body.attemptUuid,
                 verdict=marked.verdict,

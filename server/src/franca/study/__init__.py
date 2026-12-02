@@ -7,8 +7,10 @@ Other modules import this module's package root only (franca.study), never its s
 
 from franca.study.enrolment_depth import ExplanationDepth, explanation_depth
 from franca.study.lesson_runs import (
+    MAX_LATENCY,
     RESPONSE_MAX_LENGTH,
     AttemptMarks,
+    AttemptUuidTaken,
     DeviceKind,
     Enrolment,
     GivenAnswer,
@@ -26,6 +28,7 @@ from franca.study.lesson_runs import (
     find_attempt,
     find_run,
     last_attempts,
+    latency_ms,
     mark_done,
     save_attempt,
     start_or_resume_run,
@@ -33,8 +36,10 @@ from franca.study.lesson_runs import (
 from franca.study.progress import NodeProgress, node_progress
 
 __all__ = [
+    "MAX_LATENCY",
     "RESPONSE_MAX_LENGTH",
     "AttemptMarks",
+    "AttemptUuidTaken",
     "DeviceKind",
     "Enrolment",
     "ExplanationDepth",
@@ -55,6 +60,7 @@ __all__ = [
     "find_attempt",
     "find_run",
     "last_attempts",
+    "latency_ms",
     "mark_done",
     "node_progress",
     "save_attempt",

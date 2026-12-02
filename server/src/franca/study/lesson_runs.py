@@ -3,19 +3,24 @@
 A lesson run is a study_session of kind lesson. Each answer is saved as one attempt (study_attempt) when it is sent,
 with the steps answered in step by step (study_help_step), so the learner can stop at any point without losing work.
 Activities that are finished are kept in study_activity_completion, including those with no answer, such as a rule
-card. A run that is resumed opens at the first activity that is not done.
+card. A run that is resumed is opened at the first activity that is not done.
 
 The UUIDs of a run and of an answer are made by the device. A run or an answer that is sent again is found by its UUID
 and is not saved a second time. The caller compares the learner and the content, and refuses a UUID that belongs to
-another learner.
+another learner. The UUID columns are UNIQUE, so when two requests with the same UUID arrive at the same time, the
+second row is refused by the database (RunUuidTaken, AttemptUuidTaken) and nothing of it is kept.
 
-Starting a run follows decision record 0004:
+The time an answer took (study_attempt.latency_ms) is worked out from the two times the device sends. A time over
+MAX_LATENCY is kept as not known. The learner has most likely left the exercise, and a time that long is not used for
+the learner's usual time.
 
-- A start sent again with the same run UUID gives the same run. A run UUID of another learner, or of another lesson,
-  is refused (RunUuidTaken).
+The rules for starting a run are in decision record 0004:
+
+- A start sent again with the same run UUID gives the same run. A run UUID of another learner, of another lesson or
+  of a session of another kind is refused (RunUuidTaken).
 - An unfinished run of the lesson is resumed in its own mode, whatever mode is asked for.
-- Otherwise a new run is started. learn is for a lesson that is not completed, redo for a completed one, and preview
-  for any lesson. A mode that does not fit the lesson is refused (ModeDoesNotFit).
+- Otherwise a new run is started. learn is for a lesson that is not completed and redo is for a completed one. preview
+  is for any lesson. A mode that does not fit the lesson is refused (ModeDoesNotFit).
 """
 
 from dataclasses import dataclass
@@ -23,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
 from sqlalchemy import Connection, Row, text
+from sqlalchemy.exc import IntegrityError
 
 from franca.platform import iso
 
@@ -31,6 +37,8 @@ DeviceKind = Literal["desktop", "tablet", "phone"]
 RunOutcome = Literal["started", "resumed", "sent_again"]
 RESPONSE_MAX_LENGTH: Final = 4000
 """The longest response that study_attempt.response takes, in characters."""
+MAX_LATENCY: Final = timedelta(minutes=10)
+"""The longest answer time that is kept. A longer time is saved as not known (None)."""
 
 _RUN_BY_UUID: Final = text(
     "SELECT s.session_id, s.uuid, e.learner_id, s.enrolment_id, e.pack_id, e.variety_id, s.node_item_id, s.pack_version, "
@@ -59,7 +67,11 @@ _ATTEMPTS_OF_RUN: Final = text(
 
 
 class RunUuidTaken(Exception):
-    """The run UUID belongs to another learner, or to a run of another lesson."""
+    """The run UUID belongs to another learner, to a run of another lesson, or to a session of another kind."""
+
+
+class AttemptUuidTaken(Exception):
+    """The answer UUID was saved already, by this request's learner or by another one."""
 
 
 class ModeDoesNotFit(Exception):
@@ -100,7 +112,7 @@ class LessonRun:
 
 @dataclass(frozen=True, slots=True)
 class RunStart:
-    """The run that a start gave, and whether it was started now, resumed, or found because the start was sent again."""
+    """The run that was found or started, and how (RunOutcome)."""
 
     run: LessonRun
     outcome: RunOutcome
@@ -131,8 +143,9 @@ class HelpStep:
 
 @dataclass(frozen=True, slots=True)
 class AttemptMarks:
-    """What the server worked out about an answer: the item and direction it practises, whether it was right (None for
-    an activity that is not checked automatically), and the steps of step by step in the order they were answered."""
+    """The marks of an answer that are saved with it. item_id and direction are the card that the answer practises.
+    is_correct is None for an activity that is not checked automatically. steps has the steps of step by step in the
+    order they were answered."""
 
     activity_type: str
     item_id: int
@@ -194,21 +207,27 @@ def start_or_resume_run(
     completed = _lesson_completed(connection, enrolment.enrolment_id, lesson_item_id)
     if (mode == "learn" and completed) or (mode == "redo" and not completed):
         raise ModeDoesNotFit(mode)
-    connection.execute(
-        text(
-            "INSERT INTO study_session (uuid, enrolment_id, kind, node_item_id, pack_version, device_kind, started_at, lesson_mode) "
-            "VALUES (:uuid, :enrolment, 'lesson', :lesson, :version, :device, :started_at, :mode)"
-        ),
-        {
-            "uuid": uuid,
-            "enrolment": enrolment.enrolment_id,
-            "lesson": lesson_item_id,
-            "version": pack_version,
-            "device": device_kind,
-            "started_at": iso(started),
-            "mode": mode,
-        },
-    )
+    try:
+        with connection.begin_nested():
+            connection.execute(
+                text(
+                    "INSERT INTO study_session (uuid, enrolment_id, kind, node_item_id, pack_version, device_kind, started_at, lesson_mode) "
+                    "VALUES (:uuid, :enrolment, 'lesson', :lesson, :version, :device, :started_at, :mode)"
+                ),
+                {
+                    "uuid": uuid,
+                    "enrolment": enrolment.enrolment_id,
+                    "lesson": lesson_item_id,
+                    "version": pack_version,
+                    "device": device_kind,
+                    "started_at": iso(started),
+                    "mode": mode,
+                },
+            )
+    except IntegrityError as error:
+        if _session_uuid_used(connection, uuid):
+            raise RunUuidTaken(uuid) from error
+        raise
     run = find_run(connection, uuid)
     assert run is not None  # noqa: S101 - it was written in this transaction
     return RunStart(run, "started")
@@ -220,14 +239,32 @@ def find_attempt(connection: Connection, uuid: str) -> SavedAttempt | None:
     return None if row is None else _attempt(row)
 
 
+def latency_ms(started_at: datetime, answered_at: datetime) -> int | None:
+    """The time from started_at to answered_at in milliseconds, or None when it is longer than MAX_LATENCY."""
+    taken = _utc(answered_at) - _utc(started_at)
+    if taken < timedelta(0):
+        raise ValueError("An answer cannot be given before it was started")
+    return None if taken > MAX_LATENCY else _milliseconds(taken)
+
+
 def save_attempt(connection: Connection, given: GivenAnswer, marks: AttemptMarks) -> int:
     """Saves an answer as one attempt, with the steps of step by step, and returns the attempt's id. The time the
-    learner took is the time from started_at to answered_at."""
+    learner took is latency_ms(started_at, answered_at). An answer UUID that is saved already raises AttemptUuidTaken,
+    and nothing of this answer is kept."""
     if len(given.response) > RESPONSE_MAX_LENGTH:
         raise ResponseTooLong(f"A response has at most {RESPONSE_MAX_LENGTH} characters")
     started, answered = _utc(given.started_at), _utc(given.answered_at)
-    if answered < started:
-        raise ValueError("An answer cannot be given before it was started")
+    latency = latency_ms(started, answered)
+    try:
+        with connection.begin_nested():
+            return _insert_attempt(connection, given, marks, latency)
+    except IntegrityError as error:
+        if find_attempt(connection, given.uuid) is not None:
+            raise AttemptUuidTaken(given.uuid) from error
+        raise
+
+
+def _insert_attempt(connection: Connection, given: GivenAnswer, marks: AttemptMarks, latency: int | None) -> int:
     attempt_id = connection.execute(
         text(
             "INSERT INTO study_attempt (uuid, session_id, activity_item_id, activity_type, item_id, direction, input_mode, response, "
@@ -245,9 +282,9 @@ def save_attempt(connection: Connection, given: GivenAnswer, marks: AttemptMarks
             "response": given.response,
             "correct": None if marks.is_correct is None else int(marks.is_correct),
             "rung": given.help_rung,
-            "latency": _milliseconds(answered - started),
-            "started_at": iso(started),
-            "answered_at": iso(answered),
+            "latency": latency,
+            "started_at": iso(_utc(given.started_at)),
+            "answered_at": iso(_utc(given.answered_at)),
         },
     ).scalar_one()
     for position, step in enumerate(marks.steps, start=1):
@@ -284,6 +321,10 @@ def done_activities(connection: Connection, session_id: int) -> set[int]:
         text("SELECT activity_item_id FROM study_activity_completion WHERE session_id = :session"), {"session": session_id}
     )
     return {int(activity_id) for (activity_id,) in rows}
+
+
+def _session_uuid_used(connection: Connection, uuid: str) -> bool:
+    return connection.execute(text("SELECT 1 FROM study_session WHERE uuid = :uuid"), {"uuid": uuid}).first() is not None
 
 
 def _lesson_completed(connection: Connection, enrolment_id: int, lesson_item_id: int) -> bool:

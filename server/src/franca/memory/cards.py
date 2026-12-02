@@ -109,8 +109,8 @@ def meet_item(connection: Connection, *, enrolment_id: int, item_id: int, met_at
 
 def find_card(connection: Connection, *, enrolment_id: int, item_id: int, key: CardKey, made_by: datetime | None = None) -> int | None:
     """The id of the learner's card of the item with this direction and form type, or None when there is none. With
-    made_by, a card made after that moment counts as not there, so that an answer sent again finds the cards that were
-    there when it was first given."""
+    made_by, a card made after that moment counts as not there. That way, when an answer is sent again, the cards are
+    found as they were when it was first given."""
     key.check()
     made_by_text = None if made_by is None else iso(check_moment(made_by, "moment"))
     card_id = connection.execute(

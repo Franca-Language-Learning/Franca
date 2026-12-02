@@ -21,9 +21,9 @@ from franca.api.media_links import MediaLinks
 from franca.api.no_store import NoStoreMiddleware
 from franca.api.recall_keys import RecallKeys
 
-# The one import of a module's file rather than its package root: the provisional answer checker is kept out of
-# franca.catalogue's root on purpose (franca.catalogue.answer_tests). It is the app's checker until story E07-001, which
-# replaces this import and the line in create_app that uses it.
+# This is the one import of a module's file rather than its package root. The provisional answer checker is kept out
+# of franca.catalogue's root on purpose (franca.catalogue.answer_tests). It is the app's checker until story E07-001,
+# when this import and the line in create_app that uses it are replaced.
 from franca.catalogue.answer_tests import check_answer_provisionally
 from franca.platform import MediaStore, Settings, leave_out_query_strings, load_settings, make_engine
 
