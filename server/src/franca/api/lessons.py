@@ -39,7 +39,7 @@ from franca.api.course_types import (
 )
 from franca.api.dependencies import NOT_SIGNED_IN, Db, SignedIn
 from franca.api.exercises import AnswerFields, Help, ResultFields
-from franca.api.help_ladder import HelpLadder, failed_step
+from franca.api.help_ladder import HINT_RUNG, HelpLadder, failed_step
 from franca.api.lesson_runs import (
     ANSWER_RUNG,
     CheckingTools,
@@ -549,8 +549,8 @@ def lesson_router() -> APIRouter:
         """The content of one rung of the three-rung help ladder (story E07-008, which replaces the ladder of E07-003):
         a hint, the steps of the rule for this exercise, or the answer with a link to the rule card. Nothing is saved
         here: the device sends the rung the learner opened with the next answer (helpRung in submitAttempt)."""
-        # Story E07-003 builds this route (franca.api.help_ladder). Another learner's run is answered with 404, as a run
-        # that is not there. The hint names the step that the learner's last wrong answer went wrong at, when its
+        # This route is built in story E07-003 (franca.api.help_ladder). Another learner's run is answered with 404, as a
+        # run that is not there. The hint names the step that the learner's last wrong answer went wrong at, when its
         # feedback names one.
         run = learners_run(db, runUuid, learner.learner_id)
         now = utc_now()
@@ -558,7 +558,7 @@ def lesson_router() -> APIRouter:
             lesson = open_run_lesson(session, run, signer, keys, now)
             _shown, row = lesson.activity(activityId)
             ladder = HelpLadder(Marker.for_run(db, lesson, run, checker, signer, now))
-            failed = failed_step(db, run, row.item_id, slot) if rung == 1 else None
+            failed = failed_step(db, run, row.item_id, slot) if rung == HINT_RUNG else None
             return ladder.rung(activityId, rung, slot, failed)
 
     @router.post(

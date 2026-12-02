@@ -3,30 +3,32 @@
 
 User story: as a learner, I want a prompt, then a hint, then the answer with a rule, so that I try to fix it myself first.
 
-The ladder has three rungs in every exercise. Rung 1 is the tip that names a step of the rule, rung 2 is Stap voor stap
-with the steps of the rule for this exercise, and rung 3 is the answer with a link to the rule card. getHelp gives the
-content of a rung and saves nothing. The device sends the highest rung the learner opened with the next answer, and
+The ladder has three rungs. Rung 1 is the tip that names a step of the rule, and rung 2 is Stap voor stap with the
+steps of the rule for this exercise. Rung 3 is the answer. Each rung of an activity with a grammar point has the key of
+its rule card. getHelp gives the content of a rung and saves nothing. The device sends the highest rung the learner opened with the next answer, and
 submitAttempt saves it as study_attempt.help_rung and gives the next rung in the ladder of the result.
 
 Acceptance criteria and the tests that show them:
 
-- Three steps: test_the_ladder_goes_up_one_rung_after_each_wrong_answer, test_the_hint_names_the_first_step_on_the_path,
-  test_after_a_wrong_answer_the_hint_names_the_step_that_went_wrong, test_step_by_step_gives_the_steps_on_the_path,
-  test_the_answer_rung_gives_the_answer_and_the_rule_card, test_a_rung_that_the_gap_does_not_have_is_skipped and
+- Three steps: test_the_ladder_goes_up_one_rung_after_a_wrong_answer, test_the_hint_names_the_first_step_on_the_path,
+  test_after_a_wrong_answer_the_hint_names_the_step_that_went_wrong, test_step_by_step_has_the_steps_on_the_path,
+  test_the_answer_rung_has_the_answer_and_the_rule_card, test_a_rung_that_the_gap_does_not_have_is_skipped and
   test_the_learner_can_go_straight_to_the_answer_rung.
-- Links to the rule card: test_the_answer_rung_gives_the_answer_and_the_rule_card (grammarKey, for getRuleCard).
-- Ladder state saved per attempt: test_a_right_answer_after_each_rung_gets_its_grade,
-  test_a_resumed_run_comes_back_at_the_saved_rung and test_asking_for_help_saves_nothing.
+- Links to the rule card: grammarKey (for getRuleCard) in test_the_hint_names_the_first_step_on_the_path,
+  test_step_by_step_has_the_steps_on_the_path and test_the_answer_rung_has_the_answer_and_the_rule_card, and
+  test_the_rule_card_can_be_opened_from_each_rung.
+- Ladder state saved per attempt: test_a_right_answer_is_graded_by_its_rung,
+  test_a_resumed_run_comes_back_at_the_saved_rung and test_nothing_is_saved_when_help_is_asked_for.
 
 Other tests show that another learner cannot ask for help in the learner's run
 (test_another_learner_cannot_ask_for_help_in_the_run) and that there is nothing of the answer in rungs 1 and 2
-(test_no_rung_before_the_answer_rung_gives_the_answer). Help that an activity does not have is answered with 404
+(test_the_answer_is_in_no_rung_before_the_answer_rung). Help that an activity does not have is answered with 404
 (test_help_that_the_activity_does_not_have_is_answered_with_404).
 
 The fixture lesson has three activities with a ladder. fill-gap is a cloze with the rule fx:grammar:niet-geen-rule and
 the rungs 1, 2 and 3. choose-sentence is a choice with the rungs 1 and 3. recall-word is a recall card with the rungs 1
-and 3. The server has no checker rules of its own until the pack importer keeps the pack file, so the tests give the
-app the checker rules of the fixture's grammar files.
+and 3. The server has no checker rules of its own until the pack importer keeps the pack file, so in these tests the app
+is given the checker rules of the fixture's grammar files.
 """
 
 import uuid
@@ -38,6 +40,7 @@ from typing import Any
 import pytest
 import yaml
 from catalogue_fixture_pack import FIXTURE, load_pack
+from hidden_answers import hidden_answers, leaks
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
@@ -55,9 +58,19 @@ RULE_KEY = "fx:grammar:niet-geen-rule"
 FIRST_STEP = f"{RULE_KEY}#ng-1"
 SECOND_STEP = f"{RULE_KEY}#ng-2"
 WRONG = "fixture wrong answer"
-# What would give the answers of the fixture lesson away: the accepted answers, the right option of the choice and the
-# item key of the word that the recall card asks for.
-ANSWERS = ["fixture answer", "fixture northern answer", "fixture word", "fixture option one.", "fx:lexeme:zakje"]
+LESSON_FILE = FIXTURE / "course/u05-l03.lesson.yaml"
+
+
+def giveaways() -> dict[str, set[str]]:
+    """What would give the answers of the fixture lesson away, read from the pack files: for a card that hides a word,
+    its accepted answers and its word's item key, lemma, forms, picture description and recording (hidden_answers), and
+    for a choice the text of its right options."""
+    found = hidden_answers()
+    for card in yaml.safe_load(LESSON_FILE.read_text(encoding="utf-8"))["activities"]:
+        right = {option["tl"] for option in card.get("options", []) if option.get("correct")}
+        if right:
+            found[card["id"]] = right
+    return found
 
 
 def fixture_rules(language: str, version: str) -> Mapping[str, tuple[CheckerRule, ...]]:
@@ -171,7 +184,7 @@ def test_the_hint_names_the_first_step_on_the_path(learner: Learner) -> None:
     assert answer.json() == {
         "slot": 0,
         "rung": 1,
-        "content": {"kind": "hint", "text": {"en": "Fixture hint.", "tl": None}, "stepKey": FIRST_STEP},
+        "content": {"kind": "hint", "text": {"en": "Fixture hint.", "tl": None}, "stepKey": FIRST_STEP, "grammarKey": NIET_GEEN},
     }
 
 
@@ -182,7 +195,12 @@ def test_after_a_wrong_answer_the_hint_names_the_step_that_went_wrong(make_learn
 
     hint = learner.help(1).json()
 
-    assert hint["content"] == {"kind": "hint", "text": {"en": "Fixture second question?", "tl": None}, "stepKey": SECOND_STEP}
+    assert hint["content"] == {
+        "kind": "hint",
+        "text": {"en": "Fixture second question?", "tl": None},
+        "stepKey": SECOND_STEP,
+        "grammarKey": NIET_GEEN,
+    }
 
 
 def test_after_a_right_answer_the_hint_is_the_pack_hint(make_learner: Callable[..., Learner]) -> None:
@@ -193,7 +211,7 @@ def test_after_a_right_answer_the_hint_is_the_pack_hint(make_learner: Callable[.
     assert learner.help(1).json()["content"]["stepKey"] == FIRST_STEP
 
 
-def test_step_by_step_gives_the_steps_on_the_path(learner: Learner) -> None:
+def test_step_by_step_has_the_steps_on_the_path(learner: Learner) -> None:
     answer = learner.help(2)
 
     assert answer.status_code == 200, answer.text
@@ -211,12 +229,13 @@ def test_step_by_step_gives_the_steps_on_the_path(learner: Learner) -> None:
                     "expectedOutcomeNo": 1,
                 }
             ],
+            "grammarKey": NIET_GEEN,
         },
     }
 
 
 @pytest.mark.parametrize(("variety", "also"), [("fx-north", ["fixture northern answer"]), ("fx-south", [])])
-def test_the_answer_rung_gives_the_answer_and_the_rule_card(make_learner: Callable[..., Learner], variety: str, also: list[str]) -> None:
+def test_the_answer_rung_has_the_answer_and_the_rule_card(make_learner: Callable[..., Learner], variety: str, also: list[str]) -> None:
     learner = make_learner(variety=variety)
 
     answer = learner.help(3)
@@ -236,9 +255,11 @@ def test_the_answer_rung_gives_the_answer_and_the_rule_card(make_learner: Callab
     }
 
 
-def test_the_rule_card_of_the_answer_rung_can_be_opened(learner: Learner) -> None:
-    grammar_key = learner.help(3).json()["content"]["grammarKey"]
+@pytest.mark.parametrize("rung", [1, 2, 3])
+def test_the_rule_card_can_be_opened_from_each_rung(learner: Learner, rung: int) -> None:
+    grammar_key = learner.help(rung).json()["content"]["grammarKey"]
 
+    assert grammar_key == NIET_GEEN
     assert learner.client.get(f"/api/v1/courses/fx/rule-cards/{grammar_key}").status_code == 200
 
 
@@ -246,7 +267,12 @@ def test_a_choice_has_its_hint_and_its_right_option_as_the_answer(learner: Learn
     hint = learner.help(1, "choose-sentence").json()
     answer = learner.help(3, "choose-sentence").json()
 
-    assert hint["content"] == {"kind": "hint", "text": {"en": "Fixture hint for the choice.", "tl": None}, "stepKey": None}
+    assert hint["content"] == {
+        "kind": "hint",
+        "text": {"en": "Fixture hint for the choice.", "tl": None},
+        "stepKey": None,
+        "grammarKey": None,
+    }
     assert answer["content"] == {
         "kind": "answer",
         "answer": "Fixture option one.",
@@ -257,18 +283,23 @@ def test_a_choice_has_its_hint_and_its_right_option_as_the_answer(learner: Learn
     }
 
 
-def test_a_recall_card_gives_its_word_at_the_answer_rung(learner: Learner) -> None:
+def test_the_word_of_a_recall_card_is_given_at_the_answer_rung(learner: Learner) -> None:
     hint = learner.help(1, "recall-word").json()
     answer = learner.help(3, "recall-word").json()
 
-    assert hint["content"] == {"kind": "hint", "text": {"en": "Fixture hint for the word.", "tl": None}, "stepKey": None}
+    assert hint["content"] == {
+        "kind": "hint",
+        "text": {"en": "Fixture hint for the word.", "tl": None},
+        "stepKey": None,
+        "grammarKey": None,
+    }
     assert (answer["content"]["answer"], answer["content"]["grammarKey"], answer["content"]["ruleKey"]) == ("fixture word", None, None)
 
 
 # --- the order of the rungs
 
 
-def test_the_ladder_goes_up_one_rung_after_each_wrong_answer(learner: Learner) -> None:
+def test_the_ladder_goes_up_one_rung_after_a_wrong_answer(learner: Learner) -> None:
     kinds = {1: "hint", 2: "steps", 3: "answer"}
     rung = 0
     for expected_next in (1, 2, 3):
@@ -310,7 +341,7 @@ def test_the_learner_can_go_straight_to_the_answer_rung(learner: Learner) -> Non
     ("rung", "grade", "source"),
     [(0, 4, "auto"), (1, 2, "auto"), (2, 2, "step_by_step"), (3, 1, "auto")],
 )
-def test_a_right_answer_after_each_rung_gets_its_grade(learner: Learner, engine: Engine, rung: int, grade: int, source: str) -> None:
+def test_a_right_answer_is_graded_by_its_rung(learner: Learner, engine: Engine, rung: int, grade: int, source: str) -> None:
     result = learner.answer("fixture answer", help_rung=rung)
 
     assert result["verdict"] == "correct"
@@ -335,7 +366,7 @@ def test_a_resumed_run_comes_back_at_the_saved_rung(learner: Learner) -> None:
     assert learner.activity() == state
 
 
-def test_asking_for_help_saves_nothing(learner: Learner, engine: Engine) -> None:
+def test_nothing_is_saved_when_help_is_asked_for(learner: Learner, engine: Engine) -> None:
     for rung in (1, 2, 3):
         assert learner.help(rung).status_code == 200
 
@@ -364,9 +395,11 @@ def test_another_learner_cannot_ask_for_help_in_the_run(
 
 @pytest.mark.parametrize("answered", [False, True])
 @pytest.mark.parametrize(("activity_id", "rungs"), [("fill-gap", (1, 2)), ("choose-sentence", (1,)), ("recall-word", (1,))])
-def test_no_rung_before_the_answer_rung_gives_the_answer(
+def test_the_answer_is_in_no_rung_before_the_answer_rung(
     learner: Learner, activity_id: str, rungs: tuple[int, ...], answered: bool
 ) -> None:
+    hidden = giveaways()
+    assert {"fill-gap", "choose-sentence", "recall-word"} <= hidden.keys()
     if answered:
         fields = {"answers": [], "choices": [1], "inputMode": "tapped"} if activity_id == "choose-sentence" else {}
         learner.answer(WRONG, activity_id=activity_id, **fields)
@@ -374,8 +407,7 @@ def test_no_rung_before_the_answer_rung_gives_the_answer(
     for rung in rungs:
         answer = learner.help(rung, activity_id)
         assert answer.status_code == 200, answer.text
-        shown = answer.text.lower()
-        assert [given for given in ANSWERS if given in shown] == []
+        assert leaks(answer.json(), hidden) == []
 
 
 @pytest.mark.parametrize(

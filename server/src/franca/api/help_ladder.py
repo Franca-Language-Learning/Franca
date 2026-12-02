@@ -1,23 +1,26 @@
 """The content of the help ladder of a lesson activity (story E07-003, in the three-rung form of story E07-008).
 
-The owner decided on 11 November (whole-app review) that every exercise has the same ladder of three rungs:
+The owner decided on 11 November (whole-app review) that exercises have the same ladder of three rungs:
 
 1. The hint is a tip that names a step of the rule. After a wrong answer whose feedback names a rule step (a checker
    rule of the pack, with its error class, story E07-002), the tip is the question of that step. Otherwise the tip is
    the pack's hint for the gap, and the step it names is the first step on the gap's path through the rule.
 2. Stap voor stap has the steps on the gap's path through the activity's rule. A step comes with its question and its
    outcomes, and with the number of the outcome that fits this exercise. The actions of the outcomes are left out,
-   because they can say the answer.
+   because the answer can be read in them.
 3. The answer rung has the preferred answer for the learner's variety and the other answers accepted for it. It also
-   has the pack's note and the keys of the grammar point and the rule, so that the client can link to the rule card
-   (getRuleCard).
+   has the pack's note and the key of the rule.
 
-A gap has the rungs that its pack fields give (help_rungs in franca.api.catalogue), and rung 3 in every case. A rung,
-gap or activity that has no help is answered with 404. Nothing is saved here. The device sends the highest rung the
-learner opened with the next answer (helpRung in submitAttempt), and the ladder of the result has the next rung.
+The rule card is one link away on each rung. Each rung has the key of the activity's grammar point (grammarKey), so
+that the client can link to the rule card (getRuleCard). An activity with no grammar point has null there.
 
-Before rung 3, no accepted answer or right option is given, and no item key of a word. A recall card names its word by
-an opaque key alone (decision record 0010), and there is no key in its hint.
+A gap has rung 3, and rungs 1 and 2 when its pack fields have them (help_rungs in franca.api.catalogue). Help that the
+activity does not have is answered with 404. Nothing is saved here. The device sends the highest rung the learner
+opened with the next answer (helpRung in submitAttempt), and the ladder of the result has the next rung.
+
+Before rung 3, no accepted answer or right option is given, and no item key of a word. The grammar key names the rule
+and not the word in the gap, and the lesson has it already (decision record 0010). A recall card names its word by an
+opaque key in the lesson, and there is no key of the word in its help.
 """
 
 from collections.abc import Mapping, Sequence
@@ -122,24 +125,31 @@ class HelpLadder:
         gap, row = self.gap(activity_id, slot)
         if rung not in gap.rungs:
             raise no_help("The gap has no such rung")
+        grammar_key = self.grammar_key(row)
         if rung == HINT_RUNG:
-            return Help(slot=gap.slot, rung=rung, content=self.hint(gap, failed))
+            return Help(slot=gap.slot, rung=rung, content=self.hint(gap, failed, grammar_key))
         if rung == STEPS_RUNG:
-            return Help(slot=gap.slot, rung=rung, content=self.steps(gap))
-        return Help(slot=gap.slot, rung=rung, content=self.answer(gap, row))
+            return Help(slot=gap.slot, rung=rung, content=self.steps(gap, grammar_key))
+        return Help(slot=gap.slot, rung=rung, content=self.answer(gap, row, grammar_key))
 
-    def hint(self, gap: GapHelp, failed: str | None) -> HintHelp:
+    def grammar_key(self, row: catalogue.Activity) -> str | None:
+        """The key of the activity's grammar point, which opens its rule card, or None when it has none."""
+        if row.grammar_item_id is None:
+            return None
+        return self.course.keys([row.grammar_item_id]).get(row.grammar_item_id)
+
+    def hint(self, gap: GapHelp, failed: str | None, grammar_key: str | None) -> HintHelp:
         """The tip that names the step that went wrong, or the pack's hint with the first step on the path."""
         if failed is not None:
             question = self.questions([failed]).get(failed)
             if question is not None:
-                return HintHelp(kind="hint", text=question, stepKey=failed)
+                return HintHelp(kind="hint", text=question, stepKey=failed, grammarKey=grammar_key)
         path = gap.path
         text = english_first(gap.fields.get("hint"))
         if text is None:
             # help_rungs gives rung 1 to a gap that has a hint, so this line is reached when the two disagree.
             raise no_help("The gap has no such rung")
-        return HintHelp(kind="hint", text=text, stepKey=path[0].key if path else None)
+        return HintHelp(kind="hint", text=text, stepKey=path[0].key if path else None, grammarKey=grammar_key)
 
     def questions(self, step_keys: Sequence[str]) -> dict[str, EnglishFirst]:
         """The question of each rule step of the run's pack version, by step key. A key that is not a step is left out."""
@@ -151,7 +161,7 @@ class HelpLadder:
         )
         return {ids[item_id]: EnglishFirst(en=en, tl=tl) for item_id, en, tl in rows}
 
-    def steps(self, gap: GapHelp) -> StepsHelp:
+    def steps(self, gap: GapHelp, grammar_key: str | None) -> StepsHelp:
         """The steps on the gap's path through the rule, with the outcomes of each and the one that fits."""
         rule_id = self.course.item_id(gap.rule_key) if gap.rule_key is not None else None
         label = self.course.labels([rule_id]).get(rule_id) if rule_id is not None else None
@@ -169,6 +179,7 @@ class HelpLadder:
                 for step in path
                 if step.key in questions
             ],
+            grammarKey=grammar_key,
         )
 
     def outcomes(self, step_keys: Sequence[str]) -> dict[str, list[OutcomeChoice]]:
@@ -192,7 +203,7 @@ class HelpLadder:
             found.setdefault(ids[step_id], []).append(OutcomeChoice(no=outcome_no, answer=EnglishFirst(en=en, tl=tl)))
         return found
 
-    def answer(self, gap: GapHelp, row: catalogue.Activity) -> AnswerHelp:
+    def answer(self, gap: GapHelp, row: catalogue.Activity, grammar_key: str | None) -> AnswerHelp:
         """The answer with the keys of the rule card. For a choice, the answer is the text of the right option, or
         the texts of the right options on lines of their own."""
         payload: dict[str, Any] = row.payload or {}
@@ -204,7 +215,6 @@ class HelpLadder:
             options = self.marker.accepted_answers(row).get(gap.slot, [])
             text = preferred(options, variety) or (options[0].text if options else "")
             also = [option.text for option in options if option.variety in (None, variety) and option.text != text]
-        grammar_key = self.course.keys([row.grammar_item_id]).get(row.grammar_item_id) if row.grammar_item_id is not None else None
         return AnswerHelp(
             kind="answer",
             answer=text,
