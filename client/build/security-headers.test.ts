@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CADDYFILE, readSecurityHeaders, securityHeaders } from "./security-headers";
+import { CADDYFILE, readMediaHeaders, readSecurityHeaders, securityHeaders } from "./security-headers";
 
 const SNIPPET = [
   "(security_headers) {",
@@ -18,6 +18,21 @@ const SNIPPET = [
   "",
   "(other) {",
   "\theader X-Other yes",
+  "}",
+].join("\n");
+
+const MEDIA_SNIPPET = [
+  "(media_headers) {",
+  "\t# A comment",
+  "\theader /api/v1/media/* {",
+  "\t\tdefer",
+  "\t\tContent-Security-Policy \"sandbox; default-src 'none'\"",
+  "\t}",
+  "\theader /api/v1/media/* {",
+  "\t\tdefer",
+  "\t\tmatch header Content-Type application/pdf",
+  "\t\tContent-Disposition attachment",
+  "\t}",
   "}",
 ].join("\n");
 
@@ -79,6 +94,74 @@ describe("the style hashes in the Content-Security-Policy", () => {
   });
 });
 
+describe("readMediaHeaders", () => {
+  it("reads the path and the headers of the (media_headers) snippet", () => {
+    expect(readMediaHeaders(MEDIA_SNIPPET)).toEqual({
+      pathPrefix: "/api/v1/media/",
+      headers: { "Content-Security-Policy": "sandbox; default-src 'none'" },
+      whenContentType: {
+        "application/pdf": { "Content-Disposition": "attachment" },
+      },
+    });
+  });
+
+  it("gives no media headers when the Caddyfile has no (media_headers) snippet", () => {
+    expect(readMediaHeaders(SNIPPET)).toBeUndefined();
+  });
+
+  // infra/tests/security_headers.py reads the same snippet and refuses the same lines, so that Caddy and the preview
+  // server cannot send different headers.
+  it.each([
+    ["\t\tContent-Disposition attachment", "\t\tmatch status 404", "line that is not known: match status 404"],
+    ["\t\tdefer", "\t\t# defer is left out", "without defer as its first line"],
+    ["\theader /api/v1/media/* {", "\theader /api/v1/other/* {", "different paths"],
+    ["\theader /api/v1/media/* {", "\theader @media {", "line that is not known: header @media {"],
+    ["\t# A comment", "\t@media path /api/v1/media/*", "line that is not known: @media path /api/v1/media/*"],
+  ])("refuses a snippet in which %j is replaced by %j", (old, replacement, error) => {
+    const lines = MEDIA_SNIPPET.split("\n");
+    lines[lines.indexOf(old)] = replacement;
+
+    expect(() => readMediaHeaders(lines.join("\n"))).toThrow(error);
+  });
+
+  it("reads Franca's Caddyfile, which has a sandbox policy for media files and sends PDF files as downloads", () => {
+    const media = readMediaHeaders(readFileSync(CADDYFILE, "utf-8"))!;
+
+    expect(media.pathPrefix).toBe("/api/v1/media/");
+    expect(media.headers["Content-Security-Policy"]).toBe(
+      "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'none'",
+    );
+    expect(media.whenContentType).toEqual({
+      "application/pdf": { "Content-Disposition": "attachment" },
+    });
+  });
+});
+
+/** The middleware that the plugin gives the preview server for a Caddyfile. */
+function previewMiddleware(caddyfile: string) {
+  const use = vi.fn();
+  const hook = securityHeaders(caddyfile).configurePreviewServer as unknown as (server: {
+    middlewares: { use: typeof use };
+  }) => void;
+  hook({ middlewares: { use } });
+  return use.mock.calls[0]![0] as (request: unknown, response: unknown, next: () => void) => void;
+}
+
+/** A stand-in for Node's ServerResponse with the headers in a map, as the proxy writes them before writeHead. */
+function fakeResponse(upstream: Record<string, string>) {
+  const headers = new Map(Object.entries(upstream).map(([name, value]) => [name.toLowerCase(), value]));
+  const writeHead = vi.fn();
+  return {
+    response: {
+      setHeader: (name: string, value: string) => headers.set(name.toLowerCase(), value),
+      getHeader: (name: string) => headers.get(name.toLowerCase()),
+      writeHead,
+    },
+    headers,
+    writeHead,
+  };
+}
+
 describe("securityHeaders", () => {
   it("is used by the preview server only, so that the development server keeps Vite's inline scripts", () => {
     const plugin = securityHeaders();
@@ -104,5 +187,39 @@ describe("securityHeaders", () => {
       ["Content-Security-Policy", "default-src 'self'; script-src 'self'"],
     ]);
     expect(next).toHaveBeenCalledOnce();
+  });
+
+  it("sends the media headers on the media route when the answer is written, after the security headers", () => {
+    const middleware = previewMiddleware(`${SNIPPET}\n\n${MEDIA_SNIPPET}\n`);
+    const { response, headers, writeHead } = fakeResponse({});
+    middleware({ url: "/api/v1/media/abc?expires=1&signature=x" }, response, vi.fn());
+    expect(headers.get("content-security-policy")).toBe("default-src 'self'; script-src 'self'");
+
+    headers.set("content-type", "image/svg+xml");
+    (response.writeHead as (status: number) => void)(200);
+
+    expect(headers.get("content-security-policy")).toBe("sandbox; default-src 'none'");
+    expect(headers.has("content-disposition")).toBe(false);
+    expect(writeHead).toHaveBeenCalledWith(200);
+  });
+
+  it("sends a PDF file from the media route as a download", () => {
+    const middleware = previewMiddleware(`${SNIPPET}\n\n${MEDIA_SNIPPET}\n`);
+    const { response, headers } = fakeResponse({});
+    middleware({ url: "/api/v1/media/abc" }, response, vi.fn());
+    headers.set("content-type", "application/pdf");
+
+    (response.writeHead as (status: number) => void)(206);
+
+    expect(headers.get("content-disposition")).toBe("attachment");
+  });
+
+  it("leaves the answers of other routes with the security headers", () => {
+    const middleware = previewMiddleware(`${SNIPPET}\n\n${MEDIA_SNIPPET}\n`);
+    const { response, headers, writeHead } = fakeResponse({});
+    middleware({ url: "/api/v1/health" }, response, vi.fn());
+
+    expect(response.writeHead).toBe(writeHead);
+    expect(headers.get("content-security-policy")).toBe("default-src 'self'; script-src 'self'");
   });
 });

@@ -59,6 +59,15 @@ for path in / /some/client/route /healthz /api/v1/health /api/v1/me; do
         fail "the security headers of $path: $headers_result"
     fi
 done
+# The answers of the media route have the sandbox policy for media files instead (story E01-026). Without a session the
+# app answers 401, and Caddy adds the same headers as it does to a file. A pass also shows that the media policy replaces
+# the general one, which depends on the order of the header directives in the Caddyfile.
+media_path="/api/v1/media/$(printf '0%.0s' {1..64})?expires=1&signature=x"
+if headers_result="$(curl -sS -D - -o /dev/null "$base$media_path" | python3 -I infra/tests/security_headers.py --media)"; then
+    pass "the headers of the media route have the sandbox policy"
+else
+    fail "the headers of the media route: $headers_result"
+fi
 # grep reads all of the 50 kB file here. With grep -q, grep can stop at the match while curl is still writing, and the
 # pipeline then fails under pipefail, because curl cannot finish writing.
 if curl -fsS "$base/THIRD-PARTY-LICENSES.txt" | grep '^Package: react$' >/dev/null; then pass "the client's licence notices are served"; else fail "the client's licence notices are not served at /THIRD-PARTY-LICENSES.txt"; fi
