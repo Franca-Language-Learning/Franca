@@ -4,12 +4,12 @@ Other modules import this module's package root only (franca.catalogue), never i
 of the catalogue tables are in models.py and are imported from here. The reading of a pack's active version for the
 course routes (stories E04-002 and E15-004) is in course_content.py, and the check of which media files may be fetched
 (story E04-004) is in media.py. The pack builder (story E03-002) is in
-pack_build.py, with the rule-card renderer in rule_cards.py and the answer tests in answer_tests.py. It is run with
-python -m franca.catalogue (__main__.py). The provisional answer checker in answer_tests.py is not exported here,
-because it is for the build command alone.
+pack_build.py, with the rule-card renderer in rule_cards.py. It is run with python -m franca.catalogue (__main__.py).
+The pack builder runs each pack's answer tests with the answer checker of franca.checking (story E07-001). Accepted,
+AnswerChecker and Verdict are the checker's types, and they are exported here as well, because code written before
+story E07-001 imports them from this module.
 """
 
-from franca.catalogue.answer_tests import Accepted, AnswerChecker, Verdict
 from franca.catalogue.course_content import Course, ItemLabel, RuleCardRows, SpeakerInfo, WordMedia, open_course
 from franca.catalogue.media import served_media
 from franca.catalogue.models import (
@@ -82,6 +82,7 @@ from franca.catalogue.models import (
 )
 from franca.catalogue.pack_build import BuildFailed, BuiltPack, Problem, build_pack
 from franca.catalogue.rule_cards import render_markdown, sanitise_html
+from franca.checking import Accepted, AnswerChecker, Verdict
 
 __all__ = [
     "CatalogueBase",

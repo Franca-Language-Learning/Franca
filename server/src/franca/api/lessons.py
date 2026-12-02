@@ -445,8 +445,8 @@ def lesson_router() -> APIRouter:
         answer sent again by the same learner with the same UUID gives the same result. An answer UUID that belongs to
         another learner, or that was saved with different content, is answered with 409 and no content. Stories
         E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003."""
-        # Until story E07-001, answers are checked by the provisional checker of franca.catalogue, which gives a
-        # verdict for each gap and no remarks, so feedback is empty and no checking_feedback row is written.
+        # Answers are checked by franca.checking (story E07-001), which gives a verdict for each gap and no error
+        # types, so feedback is empty and no checking_feedback row is written until story E07-002.
         # The answer UUID is looked up before the run, so that another learner's UUID gets 409 whichever run it names,
         # and a new answer to another learner's run gets 404. An answer sent again is not saved again: its result is
         # worked out from what was saved when it was first given.

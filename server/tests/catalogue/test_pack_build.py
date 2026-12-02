@@ -8,11 +8,12 @@ pack (the reason is in the docstring of franca.catalogue.pack_build).
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import re
 import shutil
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,8 +23,8 @@ import yaml
 
 from franca.catalogue import BuildFailed, BuiltPack, Problem, build_pack
 from franca.catalogue import pack_build as pack_build_module
-from franca.catalogue.answer_tests import check_answer_provisionally
 from franca.catalogue.pack_build import as_json, leave_out_marked_pictures, main
+from franca.checking import Accepted, Tolerance, Verdict, check_answer
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / "packs" / "fixture"
@@ -56,7 +57,7 @@ def activity(document: dict[str, Any], activity_id: str) -> dict[str, Any]:
 
 
 def build(folder: Path, out_dir: Path) -> BuiltPack:
-    return build_pack(folder, out_dir, checker=check_answer_provisionally, now=BUILT_AT)
+    return build_pack(folder, out_dir, now=BUILT_AT)
 
 
 def problems_of(pack: Path, tmp_path: Path) -> list[Problem]:
@@ -159,9 +160,8 @@ def test_the_zip_entry_names_cannot_leave_the_folder_they_are_extracted_to(built
     assert all(re.fullmatch(r"content/[a-z0-9-]+(/[a-z0-9-]+)*(\.[a-z0-9-]+)*\.json", name) for name in names[1:])
 
 
-def test_a_pack_cannot_be_built_without_naming_the_answer_checker(tmp_path: Path) -> None:
-    with pytest.raises(TypeError):
-        build_pack(FIXTURE, tmp_path / "out")  # type: ignore[call-arg]
+def test_the_answer_tests_are_run_with_the_answer_checker_of_franca_checking() -> None:
+    assert inspect.signature(build_pack).parameters["checker"].default is check_answer
 
 
 def test_the_answer_tests_are_not_in_the_pack_file(built: BuiltPack) -> None:
@@ -294,21 +294,26 @@ def test_a_failing_answer_test_does_not_print_the_answer(pack: Path, tmp_path: P
     assert PACK_VALUE not in "".join(lines)
 
 
-def test_an_answer_test_for_a_variety_uses_the_answers_of_that_variety(pack: Path, tmp_path: Path) -> None:
+def test_an_answer_of_the_other_variety_is_correct_in_an_answer_test_for_a_variety(pack: Path, tmp_path: Path) -> None:
     tests = [
         {"text": "fixture northern answer", "variety": "fx-north", "expect": "correct"},
-        {"text": "fixture northern answer", "variety": "fx-south", "expect": "correct"},
+        {"text": "fixture northern answer", "variety": "fx-south", "expect": "wrong"},
     ]
     edit(pack, LESSON, lambda document: activity(document, "fill-gap")["answer_tests"].extend(tests))
     assert lines_of(pack, tmp_path) == [
-        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-test-failed at /activities/2/answer_tests/4 (expected correct, got wrong)"
+        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-test-failed at /activities/2/answer_tests/4 (expected wrong, got correct)"
     ]
 
 
 def test_an_error_type_that_the_checker_names_is_compared(pack: Path, tmp_path: Path) -> None:
-    from franca.catalogue import Accepted, Verdict
-
-    def checker(answer: str, accepted: list[Accepted], variety: str | None) -> Verdict:
+    def checker(
+        answer: str,
+        accepted: Sequence[Accepted],
+        variety: str | None,
+        *,
+        other_forms: Collection[str] = (),
+        tolerance: Tolerance = "lenient",
+    ) -> Verdict:
         return (
             Verdict("wrong", "spelling")
             if answer == "fixture wrong answer"
@@ -320,6 +325,52 @@ def test_an_error_type_that_the_checker_names_is_compared(pack: Path, tmp_path: 
     assert [str(problem) for problem in failure.value.problems] == [
         f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-test-failed at /activities/2/answer_tests/2 (expected word_choice, got spelling)"
     ]
+
+
+def test_the_answer_tests_count_an_accent_slip_as_almost(pack: Path, tmp_path: Path) -> None:
+    # The answer tests are run with the lenient tolerance, because the pack's almost means a typo or an accent slip
+    # (contracts/pack/lesson.schema.json). Under the stricter settings, an almost answer is wrong.
+    def accented(document: Any) -> None:
+        activity(document, "fill-gap")["answers"][0]["accepted"][0]["text"] = "fixture ånswer"
+        activity(document, "fill-gap")["answer_tests"] = [
+            {"text": "fixture ånswer", "expect": "correct"},
+            {"text": "fixture answer", "expect": "almost"},
+            {"text": "fixture answr", "expect": "almost"},
+        ]
+
+    edit(pack, LESSON, accented)
+    assert build(pack, tmp_path / "out").pack_file.is_file()
+
+
+def make_zakjes_the_answer(document: Any) -> None:
+    """The fixture cloze with the plural of its production target fx:lexeme:zakje as the answer."""
+    activity(document, "fill-gap")["answers"][0]["accepted"] = [{"text": "zakjes", "preferred": True}]
+    activity(document, "fill-gap")["answer_tests"] = [{"text": "zakjes", "expect": "correct"}, {"text": "zakjse", "expect": "almost"}]
+
+
+def test_a_typo_that_makes_another_form_of_a_word_of_the_activity_is_wrong(pack: Path, tmp_path: Path) -> None:
+    # zakje is one letter from zakjes, and it is the lemma of a word of the activity, so it is not a typo.
+    edit(pack, LESSON, make_zakjes_the_answer)
+    edit(pack, LESSON, lambda document: activity(document, "fill-gap")["answer_tests"].append({"text": "zakje", "expect": "wrong"}))
+    assert build(pack, tmp_path / "first build").pack_file.is_file()
+
+    edit(pack, LESSON, lambda document: activity(document, "fill-gap")["answer_tests"][2].update(expect="almost"))
+    assert lines_of(pack, tmp_path) == [
+        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-test-failed at /activities/2/answer_tests/2 (expected almost, got wrong)"
+    ]
+
+
+def test_the_other_forms_of_an_activity_come_from_its_words_and_chunks(pack: Path, tmp_path: Path) -> None:
+    # The same answer is a typo when the word is not one of the activity's items or production targets.
+    def without_zakje(document: Any) -> None:
+        cloze = activity(document, "fill-gap")
+        cloze["items"].remove("fx:lexeme:zakje")
+        cloze["production_targets"].remove("fx:lexeme:zakje")
+        cloze["answer_tests"].append({"text": "zakje", "expect": "almost"})
+
+    edit(pack, LESSON, make_zakjes_the_answer)
+    edit(pack, LESSON, without_zakje)
+    assert build(pack, tmp_path / "out").pack_file.is_file()
 
 
 def test_an_answer_test_for_a_gap_with_no_answers_is_a_problem(pack: Path, tmp_path: Path) -> None:
@@ -744,7 +795,7 @@ def test_the_command_writes_the_pack_file_and_exits_with_0(tmp_path: Path, capsy
     assert (tmp_path / "out" / "fx-0.1.0.franca-pack.zip").is_file()
     assert "fx-0.1.0.franca-pack.zip" in out
     assert "error-type-not-checked" in out
-    assert "provisional answer checker" in out
+    assert "provisional" not in out
 
 
 def test_the_command_prints_each_problem_and_exits_with_1(pack: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

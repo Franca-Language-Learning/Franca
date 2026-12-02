@@ -6,9 +6,9 @@ the same lesson content that getLesson gives, so an item hidden on a card of the
 result of an answer, as in the lesson (decision record 0010). The opaque key is mapped back to its item with
 RecallKeys, and a key that maps to no production target of the activity is answered with 404.
 
-Answers are marked by the AnswerChecker in app.state. Until story E07-001 that is the provisional checker of
-franca.catalogue, the one the pack builder uses for its answer tests. It gives a verdict for each gap and no remarks, so
-the feedback of a result is empty until stories E07-001 and E07-002.
+Answers are marked by the AnswerChecker in app.state, which is check_answer from franca.checking (story E07-001), the
+one the pack builder uses for its answer tests. It gives a verdict for each gap and no error types, so the feedback of a
+result is empty until story E07-002.
 
 The grade of each card is inferred by franca.memory (story E05-003) and the card is scheduled by franca.memory (story
 E05-002), which writes the row of memory_review_log when the schedule is changed. For an answer that is sent again, the

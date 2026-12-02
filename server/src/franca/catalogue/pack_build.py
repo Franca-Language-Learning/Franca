@@ -26,10 +26,13 @@ listed.
    - preferred-answer: a gap without exactly one preferred answer.
    - unknown-variety: a variety in an accepted answer or an answer test that pack.yaml does not list.
    - answer-test-failed and answer-test-without-gap: an answer test that gets another verdict, or another error type,
-     from the answer checker, or that names a gap with no accepted answers. The answer checker is an argument of
-     build_pack (franca.catalogue.answer_tests). The command uses the provisional checker until stories E07-001 and
-     E07-002 are done, and says so. When the checker names no error type for a wrong answer, the expected error type
-     cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
+     from the answer checker, or that names a gap with no accepted answers. The answer checker is check_answer of
+     franca.checking (story E07-001), and build_pack takes another one as an argument for the tests. The answer tests
+     are run with the lenient tolerance, because almost in an answer test means a typo or an accent slip
+     (contracts/pack/lesson.schema.json). The item's other forms, which make a typo wrong, are the lemmas, texts and
+     forms of the words and chunks in the activity's items and production targets. The checker names no error type
+     for a wrong answer until story E07-002, so the expected error type cannot be compared. The build goes on, and the
+     test is listed as error-type-not-checked.
    - not-a-number: a number written as .nan, or as .inf where a schema has no limit. NaN passes the schemas, because no
      comparison with NaN is true. JSON has no NaN and no infinity, so they cannot be written to the pack file.
    - answer-in-recall-card: a recall card (a retrieval_card with direction recall) whose id or prompt in the course
@@ -123,8 +126,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, cast
 
-from franca.catalogue.answer_tests import Accepted, AnswerChecker, check_answer_provisionally
 from franca.catalogue.rule_cards import render_markdown
+from franca.checking import Accepted, AnswerChecker, Tolerance, check_answer
 from franca.platform import iso, utc_now
 
 PACK_FORMAT = 1
@@ -152,6 +155,8 @@ MEDIA_REQUIRED = ("sha256", "mime", "byte_size", "rights_scope")
 LESSON_REQUIRED = ("unit", "position", "role")
 ACTIVITY_REQUIRED = ("type",)
 MARKED_PICTURE_NOTE = "nudity"
+# The answer tests are run with this tolerance (see the module docstring).
+ANSWER_TEST_TOLERANCE: Tolerance = "lenient"
 
 
 @dataclass(frozen=True)
@@ -425,10 +430,19 @@ def shown(value: str | None) -> str:
     return value if value is not None and PRINTABLE_DETAIL.fullmatch(value) else "?"
 
 
-def run_answer_tests(path: str, document: dict[str, Any], varieties: set[str], checker: AnswerChecker, results: AnswerTestResults) -> None:
+def run_answer_tests(
+    path: str,
+    document: dict[str, Any],
+    varieties: set[str],
+    forms: dict[str, list[str]],
+    checker: AnswerChecker,
+    results: AnswerTestResults,
+) -> None:
     for index, activity in enumerate(document["activities"]):
         item = item_at(document, path, ("activities", index))
         answers = {answer.get("slot", 0): answer for answer in activity.get("answers", [])}
+        keys = [*activity.get("items", []), *activity.get("production_targets", [])]
+        other_forms = {text for key in keys for text in forms.get(key, [])}
         for number, test in enumerate(activity.get("answer_tests", [])):
             place = pointer(("activities", index, "answer_tests", number))
             variety = test.get("variety")
@@ -440,7 +454,7 @@ def run_answer_tests(path: str, document: dict[str, Any], varieties: set[str], c
                 results.problems.append(Problem(path, "answer-test-without-gap", item, place))
                 continue
             accepted = [Accepted(entry["text"], entry.get("variety")) for entry in answer["accepted"]]
-            verdict = checker(test["text"], accepted, variety)
+            verdict = checker(test["text"], accepted, variety, other_forms=other_forms, tolerance=ANSWER_TEST_TOLERANCE)
             expected_error = test.get("error_type")
             if verdict.verdict != test["expect"]:
                 detail = f"expected {test['expect']}, got {shown(verdict.verdict)}"
@@ -480,6 +494,17 @@ def closed_class_words(documents: dict[str, Any]) -> set[str]:
     return {
         document["key"] for path, document in documents.items() if path.startswith("lexicon/") and document.get("upos") in CLOSED_CLASSES
     }
+
+
+def item_forms(documents: dict[str, Any]) -> dict[str, list[str]]:
+    """The lemma or the text and the forms of each word and chunk of the pack, by item key, for the answer checker."""
+    found: dict[str, list[str]] = {}
+    for path, document in documents.items():
+        if path.startswith(("lexicon/", "chunks/")):
+            # A cell that has no form is written with nonexistent: true and no form.
+            texts = [document.get("lemma"), document.get("text_tl"), *(form.get("form") for form in document.get("forms", []))]
+            found[document["key"]] = [text for text in texts if text]
+    return found
 
 
 def answer_words(documents: dict[str, Any]) -> dict[str, list[tuple[str, ...]]]:
@@ -629,6 +654,7 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
     varieties = {variety["code"] for variety in documents["pack.yaml"]["varieties"]}
     written = answer_words(documents)
     closed = closed_class_words(documents)
+    forms = item_forms(documents)
     results = AnswerTestResults(problems=list(licence_problems(documents)))
     for path, document in documents.items():
         results.problems.extend(
@@ -641,7 +667,7 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
             results.problems.extend(lesson_field_problems(path, document))
             results.problems.extend(gap_problems(path, document, varieties))
             results.problems.extend(hidden_answer_problems(path, document, written, closed))
-            run_answer_tests(path, document, varieties, checker, results)
+            run_answer_tests(path, document, varieties, forms, checker, results)
     return results
 
 
@@ -749,10 +775,10 @@ def write_zip(target: Path, entries: Sequence[tuple[str, bytes]], built_at: date
         raise
 
 
-def build_pack(folder: Path, out_dir: Path, *, checker: AnswerChecker, now: datetime | None = None) -> BuiltPack:
+def build_pack(folder: Path, out_dir: Path, *, checker: AnswerChecker = check_answer, now: datetime | None = None) -> BuiltPack:
     """Checks the pack in folder and writes its pack file to out_dir, or raises BuildFailed with the problems.
 
-    checker runs the answer tests. There is no default, so that a caller chooses the provisional checker knowingly.
+    checker runs the answer tests. It is the answer checker of franca.checking, unless a test passes another one.
     """
     problems = schema_problems(folder)
     if problems:
@@ -798,19 +824,17 @@ def main(arguments: Sequence[str]) -> int:
         print(f"{validate_pack().shown_path(arguments[0])} is not a folder.\n\n{USAGE}", file=sys.stderr)
         return 2
     try:
-        built = build_pack(folder, out_dir, checker=check_answer_provisionally)
+        built = build_pack(folder, out_dir)
     except BuildFailed as failure:
         for problem in failure.problems:
             print(problem)
         print(f"Problems: {len(failure.problems)}. No pack file was written.")
         return 1
-    print("The answer tests were run with the provisional answer checker, which gives verdicts and no error types.")
-    print("It is used until stories E07-001 and E07-002 are done.")
     for note in built.error_types_not_checked:
         print(note)
     if built.error_types_not_checked:
         count = len(built.error_types_not_checked)
-        print(f"Expected error types not compared: {count}. The answer checker names no error types yet.")
+        print(f"Expected error types not compared: {count}. The answer checker names no error types until story E07-002.")
     print(f"Wrote {built.pack_file}.")
     print(f"Files: {len(built.manifest['files'])}. Pictures left out: {len(built.manifest['left_out'])}.")
     return 0
