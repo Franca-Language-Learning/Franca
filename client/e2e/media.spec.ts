@@ -264,8 +264,8 @@ test("an SVG file with a javascript: link and HTML in a foreignObject runs no co
 
   // The link is the left half of the picture, which the browser shows at its own size in the top left corner.
   await filePage.mouse.click(16, 24);
-  // A javascript: address would be run in a task after the click. Nothing is shown when it is refused, so the test
-  // waits a moment before it looks.
+  // A javascript: address would be run in a task after the click. Nothing is shown when it is refused, so there is a
+  // short wait before the checks.
   await filePage.waitForTimeout(500);
 
   expect(await titleAndOrigin(filePage)).toEqual({ title: "fixture link", origin: "null" });

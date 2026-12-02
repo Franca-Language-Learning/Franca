@@ -441,8 +441,8 @@ def test_media_headers_needs_the_snippet() -> None:
 
 
 # The preview server of the browser tests reads the same snippet (client/build/security-headers.ts) and knows the same
-# lines. A line that neither reader knows would make Caddy and the preview server send different headers, so it stops
-# the check here, and the client's tests stop on it too.
+# lines. With a line that neither reader knows, Caddy and the preview server could send different headers, so such a
+# line is refused here, and in the client's tests too.
 @pytest.mark.parametrize(
     ("old", "new", "error"),
     [
