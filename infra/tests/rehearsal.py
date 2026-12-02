@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
+# Runs a command again when a registry answers toomanyrequests or times out (story E18-011).
+REGISTRY_RETRY = ROOT / "infra" / "tests" / "registry-retry.sh"
 # The secret files that infra/compose.yaml names. Compose needs each file to exist, even for a profile that is off.
 SECRET_NAMES = (
     "google_client_secret",
@@ -83,6 +85,26 @@ def build_image(service: str, tag: str, version: str | None = None) -> None:
     as FRANCA_VERSION."""
     arguments = ["--build-arg", f"FRANCA_VERSION={version}"] if version else []
     sh("docker", "build", "--quiet", "-f", f"infra/images/{service}.Dockerfile", *arguments, "-t", tag, str(ROOT))
+
+
+def service_image(compose: Sequence[str], service: str) -> str:
+    """The image of a service, as the bundle's compose configuration names it. compose is the docker compose command for
+    the bundle folder, with the profile that has the service."""
+    config = json.loads(sh(*compose, "config", "--format", "json").stdout)
+    image: str = config["services"][service]["image"]
+    return image
+
+
+def pull_if_missing(image: str, docker: str = "docker") -> None:
+    """Pulls an image that is not on this machine yet. The pull goes through registry-retry.sh, so it is tried again when
+    a registry answers toomanyrequests or times out (story E18-011), and its output is printed. A pull that fails ends
+    the rehearsal. In the Container bundle job, pull-images.sh has pulled the images named by digest before the
+    rehearsals, so nothing is pulled here."""
+    if subprocess.run([docker, "image", "inspect", image], capture_output=True, check=False).returncode == 0:
+        return
+    print(f"Pulling {image}", flush=True)
+    if subprocess.run([str(REGISTRY_RETRY), docker, "pull", "--quiet", image], check=False).returncode != 0:
+        raise SystemExit(f"Could not pull {image}")
 
 
 def random_secret() -> str:

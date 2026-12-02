@@ -30,7 +30,20 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from rehearsal import ROOT, Checks, build_image, check_hardened, copy_compose_file, docker_group, free_port, sh, tear_down, write_secrets
+from rehearsal import (
+    ROOT,
+    Checks,
+    build_image,
+    check_hardened,
+    copy_compose_file,
+    docker_group,
+    free_port,
+    pull_if_missing,
+    service_image,
+    sh,
+    tear_down,
+    write_secrets,
+)
 
 sys.path.insert(0, str(ROOT / "infra" / "updater"))
 
@@ -206,6 +219,10 @@ def main() -> int:
             checks.check(run_updater("1.0.0") == "up-to-date", "the older 1.0.0 is not installed")
             checks.check(probe() == "1.1.0", "1.1.0 is still running")
 
+            # The socket proxy is the one container of this rehearsal whose image is pulled and not built. Both failures of
+            # the rehearsal on 2 December were toomanyrequests from lscr.io when compose pulled it here, so it is pulled
+            # first, with retries (story E18-011). In the Container bundle job it is on the runner already.
+            pull_if_missing(service_image(compose._compose("--profile", "updates"), "socket-proxy"))
             started = compose.run(
                 compose._compose("--profile", "updates", "up", "--detach", "--no-build", "--wait", "--wait-timeout", "60", "socket-proxy")
             )

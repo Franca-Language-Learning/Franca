@@ -264,6 +264,11 @@ jobs:
       # image that has none is printed in the log.
       - name: Check that images and sources are pinned
         run: python3 -I tools/check_pins.py --resolve
+      # The images named by digest are pulled first, and a pull is tried again when a registry answers toomanyrequests or
+      # times out (story E18-011). The images are then on the runner when the builds and the rehearsals need them, and
+      # they are not pulled again.
+      - name: Pull the images named by digest
+        run: infra/tests/pull-images.sh
       - name: Build, start and check the bundle
         run: infra/tests/test-bundle.sh
       # The rehearsal runs the updater's code on the runner, with the same Python as the updater's image.
