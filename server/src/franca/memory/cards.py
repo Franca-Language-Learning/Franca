@@ -105,3 +105,19 @@ def meet_item(connection: Connection, *, enrolment_id: int, item_id: int, met_at
         if card_id is not None:
             made.append(int(card_id))
     return made
+
+
+def find_card(connection: Connection, *, enrolment_id: int, item_id: int, key: CardKey, made_by: datetime | None = None) -> int | None:
+    """The id of the learner's card of the item with this direction and form type, or None when there is none. With
+    made_by, a card made after that moment counts as not there. That way, when an answer is sent again, the cards are
+    found as they were when it was first given."""
+    key.check()
+    made_by_text = None if made_by is None else iso(check_moment(made_by, "moment"))
+    card_id = connection.execute(
+        text(
+            "SELECT card_id FROM memory_card WHERE enrolment_id = :enrolment AND item_id = :item AND direction = :direction "
+            "AND form_type = :form_type AND (:made_by IS NULL OR created_at <= :made_by)"
+        ),
+        {"enrolment": enrolment_id, "item": item_id, "direction": key.direction, "form_type": key.form_type, "made_by": made_by_text},
+    ).scalar_one_or_none()
+    return None if card_id is None else int(card_id)

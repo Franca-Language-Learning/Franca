@@ -18,9 +18,14 @@ import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from api_calls import BODIES, PATHS, call, client_for, operations, sign_in, signed_in_client
+from catalogue.catalogue_fixture_pack import FIXTURE, load_pack
+from franca import identity
 from franca.api import create_app
+from franca.platform import db
 from test_stub_routes import STUBS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -253,13 +258,36 @@ def test_a_replay_route_says_that_another_learners_uuid_is_refused(operation_id:
     assert answer.get("content", {}) == {}
 
 
+# The requests that a replay route needs before its own request succeeds: an answer is saved in a lesson run.
+BEFORE = {"submitAttempt": ["startLessonRun"]}
+
+
+def load_fixture_course(database_path: Path, *learners: identity.Learner) -> None:
+    """Loads the fixture pack and enrols the learners in it, so that the lesson routes have a course to work on.
+    Enrolment is story E04-002, so the learners are enrolled with a row in study_enrolment."""
+    engine = db.make_engine(database_path)
+    with Session(engine) as session, session.begin():
+        load_pack(session, FIXTURE)
+        for learner in learners:
+            session.execute(
+                text(
+                    "INSERT INTO study_enrolment (learner_id, pack_id, variety_id, started_at) SELECT :learner, pack_id, variety_id,"
+                    " '2026-12-01T08:00:00.000Z' FROM catalogue_variety WHERE code = 'fx-north'"
+                ),
+                {"learner": learner.learner_id},
+            )
+    engine.dispose()
+
+
 @pytest.mark.parametrize("operation_id", sorted(REPLAYS))
 def test_a_uuid_that_belongs_to_another_learner_is_answered_409_with_no_content(database_path: Path, operation_id: str) -> None:
     if operation_id in STUBS:
         pytest.skip("the route is not built yet; this test runs once its story takes it out of STUBS")
-    owner = signed_in_client(database_path)
+    owner = client_for(database_path)
     other = client_for(database_path)
-    sign_in(other, database_path, "learner@example.org")
+    load_fixture_course(database_path, sign_in(owner, database_path), sign_in(other, database_path, "learner@example.org"))
+    for before in BEFORE.get(operation_id, []):
+        assert call(owner, SPEC, before).status_code < 300
     assert call(owner, SPEC, operation_id).status_code < 300
     answer = call(other, SPEC, operation_id)
     assert answer.status_code == 409

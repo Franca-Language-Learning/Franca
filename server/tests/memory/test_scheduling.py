@@ -399,6 +399,21 @@ def test_a_review_that_a_later_row_corrects_is_left_out_of_a_replay(connection: 
     assert replayed == memory.FsrsSettings().next_state(memory.NEW_CARD, memory.EASY, MORNING)
 
 
+def test_a_replay_can_stop_at_a_moment(connection: Connection) -> None:
+    """An answer that is sent again gets the due time the card had after that answer (story E06-001)."""
+    learner = Learner(connection)
+    learner.answer(learner.recall, memory.GOOD, MORNING)
+    after_first = learner.card(learner.recall)
+    learner.answer(learner.recall, memory.AGAIN, EVENING)
+
+    replayed = memory.replay_card(connection, learner.enrolment, learner.recall, reviewed_until=MORNING)
+    before_any = memory.replay_card(connection, learner.enrolment, learner.recall, reviewed_until=MORNING - timedelta(seconds=1))
+
+    assert replayed.due_at == datetime.fromisoformat(str(after_first["due_at"]))
+    assert replayed.reps == 1
+    assert before_any == memory.NEW_CARD
+
+
 # --- property test over generated histories, with the database
 
 
