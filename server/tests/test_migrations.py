@@ -227,3 +227,79 @@ def test_undoing_the_focus_migration_keeps_the_rule_examples(tmp_path: Path) -> 
     connection = sqlite3.connect(path)
     assert connection.execute("SELECT example_no, text_tl FROM catalogue_rule_example_v").fetchall() == [(1, "Fixture example.")]
     connection.close()
+
+
+ATTEMPT_INDEXES = ["study_attempt_activity", "study_attempt_activity_type", "study_attempt_item", "study_attempt_session"]
+
+
+def add_attempt(path: Path, tolerance: str | None = None) -> None:
+    """A learner of the fixture pack with one answer to the fixture grammar point (item 1) in a run, and one step of
+    step by step for that answer. tolerance is given for a database that has study_attempt.typo_tolerance, from
+    revision 0008 on."""
+    connection = sqlite3.connect(path)
+    with connection:
+        add_grammar_point(connection)
+        connection.execute(
+            "INSERT INTO catalogue_variety (variety_id, pack_id, code, name_en, productive) VALUES (1, 1, 'fx', 'Fixture', 1)"
+        )
+        connection.execute(
+            "INSERT INTO identity_learner (learner_id, uuid, display_name, created_at) VALUES (1, ?, 'Fixture', '2026-12-01T08:00:00.000Z')",
+            ("00000000-0000-4000-8000-000000000001",),
+        )
+        connection.execute(
+            "INSERT INTO study_enrolment (enrolment_id, learner_id, pack_id, variety_id, started_at) "
+            "VALUES (1, 1, 1, 1, '2026-12-01T08:00:00.000Z')"
+        )
+        connection.execute(
+            "INSERT INTO study_session (session_id, uuid, enrolment_id, kind, pack_version, device_kind, started_at) "
+            "VALUES (1, ?, 1, 'review', '0.1.0', 'desktop', '2026-12-01T08:00:00.000Z')",
+            ("00000000-0000-4000-8000-000000000002",),
+        )
+        columns, values = ("", "") if tolerance is None else (", typo_tolerance", ", ?")
+        connection.execute(
+            "INSERT INTO study_attempt (attempt_id, uuid, session_id, activity_type, item_id, direction, input_mode, response, "  # noqa: S608 (fixed text)
+            f"is_correct, started_at, answered_at{columns}) VALUES (1, ?, 1, 'retrieval_card', 1, 'recall', 'typed', 'fixture', 0, "
+            f"'2026-12-01T08:00:00.000Z', '2026-12-01T08:00:05.000Z'{values})",
+            ("00000000-0000-4000-8000-000000000003",) if tolerance is None else ("00000000-0000-4000-8000-000000000003", tolerance),
+        )
+        connection.execute("INSERT INTO study_help_step (attempt_id, position, step_item_id, is_correct) VALUES (1, 1, 1, 0)")
+    connection.close()
+
+
+def test_the_attempt_tolerance_migration_keeps_older_answers_with_no_tolerance(tmp_path: Path) -> None:
+    # Revision 0008 (story E06-013) adds study_attempt.typo_tolerance. An answer saved before it keeps its row, with
+    # no tolerance, and the column has the values of identity_preferences.typo_tolerance.
+    path = tmp_path / "franca.db"
+    db.upgrade(path, "0007")
+    add_attempt(path)
+    db.upgrade(path, "0008")
+    connection = sqlite3.connect(path)
+    assert connection.execute("SELECT response, is_correct, typo_tolerance FROM study_attempt").fetchall() == [("fixture", 0, None)]
+    assert connection.execute("SELECT attempt_id, position FROM study_help_step").fetchall() == [(1, 1)]
+    with connection:
+        for tolerance in ("strict", "accents_strict", "lenient"):
+            connection.execute("UPDATE study_attempt SET typo_tolerance = ?", (tolerance,))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"), connection:
+        connection.execute("UPDATE study_attempt SET typo_tolerance = 'loose'")
+    connection.close()
+
+
+def test_undoing_the_attempt_tolerance_migration_keeps_the_answers(tmp_path: Path) -> None:
+    # The column is dropped in place, so the answer, the rows that refer to it, the indexes and the trigger of
+    # study_attempt are kept.
+    path = tmp_path / "franca.db"
+    db.upgrade(path, "0008")
+    add_attempt(path, "strict")
+    db.downgrade(path, "0007")
+    connection = sqlite3.connect(path)
+    assert connection.execute("SELECT attempt_id, response, is_correct FROM study_attempt").fetchall() == [(1, "fixture", 0)]
+    assert connection.execute("SELECT attempt_id, position FROM study_help_step").fetchall() == [(1, 1)]
+    found = connection.execute(
+        "SELECT type, name FROM sqlite_master WHERE tbl_name = 'study_attempt' AND sql IS NOT NULL ORDER BY type, name"
+    )
+    assert found.fetchall() == [
+        *(("index", name) for name in ATTEMPT_INDEXES),
+        ("table", "study_attempt"),
+        ("trigger", "study_attempt_same_pack"),
+    ]
+    connection.close()

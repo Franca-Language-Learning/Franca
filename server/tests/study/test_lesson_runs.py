@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import Connection, text
 
-from franca import study
+from franca import checking, study
 from memory.memory_world import add_item, enrol_learner, make_world
 
 STARTED = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -237,6 +237,28 @@ def test_an_answer_that_took_longer_than_the_limit_is_saved_with_no_time(world: 
 
     saved = study.find_attempt(world.connection, ATTEMPT)
     assert saved is not None and saved.latency_ms is None
+
+
+@pytest.mark.parametrize("tolerance", ["strict", "accents_strict", "lenient"])
+def test_an_answer_is_saved_with_the_typo_tolerance_it_was_marked_with(world: World, tolerance: checking.Tolerance) -> None:
+    run = world.start().run
+
+    study.save_attempt(world.connection, world.given(run), replace(world.marks(), typo_tolerance=tolerance))
+
+    saved = study.find_attempt(world.connection, ATTEMPT)
+    assert saved is not None and saved.typo_tolerance == tolerance
+    assert study.last_attempts(world.connection, run.session_id)[world.activity].typo_tolerance == tolerance
+
+
+def test_an_answer_saved_before_the_tolerance_was_kept_has_none(world: World) -> None:
+    # Answers saved before migration 0008 (story E06-013) have no typo tolerance.
+    run = world.start().run
+    study.save_attempt(world.connection, world.given(run), world.marks())
+    world.connection.execute(text("UPDATE study_attempt SET typo_tolerance = NULL"))
+
+    saved = study.find_attempt(world.connection, ATTEMPT)
+
+    assert saved is not None and saved.typo_tolerance is None
 
 
 def test_an_answer_that_is_not_checked_has_no_correctness(world: World) -> None:

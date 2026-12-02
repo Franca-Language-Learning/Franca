@@ -24,10 +24,11 @@ variety (layer accepted_answer, no error type), after the errors of the gap.
 The grade of each card is inferred by franca.memory (story E05-003) and the card is scheduled by franca.memory (story
 E05-002), which writes the row of memory_review_log when the schedule is changed. For an answer that is sent again, the
 result is worked out again from what was saved, so that it is the same result, even when the learner has changed their
-typo and accent setting since. The verdict of the answer is study_attempt.is_correct, the gaps are marked again from
-the saved response (Marker.mark_again), the feedback is read from checking_feedback, and each card's grade and due time
-come from the review log as it was when the answer was given. In the state of a run, the verdict of the last answer to
-an activity is study_attempt.is_correct (saved_verdict).
+typo and accent setting since. The setting an answer was marked with is saved with it (study_attempt.typo_tolerance,
+story E06-013). The verdict of the answer is study_attempt.is_correct. The gaps are marked again from the saved
+response with the saved setting (Marker.mark_again), and the feedback is read from checking_feedback. The grade and due
+time of the cards are taken from the review log as it was when the answer was given. In the state of a run, the verdict
+of the last answer to an activity is study_attempt.is_correct (saved_verdict).
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -231,14 +232,19 @@ class Marker:
     def mark_again(self, activity_id: str, saved: study.SavedAttempt, targets: list[CardTarget]) -> Marked:
         """The marks of an answer that was saved before, with the verdict it was saved with (study_attempt.is_correct).
 
-        The answer is marked with the learner's setting. When that gives another verdict, as it can when the learner
-        has changed the setting since, the answer is marked with lenient if it was saved as right, or with strict if it
-        was saved as wrong. Each setting accepts the answers that a stricter setting accepts, so this gives the saved
-        verdict, and the gaps get the verdicts they had when the answer was right or has one gap. For a wrong answer
-        with several gaps, a gap that was almost can be wrong now, or the other way round, because the setting that was
-        used is not saved with the attempt."""
+        The answer is marked with the setting it was saved with (study_attempt.typo_tolerance, story E06-013), so the
+        gaps get the verdicts they had, whatever the learner's setting is now.
+
+        An answer saved before migration 0008 has no setting, and it is marked with the learner's setting. When the
+        saved setting or the learner's setting gives another verdict, the answer is marked with lenient if it was saved
+        as right, or with strict if it was saved as wrong. With no saved setting, this happens when the learner has
+        changed the setting since. With a saved setting, it can happen when the checker has changed since. Each setting
+        accepts the answers that a stricter setting accepts, so this gives the saved verdict, and the gaps get the
+        verdicts they had when the answer was right or has one gap. For a wrong answer with several gaps, a gap that
+        was almost can be wrong now, or the other way round."""
         response = SavedResponse.model_validate_json(saved.given.response)
-        marked = self.mark(activity_id, response, saved.given.help_rung, targets)
+        first = self if saved.typo_tolerance is None else replace(self, tolerance=saved.typo_tolerance)
+        marked = first.mark(activity_id, response, saved.given.help_rung, targets)
         if marked.is_correct == saved.is_correct:
             return marked
         tolerance: checking.Tolerance = "lenient" if saved.is_correct else "strict"

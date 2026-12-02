@@ -452,7 +452,8 @@ def lesson_router() -> APIRouter:
         # activity's words (story E06-012, Marker).
         # The answer UUID is looked up before the run, so that another learner's UUID gets 409 whichever run it names,
         # and a new answer to another learner's run gets 404. An answer sent again is not saved again: its result is
-        # worked out from what was saved when it was first given (Marker.mark_again), with the saved verdict.
+        # worked out from what was saved when it was first given (Marker.mark_again), with the saved verdict and the
+        # typo and accent setting saved with the answer (story E06-013).
         saved = study.find_attempt(db, body.attemptUuid)
         if saved is not None and not same_answer(saved, learner.learner_id, runUuid):
             return no_content_conflict()
@@ -488,7 +489,9 @@ def lesson_router() -> APIRouter:
             scheduled = []
             if saved is None:
                 item_id, direction = attempt_item(row, targets)
-                marks = study.AttemptMarks(row.activity_type, item_id, direction, marked.is_correct, marked.help_steps)
+                marks = study.AttemptMarks(
+                    row.activity_type, item_id, direction, marked.is_correct, marked.help_steps, typo_tolerance=marker.tolerance
+                )
                 try:
                     attempt_id = study.save_attempt(db, given, marks)
                 except study.AttemptUuidTaken:

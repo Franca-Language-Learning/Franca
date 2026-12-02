@@ -1,6 +1,6 @@
 # Franca database schema
 
-11 November 2026, updated 30 November 2026
+11 November 2026, updated 2 December 2026
 
 This folder has the database design for Franca as files that can be run and tested. The design is explained in the data model document in the project documents (`design/data-model.md`).
 
