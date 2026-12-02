@@ -214,6 +214,24 @@ describe("the typed answer in the lesson player", () => {
     expect(link).toHaveFocus();
   });
 
+  it("says in the dialog that the learner can close it when the rule card cannot be loaded", async () => {
+    const user = userEvent.setup();
+    answerHelp();
+    const linked: Help = { ...ANSWER, content: { ...(ANSWER.content as Extract<Help["content"], { kind: "answer" }>), grammarKey: "fx:grammar:niet-geen" } };
+    server.use(
+      http.get(HELP, ({ params }) => (String(params.rung) === "3" ? HttpResponse.json(linked) : undefined)),
+      http.get("*/api/v1/courses/:language/rule-cards/:grammarKey", () => HttpResponse.json({ title: "Not found" }, { status: 404 })),
+    );
+    await openLesson();
+    await user.click(screen.getByRole("button", { name: HINT_NAME }));
+    await user.click(await screen.findByRole("button", { name: STEPS_NAME }));
+    await user.click(await screen.findByRole("button", { name: "Answer" }));
+    await user.click(await screen.findByRole("button", { name: "Open the rule card" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rule card" });
+    expect(await within(dialog).findByText("The rule card could not be loaded. You can close it and go on with your answer.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/go on to the next activity/)).not.toBeInTheDocument();
+  });
+
   it("says when the answer could not be checked, and the learner can check it again", async () => {
     const user = userEvent.setup();
     server.use(http.post(ATTEMPTS, () => HttpResponse.json({ detail: "" }, { status: 500 })));

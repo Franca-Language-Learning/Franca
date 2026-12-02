@@ -244,7 +244,7 @@ export function TypedActivity({ activity, language, lang, runUuid, onDone }: Typ
         {problem && <Text {...pageText(PROBLEM_TEXT[problem])} kind="sentence" />}
       </p>
       <Dialog title={pageText("activity.rule_card")} isOpen={ruleCard !== null} onClose={() => setRuleCard(null)}>
-        {ruleCard !== null && <RuleCardActivity language={language} grammarKey={ruleCard} lang={lang} heading={null} />}
+        {ruleCard !== null && <RuleCardActivity language={language} grammarKey={ruleCard} lang={lang} heading={null} inDialog />}
         <Button label={pageText("lesson.close_rule_card")} variant="secondary" onPress={() => setRuleCard(null)} />
       </Dialog>
     </div>

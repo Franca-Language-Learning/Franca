@@ -60,6 +60,14 @@ export interface RuleCardActivityProps {
   heading: ReactNode;
   /** The activity's instruction, when it has one. It comes after the heading, and before the card. */
   instruction?: ReactNode;
+  /** True when the card is opened in a dialog from the help ladder. The line shown when the card cannot be loaded then
+   * says that the learner can close it, and not that they can go on to the next activity. */
+  inDialog?: boolean;
+}
+
+/** The line shown when the card cannot be loaded, in the lesson or in the help ladder's dialog. */
+function notLoadedKey(inDialog: boolean) {
+  return inDialog ? "lesson.rule_card_not_loaded_in_dialog" : "lesson.rule_card_not_loaded";
 }
 
 /**
@@ -67,7 +75,7 @@ export interface RuleCardActivityProps {
  * cannot be loaded, there is the activity's heading, its instruction and a line that says so, in the order of the
  * placeholder, and the learner can go on to the next activity. Once the card is there, the instruction is before it.
  */
-export function RuleCardActivity({ language, grammarKey, lang, heading, instruction }: RuleCardActivityProps) {
+export function RuleCardActivity({ language, grammarKey, lang, heading, instruction, inDialog = false }: RuleCardActivityProps) {
   const card = useQuery({
     queryKey: ["rule-card", language, grammarKey],
     queryFn: ({ signal }) => getRuleCard(language, grammarKey, signal),
@@ -85,7 +93,7 @@ export function RuleCardActivity({ language, grammarKey, lang, heading, instruct
       {heading}
       {instruction}
       <p role="status" className="activity__note">
-        <Text {...pageText(card.isError ? "lesson.rule_card_not_loaded" : "lesson.rule_card_loading")} kind="sentence" />
+        <Text {...pageText(card.isError ? notLoadedKey(inDialog) : "lesson.rule_card_loading")} kind="sentence" />
       </p>
     </>
   );
