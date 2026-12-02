@@ -64,3 +64,33 @@ def test_a_language_with_no_active_version_has_no_course(engine: Engine) -> None
         assert open_course(session, "fx") is None
         assert open_course(session, "xx") is None
         assert session.scalar(select(Item.item_id).limit(1)) is not None
+
+
+def activity_id(session: Session, name: str) -> int:
+    course = open_course(session, "fx")
+    assert course is not None
+    found = course.item_id(f"fx:lesson:a1-u05-l03#{name}")
+    assert found is not None
+    return found
+
+
+def test_the_other_forms_of_an_activity_are_the_lemmas_texts_and_forms_of_its_words_and_chunks(session: Session) -> None:
+    """Story E06-012: the forms that the answer checker is given in a lesson run, as the pack builder gives them in the
+    answer tests. fill-gap uses the noun zakje, with its plural, and items the pack does not describe. market-role-play
+    uses the chunk nodig-hebben. A form that does not exist (hebben has no imperative) is not a form."""
+    course = open_course(session, "fx")
+    assert course is not None
+
+    assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes"}
+    assert course.other_forms(activity_id(session, "market-role-play")) == {"iets nodig hebben"}
+    assert course.other_forms(activity_id(session, "rule-card")) == set()
+
+
+def test_the_other_forms_of_a_verb_include_each_variant_and_each_variety(session: Session) -> None:
+    course = open_course(session, "fx")
+    assert course is not None
+    hebben = course.item_id("fx:lexeme:hebben")
+    assert hebben is not None
+
+    assert course.forms_of([hebben]) == {"hebben", "had", "hadde"}
+    assert course.forms_of([]) == set()

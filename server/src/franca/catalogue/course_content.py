@@ -31,6 +31,7 @@ from franca.catalogue.models import (
     Chunk,
     CourseNode,
     Explanation,
+    Form,
     GrammarPoint,
     Item,
     Lesson,
@@ -423,6 +424,24 @@ class Course:
                 )
             )
         )
+
+    def other_forms(self, activity_id: int) -> set[str]:
+        """The forms of the words and chunks that the activity uses, for the answer checker (story E06-012). The answer
+        checker treats a typed answer that is one of these forms, and is not accepted, as wrong, even when it is a typo
+        away from an accepted answer. The pack builder gives the checker the same forms in a pack's answer tests."""
+        return self.forms_of(use.item_id for use in self.activity_uses([activity_id]))
+
+    def forms_of(self, item_ids: Iterable[int]) -> set[str]:
+        """The lemma and the inflected forms of each word, of each variety, and the text of each chunk. A form that the
+        pack marks as not existing has no text and is left out. Other items have no forms."""
+        wanted = set(item_ids)
+        if not wanted:
+            return set()
+        pv = self.pack_version_id
+        lemmas = select(Lexeme.lemma).where(Lexeme.pack_version_id == pv, Lexeme.item_id.in_(wanted))
+        forms = select(Form.form).where(Form.pack_version_id == pv, Form.lexeme_item_id.in_(wanted), Form.form.is_not(None))
+        chunks = select(Chunk.text_tl).where(Chunk.pack_version_id == pv, Chunk.item_id.in_(wanted))
+        return {text for query in (lemmas, forms, chunks) for text in self.session.scalars(query) if text}
 
     # --- media
 

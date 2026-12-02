@@ -376,7 +376,7 @@ def lesson_router() -> APIRouter:
             resumed = start.outcome == "resumed"
             if resumed:
                 response.status_code = status.HTTP_200_OK
-            return run_state(db, start.run, lesson, Marker(lesson, start.run.variety_id, checker, signer, now), resumed=resumed)
+            return run_state(db, start.run, lesson, Marker.for_run(db, lesson, start.run, checker, signer, now), resumed=resumed)
 
     @router.get(
         "/lesson-runs/{runUuid}",
@@ -391,7 +391,7 @@ def lesson_router() -> APIRouter:
         now = utc_now()
         with Session(bind=db) as session:
             lesson = open_run_lesson(session, run, signer, keys, now)
-            return run_state(db, run, lesson, Marker(lesson, run.variety_id, checker, signer, now), resumed=False)
+            return run_state(db, run, lesson, Marker.for_run(db, lesson, run, checker, signer, now), resumed=False)
 
     @router.put(
         "/lesson-runs/{runUuid}/activities/{activityId}/done",
@@ -446,7 +446,8 @@ def lesson_router() -> APIRouter:
         another learner, or that was saved with different content, is answered with 409 and no content. Stories
         E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003."""
         # Answers are checked by franca.checking (story E07-001), which gives a verdict for each gap and no error
-        # types, so feedback is empty and no checking_feedback row is written until story E07-002.
+        # types, so feedback is empty and no checking_feedback row is written until story E07-002. The checker is given
+        # the learner's typo and accent setting and the other forms of the activity's words (story E06-012, Marker).
         # The answer UUID is looked up before the run, so that another learner's UUID gets 409 whichever run it names,
         # and a new answer to another learner's run gets 404. An answer sent again is not saved again: its result is
         # worked out from what was saved when it was first given.
@@ -476,7 +477,7 @@ def lesson_router() -> APIRouter:
             if len(given.response) > study.RESPONSE_MAX_LENGTH:
                 raise refuse("answer-too-long")
             targets = card_targets(lesson, body.activityId, learner.learner_id, keys)
-            marked = Marker(lesson, run.variety_id, checker, signer, now).mark(body.activityId, record, body.helpRung, targets)
+            marked = Marker.for_run(db, lesson, run, checker, signer, now).mark(body.activityId, record, body.helpRung, targets)
             latency_ms = study.latency_ms(given.started_at, given.answered_at)
             graded = Graded(bool(marked.is_correct), body.helpRung, body.inputMode, latency_ms, given.answered_at)
             scheduled = []

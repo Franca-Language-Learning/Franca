@@ -8,7 +8,11 @@ RecallKeys, and a key that maps to no production target of the activity is answe
 
 Answers are marked by the AnswerChecker in app.state, which is check_answer from franca.checking (story E07-001), the
 one the pack builder uses for its answer tests. It gives a verdict for each gap and no error types, so the feedback of a
-result is empty until story E07-002.
+result is empty until story E07-002. The checker is given the learner's typo and accent setting
+(identity_preferences.typo_tolerance, read with franca.identity) and the other forms of the words and chunks that the
+activity uses (Course.other_forms in franca.catalogue), so that a typo that makes another form is wrong (story
+E06-012). An answer that is marked again, such as the last answer to an activity in the state of a run, is marked
+with the setting the learner has now.
 
 The grade of each card is inferred by franca.memory (story E05-003) and the card is scheduled by franca.memory (story
 E05-002), which writes the row of memory_review_log when the schedule is changed. For an answer that is sent again, the
@@ -27,7 +31,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, select
 from sqlalchemy.orm import Session
 
-from franca import catalogue, memory, study
+from franca import catalogue, checking, identity, memory, study
 from franca.api.catalogue import Activity, Lesson, LessonReader, lesson_content, speaker_of
 from franca.api.course_types import EnglishFirst, MediaRef, ScheduledCard, Verdict
 from franca.api.exercises import (
@@ -173,13 +177,27 @@ def card_direction(content: object, shown_key: str, kind: str) -> memory.Directi
 
 @dataclass
 class Marker:
-    """Marks the answers to the activities of a run's lesson."""
+    """Marks the answers to the activities of a run's lesson, with the learner's variety and typo and accent setting."""
 
     lesson: RunLesson
     variety_id: int
+    tolerance: checking.Tolerance
     checker: catalogue.AnswerChecker
     signer: MediaLinks
     now: datetime
+
+    @classmethod
+    def for_run(
+        cls,
+        connection: Connection,
+        lesson: RunLesson,
+        run: study.LessonRun,
+        checker: catalogue.AnswerChecker,
+        signer: MediaLinks,
+        now: datetime,
+    ) -> Marker:
+        """The marker for the answers of the run's learner."""
+        return cls(lesson, run.variety_id, identity.typo_tolerance(connection, run.learner_id), checker, signer, now)
 
     def mark(self, activity_id: str, response: SavedResponse, help_rung: int, targets: list[CardTarget]) -> Marked:
         """The marks of an answer. An answer that does not fit the activity, such as a gap the activity does not have
@@ -226,11 +244,14 @@ class Marker:
         if not checked:
             return "not_checked", [SlotResult(slot=gap, verdict="not_checked", expected=None, expectedAudio=None) for gap in gaps]
         accepted = self.accepted_answers(row)
+        forms = self.lesson.course.other_forms(row.item_id)
         results = []
         for gap in gaps:
             options = accepted.get(gap, [])
             text = given.get(gap, "")
-            verdict: Verdict = self.checker(text, options, self.variety_code).verdict if text.strip() and options else "wrong"
+            verdict: Verdict = "wrong"
+            if text.strip() and options:
+                verdict = self.checker(text, options, self.variety_code, other_forms=forms, tolerance=self.tolerance).verdict
             show = verdict != "wrong" or help_rung >= ANSWER_RUNG
             expected = preferred(options, self.variety_code) if show else None
             audio = self.recording(content, targets) if expected is not None else None

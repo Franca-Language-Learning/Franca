@@ -29,6 +29,7 @@ from franca.memory.fsrs_rules import (
     FsrsSettings,
 )
 from franca.memory.grading import (
+    FASTEST_TYPED_ANSWER_MS,
     SLOW_FACTOR,
     USUAL_TIME_ATTEMPTS,
     USUAL_TIME_MIN_ATTEMPTS,
@@ -63,6 +64,7 @@ __all__ = [
     "AGAIN",
     "DEFAULT_WEIGHTS",
     "EASY",
+    "FASTEST_TYPED_ANSWER_MS",
     "FIRST_DIRECTIONS",
     "GOOD",
     "HARD",

@@ -1,4 +1,5 @@
-"""Sign-in with Google and passkeys, accounts, sessions and roles.
+"""Sign-in with Google and passkeys, accounts, sessions and roles, and the learner's preferences that the server reads
+(preferences.py).
 
 Other modules import this module's package root only (franca.identity), never its submodules.
 """
@@ -52,6 +53,7 @@ from franca.identity.passkeys import (
     remove_passkey,
     sign_in_with_passkey,
 )
+from franca.identity.preferences import typo_tolerance
 from franca.identity.recovery import (
     CODE_COUNT,
     MAX_FAILURES,
@@ -124,5 +126,6 @@ __all__ = [
     "sign_in_with_recovery_code",
     "sign_out",
     "start_session",
+    "typo_tolerance",
     "withdraw_invitation",
 ]
