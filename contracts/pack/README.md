@@ -66,6 +66,19 @@ Each file is checked against its schema on its own, with the format checker, and
 - A speaker named by an activity is one that `pack.yaml` lists, and a photo is a picture with a media record.
 - When `pack.yaml` has `definite_articles`, each gender of a noun (a `Gender` value in a lexicon file with `upos: NOUN`) has an article under `by_gender`. A pack without `definite_articles` is not checked, because a language can have gender and no articles (story E03-009).
 - The focus of a rule example starts before it ends, and does not end past the end of the example's `tl`. The start and the end are counted in Unicode code points, from 0, and the end is the character after the focus. Neither is just before a combining mark, so a letter is not split from its accent (story E03-008).
+- The hint and the steps of a gap do not have an answer of the activity in them in the course language (story E03-010). See the next section.
+
+## The answer in hints and steps
+
+The first two rungs of the help ladder are read before the learner answers, so the pack builder refuses a gap whose help in the course language has an answer of its activity in it. The problem is named `answer-in-help`. These texts are looked at:
+
+- the hint of the gap (`hint.tl` under `answers`);
+- the question (`question.tl` in the grammar file) and the outcome answers (`answer.tl` under `outcomes`) of each step on the gap's path through the activity's `rule`, which are on the steps rung;
+- the question of each step that a checker rule of the activity's grammar points names (`step` under `checker_rules`), when a gap of the activity has a hint. After a wrong answer, the hint is the question of the step that the feedback names. A gap with no hint has no hint rung.
+
+The answers and the word rules are the same as for the id and the prompt of a recall card or an activity with gaps. An answer is an accepted answer of any gap of the activity, because the help of one gap can be opened before the other gaps are answered, or a production target that is a word or a chunk. The answer has to be there as whole words, in upper or lower case, and an apostrophe inside a word is part of the word. A step is often on the path of many gaps, also in the lessons of other grammar points, and it is checked against the gaps that reach it.
+
+An activity with a recording is not looked at, because the learner is given it as media, with no help ladder. The English of a hint or a step (`en`) is not looked at, because the learner reads it as English. The note is shown on the answer rung with the answer, so it is not looked at either. The help of a choice is not checked yet. The problem line has the place of the hint or the step on the gap's path, or the activity for a checker rule's step that is on no path. It says where the answer comes from and in which step's question or outcome it is. It has no text from the pack.
 
 ## Definite articles and the other article
 
