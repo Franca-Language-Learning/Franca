@@ -25,13 +25,18 @@ type MediaRef = NonNullable<RetrievalContent["picture"]>;
 /** The gap of a retrieval card. The API gives the card one gap, and its help is asked for as gap 0. */
 const GAP = 0;
 
-/** Why the activity cannot go on as normal: there is no run to check answers in, or a request failed. */
-type Problem = "no_run" | "check_failed" | "help_failed";
+/**
+ * A message under the activity: there is no run to check answers in, a request failed, or the answer was saved and not
+ * checked (verdict not_checked). A retrieval card is checked automatically (auto_graded in contracts/db/seed.sql), so
+ * not_checked is not expected, and it is handled as in ChoiceView.tsx.
+ */
+type Problem = "no_run" | "check_failed" | "help_failed" | "not_checked";
 
 const PROBLEM_TEXT = {
-  no_run: "lesson.typed_no_run",
-  check_failed: "lesson.typed_check_failed",
-  help_failed: "lesson.typed_help_failed",
+  no_run: "lesson.answer_no_run",
+  check_failed: "lesson.check_failed",
+  help_failed: "lesson.help_failed",
+  not_checked: "lesson.answer_not_checked",
 } as const;
 
 export interface RetrievalActivityProps {
@@ -67,11 +72,7 @@ function pictureOf(picture: MediaRef): MediaSource {
   return { ...mediaSource(picture), alt: { tl: alt.tl ?? "", ...(alt.en !== null && { en: alt.en }) } };
 }
 
-/**
- * The verdict word for the component. The server gives correct for an answer accepted with a slip, which the gap has as
- * almost. A retrieval card is checked automatically (auto_graded in contracts/db/seed.sql), so not_checked is not
- * expected, and it gives no verdict.
- */
+/** The verdict word for the component. The server gives correct for an answer accepted with a slip, which the gap has as almost. */
 function verdictOf(result: AttemptResult | null): RetrievalCardProps["verdict"] {
   if (result === null || result.verdict === "not_checked") return null;
   if (result.verdict === "correct" && result.slots.some((slot) => slot.verdict === "almost")) return "almost";
@@ -129,7 +130,7 @@ export function RetrievalActivity({ activity, language, lang, runUuid, onDone, i
       {
         onSuccess: (checked) => {
           setResult(checked);
-          setProblem(null);
+          setProblem(checked.verdict === "not_checked" ? "not_checked" : null);
           if (checked.ladder.next === null) onDone?.();
           ladders.stepsSent(steps.length);
           startedAt.current = now();

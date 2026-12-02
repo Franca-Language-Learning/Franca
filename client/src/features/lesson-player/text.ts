@@ -36,17 +36,20 @@ export const LESSON_PAGE_ENGLISH = {
   // The rule card (story E15-004), while it is loading and when it cannot be loaded.
   "lesson.rule_card_loading": "Loading the rule card…",
   "lesson.rule_card_not_loaded": "The rule card could not be loaded. You can go on to the next activity, or reload the page to try again.",
-  // The button that closes the rule card opened from the answer of a typed activity (story E15-004).
+  // The button that closes the rule card opened from the answer of a typed activity or a choice (story E15-004).
   "lesson.close_rule_card": "Close the rule card",
   "lesson.rule_card_not_loaded_in_dialog": "The rule card could not be loaded. You can close the rule card and go on with your answer.",
   "activity.typed": "Typed answer",
   "activity.choice": "Choose the answer",
   "activity.retrieval": "Recall the word",
   "activity.later": "Coming later",
-  // The typed answer (story E15-005).
-  "lesson.typed_no_run": "Your answer cannot be checked, because your place in the lesson is not saved. You can go on to the next activity.",
-  "lesson.typed_check_failed": "Your answer could not be checked. Try again in a moment.",
-  "lesson.typed_help_failed": "The help could not be loaded. Try again in a moment.",
+  // The activities that take an answer: the typed answer and the choice (stories E15-005 and E15-006). Answers are
+  // checked by the server, so they cannot be checked without a run. answer_not_checked is for an activity type that the
+  // server does not check (verdict not_checked).
+  "lesson.answer_no_run": "Your answer cannot be checked, because your place in the lesson is not saved. You can go on to the next activity.",
+  "lesson.check_failed": "Your answer could not be checked. Try again in a moment.",
+  "lesson.help_failed": "The help could not be loaded. Try again in a moment.",
+  "lesson.answer_not_checked": "Your answer is saved. Answers to this activity are not checked.",
 } as const;
 
 export type LessonPageKey = keyof typeof LESSON_PAGE_ENGLISH;

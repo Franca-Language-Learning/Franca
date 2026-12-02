@@ -1,8 +1,8 @@
 // The views of the activities in the lesson player (story E15-001). Each kind of activity content in the API has a
 // view. In that story, the views were placeholders, and the entries are replaced one by one in the stories of the
 // activities: media with watch and listen (E15-002, E15-016), rule_card with the rule card (E15-004), typed with the
-// typed answer (E15-005, TypedActivity.tsx), choice with the choice activity (E15-006) and retrieval with the retrieval
-// card (E15-007, RetrievalActivity.tsx).
+// typed answer (E15-005, TypedActivity.tsx), choice with the choice activity (E15-006, ChoiceView.tsx) and retrieval
+// with the retrieval card (E15-007, RetrievalActivity.tsx).
 // later is an activity type that the player does not show in M1. The contract has the player say that it comes later,
 // and the learner can go on, so that entry stays a placeholder.
 import type { ComponentType } from "react";
@@ -11,6 +11,7 @@ import type { LessonActivity } from "../../api/client";
 import { ContentText } from "../../components/en-marks";
 import { Text } from "../../components/messages";
 import { ActivityHeading, type ActivityKind } from "./ActivityHeading";
+import { ChoiceView } from "./ChoiceView";
 import { RetrievalActivity } from "./RetrievalActivity";
 import { RuleCardActivity } from "./RuleCardActivity";
 import { pageText } from "./text";
@@ -89,7 +90,7 @@ export const ACTIVITY_VIEWS: Readonly<Record<ActivityKind, ComponentType<Activit
   media: Placeholder,
   rule_card: RuleCardView,
   typed: TypedActivity,
-  choice: Placeholder,
+  choice: ChoiceView,
   retrieval: RetrievalView,
   later: Placeholder,
 };
@@ -99,7 +100,7 @@ export const ACTIVITY_VIEWS: Readonly<Record<ActivityKind, ComponentType<Activit
  * views call onDone. The placeholders and the rule card need no answer. A retrieval card is done when the word is
  * recalled or was shown on the answer rung.
  */
-export const NEEDS_ANSWER: ReadonlySet<ActivityKind> = new Set<ActivityKind>(["typed", "retrieval"]);
+export const NEEDS_ANSWER: ReadonlySet<ActivityKind> = new Set<ActivityKind>(["typed", "choice", "retrieval"]);
 
 /** The view of the activity, by the kind of its content. */
 export function ActivityView({ activity, language, lang, runUuid, onDone }: ActivityViewProps) {

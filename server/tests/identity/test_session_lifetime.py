@@ -6,8 +6,10 @@ import sqlite3
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from identity_helpers import NOW, SESSION_COOKIE_NAME, api_client, sign_in, signed_in
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
 
 from franca import identity
 from franca.platform import db, iso
@@ -37,18 +39,17 @@ def test_an_extended_session_never_expires_later_than_90_days_after_the_sign_in(
     assert stored == iso(NOW + timedelta(days=90))
 
 
-def test_a_session_older_than_90_days_is_refused_even_if_its_expiry_is_later(connection: Connection) -> None:
-    # A session that was extended before the 90-day limit was introduced can have a later expiry.
+def test_the_database_refuses_a_session_that_ends_later_than_90_days_after_the_sign_in(connection: Connection) -> None:
+    # The server checks the 90 days, and the database checks them as well (story E02-014). Before the limit was
+    # added, a session could be extended past it. Migration 0010 ended those sessions at the limit.
     learner = sign_in(connection)
-    token = identity.start_session(connection, learner, "pytest", NOW)
-    later = NOW + timedelta(days=95)
-    connection.execute(
-        text("UPDATE identity_auth_session SET last_seen_at = :seen, expires_at = :expires"),
-        {"seen": iso(later - timedelta(days=1)), "expires": iso(later + timedelta(days=29))},
-    )
+    identity.start_session(connection, learner, "pytest", NOW)
+    limit = NOW + timedelta(days=identity.SESSION_MAX_DAYS)
+    update = text("UPDATE identity_auth_session SET last_seen_at = :seen, expires_at = :expires")
 
-    assert identity.learner_for_session(connection, token, later) is None
-    assert identity.list_sessions(connection, learner, current_token=token, now=later) == []
+    connection.execute(update, {"seen": iso(limit - timedelta(days=1)), "expires": iso(limit)})
+    with pytest.raises(IntegrityError, match="CHECK constraint failed"):
+        connection.execute(update, {"seen": iso(limit - timedelta(days=1)), "expires": iso(limit + timedelta(milliseconds=1))})
 
 
 def test_the_browsers_cookie_ends_with_the_session(database_path: Path) -> None:
@@ -86,8 +87,7 @@ def test_sessions_that_ended_more_than_30_days_ago_are_deleted_at_the_next_sign_
 
 def test_the_retention_view_lists_the_ended_sessions_that_the_server_deletes(connection: Connection) -> None:
     # The view retention_expired in contracts/db/tables.sql and delete_ended_sessions are two copies of one rule
-    # (decision record 0006), so they are compared on the same rows. The newest session is open, so the server's
-    # exception for the newest session does not apply here.
+    # (decision record 0006), so they are compared on the same rows. Both keep the newest session (story E02-014).
     learner = sign_in(connection)
     now = NOW + timedelta(days=100)
     retention = timedelta(days=identity.ENDED_SESSION_RETENTION_DAYS)
@@ -101,6 +101,7 @@ def test_the_retention_view_lists_the_ended_sessions_that_the_server_deletes(con
         "ended 30 days ago to the millisecond": (now - retention, now + timedelta(days=20)),
         "ended 1 ms more than 30 days ago": (None, now - retention - millisecond),
         "open": (None, now + timedelta(days=20)),
+        "newest, ended long ago": (None, now - retention - timedelta(days=5)),
     }
     ids = {}
     for name, (revoked_at, expires_at) in ends.items():
@@ -112,7 +113,7 @@ def test_the_retention_view_lists_the_ended_sessions_that_the_server_deletes(con
             {
                 "learner": learner.learner_id,
                 "hash": hashlib.sha256(name.encode()).digest(),
-                "created": iso(now - timedelta(days=200)),
+                "created": iso(now - timedelta(days=70)),
                 "seen": iso(expires_at - timedelta(days=identity.SESSION_DAYS)),
                 "expires": iso(expires_at),
                 "revoked": iso(revoked_at) if revoked_at else None,

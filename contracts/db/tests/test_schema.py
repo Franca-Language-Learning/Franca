@@ -1050,6 +1050,21 @@ def test_sign_in_sessions_last_30_days_after_last_use(world, db):
         db.execute(sql, (world["learner"], b"\x02" * 32, ts(1), ts(11), "2026-12-20T08:00:00.000Z"))
 
 
+def test_sign_in_sessions_end_90_days_after_the_sign_in_at_the_latest(world, db):
+    # The server moves expires_at forward when a session is used, up to 90 days after created_at (decision record
+    # 0006, story E02-014). The dates are compared as text, as the server compares them, so a session can end on the
+    # limit to the millisecond, and not 1 ms after it.
+    sql = (
+        "INSERT INTO identity_auth_session (learner_id, token_hash, device_kind, created_at, last_seen_at, expires_at) "
+        "VALUES (?, ?, 'desktop', '2026-11-01T08:00:00.123Z', '2027-01-01T08:00:00.123Z', ?)"
+    )
+    db.execute(sql, (world["learner"], b"\x01" * 32, "2027-01-30T08:00:00.123Z"))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+        db.execute(sql, (world["learner"], b"\x02" * 32, "2027-01-30T08:00:00.124Z"))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+        db.execute("UPDATE identity_auth_session SET expires_at = '2027-01-30T08:00:00.124Z'")
+
+
 def test_ended_sign_in_sessions_are_kept_30_days(world, db):
     # The server keeps a session for 30 days after it was signed out or expired (decision record 0006).
     sql = (
@@ -1058,8 +1073,29 @@ def test_ended_sign_in_sessions_are_kept_30_days(world, db):
     )
     signed_out = db.execute(sql, (world["learner"], b"\x01" * 32, ts(1), ts(11), "2026-12-11T08:00:00.000Z", ts(12))).fetchone()[0]
     expired = db.execute(sql, (world["learner"], b"\x02" * 32, ts(1), ts(2), ts(20), None)).fetchone()[0]
+    db.execute(sql, (world["learner"], b"\x03" * 32, ts(20), ts(20), ts(30), None))  # the newest session is not listed
     due = dict(db.execute("SELECT row_id, expired_at FROM retention_expired WHERE table_name = 'identity_auth_session'").fetchall())
     assert due == {signed_out: "2026-12-12T08:00:00.000Z", expired: "2026-12-20T08:00:00.000Z"}
+
+
+def test_the_retention_view_leaves_out_the_newest_session_and_a_session_that_a_handover_names(world, db):
+    # retention_expired leaves out the two ended sessions that the server keeps (story E02-014). A new session must
+    # not get the id of the newest one, because the audit log names ended sessions by id. A claimed handover needs
+    # its session, because of the CHECK on study_handover.
+    sql = (
+        "INSERT INTO identity_auth_session (learner_id, token_hash, device_kind, created_at, last_seen_at, expires_at, revoked_at) "
+        "VALUES (?, ?, 'desktop', ?, ?, ?, ?) RETURNING auth_session_id"
+    )
+    ended = (ts(1), ts(1), ts(20), ts(2))
+    plain, claimed, newest = (db.execute(sql, (world["learner"], bytes([n]) * 32, *ended)).fetchone()[0] for n in (1, 2, 3))
+    db.execute(
+        "INSERT INTO study_handover (session_id, activity_item_id, token_hash, created_at, expires_at, claimed_at, "
+        "claimed_by_auth_session_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (session(db, world["enrolment"]), world["brood"], b"\x04" * 32, ts(1), ts(1, 8, 10), ts(1, 8, 1), claimed),
+    )
+    listed = db.execute("SELECT row_id FROM retention_expired WHERE table_name = 'identity_auth_session'").fetchall()
+    assert listed == [(plain,)]
+    assert newest > claimed > plain
 
 
 # ---------------------------------------------------------------------------

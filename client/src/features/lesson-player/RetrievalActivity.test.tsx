@@ -224,6 +224,15 @@ describe("the retrieval card in the lesson player", () => {
     expect(document.querySelector("audio")).toHaveAttribute("src", recording("c").url);
   });
 
+  it("says that the answer is saved when the server does not check it, and turns Continue on", async () => {
+    const user = userEvent.setup();
+    server.use(http.post(ATTEMPTS, () => HttpResponse.json({ ...RIGHT!, verdict: "not_checked", ladder: { rung: 0, next: null }, slots: [{ slot: 0, verdict: "not_checked", expected: null, expectedAudio: null }] })));
+    const field = await openCard();
+    await user.type(field, "fixture{Enter}");
+    expect(await screen.findByText("Your answer is saved. Answers to this activity are not checked.")).toBeInTheDocument();
+    expect(continueButton()).toBeEnabled();
+  });
+
   it("says when the answer could not be checked, and the learner can check it again", async () => {
     const user = userEvent.setup();
     server.use(http.post(ATTEMPTS, () => HttpResponse.json({ detail: "" }, { status: 500 }), { once: true }));
