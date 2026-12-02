@@ -332,3 +332,62 @@ def test_a_time_without_a_time_zone_is_refused(world: World) -> None:
             device_kind="desktop",
             started_at=datetime(2026, 12, 1, 9, 0),  # noqa: DTZ001 - the point of the test
         )
+
+
+# --- story E07-011: the help rung never goes down within a run
+
+SECOND = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+THIRD = "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f"
+
+
+def answered(world: World, run: study.LessonRun, uuid: str, rung: int, seconds: int, activity: int | None = None) -> study.GivenAnswer:
+    """An answer with this rung, given seconds after the answer of world.given."""
+    first = world.given(run, uuid, activity=activity, text=uuid)
+    return replace(first, help_rung=rung, answered_at=first.answered_at + timedelta(seconds=seconds))
+
+
+def test_an_answer_sent_with_a_lower_rung_gets_the_highest_rung_reached_before_it(world: World) -> None:
+    run = world.start().run
+    study.save_attempt(world.connection, answered(world, run, ATTEMPT, 2, 0), world.marks(False))
+    study.save_attempt(world.connection, answered(world, run, SECOND, 1, 10), world.marks(False))
+
+    reached = study.with_rung_reached(world.connection, answered(world, run, THIRD, 0, 20))
+
+    assert reached.help_rung == 2
+    assert reached == replace(answered(world, run, THIRD, 0, 20), help_rung=2)
+
+
+def test_an_answer_sent_with_a_higher_rung_keeps_it(world: World) -> None:
+    run = world.start().run
+    study.save_attempt(world.connection, answered(world, run, ATTEMPT, 1, 0), world.marks(False))
+
+    assert study.with_rung_reached(world.connection, answered(world, run, SECOND, 3, 10)).help_rung == 3
+
+
+def test_the_rungs_of_another_activity_and_of_another_run_do_not_count(world: World) -> None:
+    run = world.start().run
+    study.save_attempt(world.connection, answered(world, run, ATTEMPT, 2, 0, world.other_activity), world.marks(False))
+    preview = world.start(OTHER_RUN, "preview", enrolment=world.other).run
+    study.save_attempt(world.connection, answered(world, preview, SECOND, 3, 0), world.marks(False))
+
+    assert study.with_rung_reached(world.connection, answered(world, run, THIRD, 0, 10)).help_rung == 0
+
+
+def test_an_answer_given_before_a_saved_one_is_not_raised_by_it(world: World) -> None:
+    # The answers count in the order they were given in, so an answer that reaches the server late, as an answer given
+    # offline can, does not take the rung of an answer given after it.
+    run = world.start().run
+    study.save_attempt(world.connection, answered(world, run, ATTEMPT, 2, 30), world.marks(False))
+
+    assert study.with_rung_reached(world.connection, answered(world, run, SECOND, 0, 10)).help_rung == 0
+
+
+def test_an_answer_sent_again_counts_the_answers_saved_before_its_first_send_only(world: World) -> None:
+    run = world.start().run
+    first_send = answered(world, run, SECOND, 0, 20)
+    saved_as = study.save_attempt(world.connection, first_send, world.marks(True))
+    # An answer given earlier, with step by step, reaches the server after the first send.
+    study.save_attempt(world.connection, answered(world, run, THIRD, 2, 10), world.marks(False))
+
+    assert study.with_rung_reached(world.connection, first_send, saved_as=saved_as).help_rung == 0
+    assert study.with_rung_reached(world.connection, first_send).help_rung == 2

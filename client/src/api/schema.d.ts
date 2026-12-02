@@ -571,13 +571,15 @@ export interface paths {
          * Saves an answer, checks it and schedules its review cards
          * @description Saves the answer as an attempt (study_attempt) with the help ladder rung, checks it against the accepted
          *     answers for the learner's variety and the pack's checker rules (checking_feedback), and makes or schedules the
-         *     review cards of the activity's production targets (memory_card, memory_review_log). Each card of the answer is
-         *     graded by the help rung. An answer to a card that is due, or to a card made by this answer, changes its schedule.
+         *     review cards of the activity's production targets (memory_card, memory_review_log). The help rung does not go
+         *     down within a run: the answer is saved with the higher of the rung the device sends and the highest rung of the
+         *     answers to the same activity in the run that were given before it (by answeredAt), and each card of the answer
+         *     is graded by that rung. An answer to a card that is due, or to a card made by this answer, changes its schedule.
          *     In a redo or a preview, an answer to a card that is not due changes it only if no answer has changed the item's
          *     schedule earlier in the learner's day (query schedule_updates_today). An answer that is right, or an answer after the answer rung, marks the activity done. An
          *     answer sent again by the same learner with the same UUID gives the same result. An answer UUID that belongs to
          *     another learner, or that was saved with different content, is answered with 409 and no content. Stories
-         *     E07-001, E07-002, E07-008, E06-001, E05-001 and E05-003.
+         *     E07-001, E07-002, E07-008, E07-011, E06-001, E05-001 and E05-003.
          */
         post: operations["submitAttempt"];
         delete?: never;

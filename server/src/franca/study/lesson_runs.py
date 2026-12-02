@@ -18,6 +18,12 @@ The time an answer took (study_attempt.latency_ms) is worked out from the two ti
 MAX_LATENCY is kept as not known. The learner has most likely left the exercise, and a time that long is not used for
 the learner's usual time.
 
+The help rung of an answer never goes down within a run (story E07-011, decided by the lead session on 2 December 2026
+and written in decision record 0004). An answer is saved, and graded, with the higher of the rung the device sends and
+the highest rung of the answers to the same activity in the same run that were given before it (with_rung_reached).
+The rung is one number for the answer, with no rung for each gap, so the rule is for the activity. getHelp saves
+nothing, so the rungs come from the saved answers.
+
 The rules for starting a run are in decision record 0004:
 
 - A start sent again with the same run UUID gives the same run. A run UUID of another learner, of another lesson or
@@ -33,7 +39,7 @@ The rules for starting a run are in decision record 0004:
   were resumed, the learner could work through the lesson and still not have it completed.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal, cast
 
@@ -87,6 +93,11 @@ _ATTEMPTS_OF_RUN: Final = text(
     "a.help_rung, a.latency_ms, a.typo_tolerance, a.started_at, a.answered_at, s.uuid AS run_uuid, e.learner_id "
     "FROM study_attempt a JOIN study_session s ON s.session_id = a.session_id JOIN study_enrolment e ON e.enrolment_id = s.enrolment_id "
     "WHERE a.session_id = :session ORDER BY a.answered_at, a.attempt_id"
+)
+
+_HIGHEST_RUNG_BEFORE: Final = text(
+    "SELECT max(help_rung) FROM study_attempt WHERE session_id = :session AND activity_item_id = :activity "
+    "AND answered_at <= :answered_at AND uuid != :uuid AND (:saved_as IS NULL OR attempt_id < :saved_as)"
 )
 
 
@@ -275,6 +286,33 @@ def latency_ms(started_at: datetime, answered_at: datetime) -> int | None:
     if taken < timedelta(0):
         raise ValueError("An answer cannot be given before it was started")
     return None if taken > MAX_LATENCY else _milliseconds(taken)
+
+
+def with_rung_reached(connection: Connection, sent: GivenAnswer, *, saved_as: int | None = None) -> GivenAnswer:
+    """The answer with the help rung it is saved and graded with: the higher of the rung the device sent and the
+    highest rung of the earlier answers to the same activity in the same run (story E07-011).
+
+    An earlier answer is one given at the same time or before (answered_at), whatever order the answers reached the
+    server in. So answers given offline and replayed in the order they were given get the same rungs (story E05-004). An answer that arrives after an answer given later is not raised by it, and the later answer keeps
+    the rung it was saved with.
+
+    For an answer that is sent again, saved_as is the attempt id of its first send. Then only the answers saved before
+    the first send count, so the answer gets the rung it was first saved with, even when an answer given earlier has
+    arrived since. A second send whose own rung is lower than the saved one, but is raised to it, counts as the same
+    answer."""
+    reached = connection.execute(
+        _HIGHEST_RUNG_BEFORE,
+        {
+            "session": sent.session_id,
+            "activity": sent.activity_item_id,
+            "answered_at": iso(_utc(sent.answered_at)),
+            "uuid": sent.uuid,
+            "saved_as": saved_as,
+        },
+    ).scalar_one()
+    if reached is None or int(reached) <= sent.help_rung:
+        return sent
+    return replace(sent, help_rung=int(reached))
 
 
 def save_attempt(connection: Connection, given: GivenAnswer, marks: AttemptMarks) -> int:
