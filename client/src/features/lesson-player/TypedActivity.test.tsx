@@ -228,7 +228,7 @@ describe("the typed answer in the lesson player", () => {
     await user.click(await screen.findByRole("button", { name: "Answer" }));
     await user.click(await screen.findByRole("button", { name: "Open the rule card" }));
     const dialog = await screen.findByRole("dialog", { name: "Rule card" });
-    expect(await within(dialog).findByText("The rule card could not be loaded. You can close it and go on with your answer.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("The rule card could not be loaded. You can close the rule card and go on with your answer.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/go on to the next activity/)).not.toBeInTheDocument();
   });
 
