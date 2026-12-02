@@ -1393,6 +1393,10 @@ CREATE TABLE study_attempt (
     latency_ms        INTEGER CHECK (latency_ms IS NULL OR latency_ms >= 0),
     started_at        TEXT    NOT NULL @TS,
     answered_at       TEXT    NOT NULL @TS,
+    -- The learner's typo and accent setting (identity_preferences.typo_tolerance) the answer was marked with, so that
+    -- an answer sent again is marked the same way after the setting is changed (story E06-013, migration 0008). It is
+    -- NULL for answers saved before migration 0008.
+    typo_tolerance    TEXT    CHECK (typo_tolerance IN ('strict', 'accents_strict', 'lenient')),
     CHECK (answered_at >= started_at)
 ) STRICT;
 CREATE INDEX study_attempt_session ON study_attempt (session_id);
