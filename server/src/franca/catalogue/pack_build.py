@@ -66,14 +66,15 @@ listed.
      from>".
    - answer-in-help: a gap whose help, before the answer rung, has an answer of its activity in the course language,
      found with the same word rules (story E03-010). The texts are the gap's hint (hint.tl), the question (question.tl)
-     of each step on the gap's path through the activity's rule, and the question of each step named by a checker rule
-     of the activity's grammar points, because after a wrong answer the hint is the question of the step that the
-     feedback names. The answers are those of answer-in-recall-card or answer-in-gap-activity, and for another
-     activity with answers, such as one with a recording, its accepted answers. A step question that several gaps reach is
-     checked for each of them. The English of a hint or a question is not looked at, for the reason given for the
-     English prompt. The place is the hint, the step on the gap's path, or the activity for a checker rule's step that
-     is on no path. The detail is where the answer comes from, as for answer-in-recall-card, and for a step question
-     ", in the question of <step key>" after it.
+     and the outcome answers (answer.tl) of each step on the gap's path through the activity's rule, and the question
+     of each step named by a checker rule of the activity's grammar points when a gap has a hint, because after a wrong
+     answer the hint is the question of the step that the feedback names. The answers are those of
+     answer-in-recall-card or answer-in-gap-activity, and for another activity with answers, such as a recognition
+     card, its accepted answers. An activity with a recording has no help ladder on the server and is not looked at. A
+     step that several gaps reach is checked for each of them. The English of a hint or a step is not looked at, for
+     the reason given for the English prompt. The place is the hint, the step on the gap's path, or the activity for a
+     checker rule's step that is on no path. The detail is where the answer comes from, as for answer-in-recall-card,
+     and for a step ", in the question of <step key>" or ", in an outcome of <step key>" after it.
    - focus-outside-example: the focus of a rule example does not start before it ends ("empty"), ends past the end
      of the example's tl ("past the end"), or starts or ends just before a combining mark, so that the mark would be
      left out of the underline or underlined without its letter ("splits a character"). The focus is counted in Unicode
@@ -690,27 +691,39 @@ def hidden_answer_problems(
                 yield Problem(path, "word-hidden-elsewhere", item, pointer(segments), found)
 
 
-def step_questions(documents: dict[str, Any]) -> dict[str, str]:
-    """The course-language question of each rule step of the pack that has one, by step key (<rule key>#<step id>)."""
+@dataclass(frozen=True, slots=True)
+class StepTexts:
+    """The course-language texts of a rule step: its question, when it has one in the course language, and the answers
+    of its outcomes that have one. The steps rung has both, and the hint rung has the question alone."""
+
+    question: str | None
+    outcomes: tuple[str, ...]
+
+
+def step_texts(documents: dict[str, Any]) -> dict[str, StepTexts]:
+    """The course-language texts of the rule steps of the pack, by step key (<rule key>#<step id>)."""
     return {
-        f"{rule['key']}#{step['id']}": step["question"]["tl"]
+        f"{rule['key']}#{step['id']}": StepTexts(
+            question=step["question"].get("tl"),
+            outcomes=tuple(outcome["answer"]["tl"] for outcome in step["outcomes"] if "tl" in outcome["answer"]),
+        )
         for path, document in documents.items()
         if is_grammar(path)
         for rule in document.get("rules", [])
         for step in rule["steps"]
-        if "tl" in step["question"]
     }
 
 
 def help_texts(
-    activity: dict[str, Any], index: int, questions: dict[str, str], checker_steps: dict[str, list[str]]
+    activity: dict[str, Any], index: int, steps: dict[str, StepTexts], checker_steps: dict[str, list[str]]
 ) -> Iterator[tuple[tuple[str | int, ...], str, str | None]]:
     """The course-language texts of an activity's help ladder that are read before the answer, each with its place and,
-    for a step question, the step key. These are the hint of each gap, the questions of the steps on each gap's path
-    through the activity's rule, and the questions of the steps that the checker rules of the activity's grammar points
-    name. After a wrong answer whose feedback names a step, the hint is the question of that step (story E07-003). A
-    step on a path is given once for each gap whose path has it, and a checker rule's step that is on a path is given
-    at its place on the path."""
+    for the text of a step, where in the step it is. These are the hint of each gap, the questions and the outcomes of
+    the steps on each gap's path through the activity's rule (story E07-003), and the questions of the steps that the
+    checker rules of the activity's grammar points name, when a gap has a hint. After a wrong answer whose feedback
+    names a step, the hint is the question of that step, and a gap with no hint has no hint rung (help_rungs in
+    franca.api.catalogue). A step on a path is given once for each gap whose path has it, and a checker rule's step that
+    is on a path is given at its place on the path."""
     rule = activity.get("rule")
     on_paths: set[str] = set()
     for number, gap in enumerate(activity.get("answers", [])):
@@ -722,36 +735,49 @@ def help_texts(
         for position, step in enumerate(gap.get("steps", [])):
             key = f"{rule}#{step['step']}"
             on_paths.add(key)
-            if key in questions:
-                yield ("activities", index, "answers", number, "steps", position), questions[key], key
+            texts = steps.get(key)
+            if texts is None:
+                continue
+            place = ("activities", index, "answers", number, "steps", position)
+            if texts.question is not None:
+                yield place, texts.question, f"in the question of {key}"
+            for outcome in texts.outcomes:
+                yield place, outcome, f"in an outcome of {key}"
+    if not any(gap.get("hint") for gap in activity.get("answers", [])):
+        return
     grammar = dict.fromkeys([activity.get("grammar"), *activity.get("items", [])])
     named = dict.fromkeys(key for point in grammar if isinstance(point, str) for key in checker_steps.get(point, []))
     for key in named:
-        if key not in on_paths and key in questions:
-            yield ("activities", index), questions[key], key
+        texts = steps.get(key)
+        if key not in on_paths and texts is not None and texts.question is not None:
+            yield ("activities", index), texts.question, f"in the question of {key}"
 
 
 def help_problems(
     path: str,
     document: dict[str, Any],
     written: dict[str, list[tuple[str, ...]]],
-    questions: dict[str, str],
+    steps: dict[str, StepTexts],
     checker_steps: dict[str, list[str]],
 ) -> Iterator[Problem]:
-    """The hints and step questions of a lesson's gaps that have an answer of the activity in them (story E03-010). The
-    answers and the word rules are those of answer-in-recall-card and answer-in-gap-activity. The English of a hint or
-    a question is not looked at. The pack's text is not put in the problem."""
+    """The hints and step texts of a lesson's gaps that have an answer of the activity in them (story E03-010). The
+    answers and the word rules are those of answer-in-recall-card and answer-in-gap-activity. An activity with a
+    recording is given to the learner as media, with no help ladder, so it is not looked at. The English of a hint or a
+    step is not looked at. Two outcomes of one step with an answer in them are one problem. The pack's text is not put
+    in the problem."""
     activities = document["activities"]
     own = own_answers(activities, written)
+    found_problems: dict[Problem, None] = {}
     for index, activity in enumerate(activities):
-        if not activity.get("answers"):
+        if not activity.get("answers") or "media" in activity:
             continue
         answers = own[index][1] if index in own else accepted_answers(activity)
-        for segments, text, step_key in help_texts(activity, index, questions, checker_steps):
+        for segments, text, where in help_texts(activity, index, steps, checker_steps):
             found = next((source for source, answer in answers if has_words(text, answer)), None)
             if found is not None:
-                detail = found if step_key is None else f"{found}, in the question of {step_key}"
-                yield Problem(path, "answer-in-help", item_at(document, path, segments), pointer(segments), detail)
+                detail = found if where is None else f"{found}, {where}"
+                found_problems[Problem(path, "answer-in-help", item_at(document, path, segments), pointer(segments), detail)] = None
+    yield from found_problems
 
 
 def is_grammar(path: str) -> bool:
@@ -798,7 +824,7 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
     articles = DefiniteArticles.from_pack(documents["pack.yaml"])
     gender_articles = frozenset() if articles is None else articles.gender_articles
     tools = AnswerTestTools(checker, parser_for(documents["pack.yaml"]["language"]), rules, item_forms(documents), gender_articles)
-    questions = step_questions(documents)
+    steps = step_texts(documents)
     checker_steps = {key: [rule.step_key for rule in found if rule.step_key is not None] for key, found in rules.items()}
     for path, document in documents.items():
         results.problems.extend(
@@ -812,7 +838,7 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
             results.problems.extend(lesson_field_problems(path, document))
             results.problems.extend(gap_problems(path, document, varieties))
             results.problems.extend(hidden_answer_problems(path, document, written, closed))
-            results.problems.extend(help_problems(path, document, written, questions, checker_steps))
+            results.problems.extend(help_problems(path, document, written, steps, checker_steps))
             run_answer_tests(path, document, varieties, tools, results)
     return results
 

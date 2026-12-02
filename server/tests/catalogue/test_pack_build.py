@@ -790,7 +790,7 @@ def test_only_the_course_language_prompt_is_looked_at(
     assert [(problem.rule, problem.place) for problem in problems_of(pack, tmp_path)] == [(rule, f"/activities/{index}/prompt/tl")]
 
 
-# --- hints and step questions that name the answer (story E03-010)
+# --- hints and steps that name the answer (story E03-010)
 
 GAP_STEP = "fx:grammar:niet-geen-rule#ng-1"
 OTHER_STEP = "fx:grammar:niet-geen-rule#ng-2"
@@ -884,6 +884,61 @@ def test_a_step_question_in_english_may_have_a_word_spelled_like_the_answer(pack
 def test_a_step_that_no_gap_reaches_is_not_looked_at(pack: Path, tmp_path: Path) -> None:
     # ng-2 is neither on the cloze's path nor the step of a checker rule, so its question is not shown for the gap.
     edit(pack, GRAMMAR, step_question(1, {"en": "Fixture second question?", "tl": "Fixture answer?"}))
+    build(pack, tmp_path / "out")
+
+
+def test_a_checker_rules_step_is_not_looked_at_for_gaps_with_no_hint(pack: Path, tmp_path: Path) -> None:
+    # The question of a checker rule's step is shown on the hint rung, and a gap with no hint has no hint rung.
+    edit(pack, LESSON, lambda document: activity(document, "fill-gap")["answers"][0].pop("hint"))
+    edit(pack, GRAMMAR, lambda document: document["checker_rules"][0].update(step="ng-2"))
+    edit(pack, GRAMMAR, step_question(1, {"en": "Fixture second question?", "tl": "Fixture: zakje?"}))
+    build(pack, tmp_path / "out")
+
+
+def test_the_help_of_an_activity_with_a_recording_is_not_looked_at(pack: Path, tmp_path: Path) -> None:
+    # The server gives an activity with a recording as media, with no help ladder.
+    edit(pack, LESSON, gaps_with_a_recording)
+    edit(pack, LESSON, gap_hint({"en": "Fixture hint.", "tl": "Fixture: fixture answer."}))
+    edit(pack, GRAMMAR, step_question(0, {"en": "Fixture question?", "tl": "Fixture zakje?"}))
+    build(pack, tmp_path / "out")
+
+
+def step_outcome(step: int, outcome: int, answer: dict[str, str]) -> Callable[[Any], None]:
+    """A change to the fixture grammar point: this answer on an outcome of a step of its rule, both from 0."""
+    return lambda document: document["rules"][0]["steps"][step]["outcomes"][outcome].update(answer=answer)
+
+
+def test_an_outcome_of_a_step_on_the_gaps_path_that_has_the_answer_is_a_problem(pack: Path, tmp_path: Path) -> None:
+    # The steps rung has the outcomes of each step on the path, and the one that fits is marked.
+    edit(pack, GRAMMAR, step_outcome(0, 1, {"en": "No", "tl": "Fixture zakje."}))
+    assert lines_of(pack, tmp_path) == [
+        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-in-help at /activities/2/answers/0/steps/0 (production target 1, in an outcome of {GAP_STEP})"
+    ]
+
+
+def test_a_step_with_the_answer_in_two_outcomes_is_one_problem(pack: Path, tmp_path: Path) -> None:
+    edit(pack, GRAMMAR, step_outcome(0, 0, {"en": "Yes", "tl": "Fixture answer, ja."}))
+    edit(pack, GRAMMAR, step_outcome(0, 1, {"en": "No", "tl": "Fixture answer, nee."}))
+    assert lines_of(pack, tmp_path) == [
+        f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-in-help at /activities/2/answers/0/steps/0 (accepted answer, in an outcome of {GAP_STEP})"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("changes"),
+    [
+        [step_outcome(0, 0, {"en": "Fixture answer, or zakje.", "tl": "Ja."})],
+        [step_outcome(1, 0, {"en": "Always", "tl": "Fixture answer."})],
+        [lambda document: document["checker_rules"][0].update(step="ng-2"), step_outcome(1, 0, {"en": "Always", "tl": "Fixture answer."})],
+    ],
+    ids=["an outcome in English", "an outcome of a step that no gap reaches", "an outcome of a checker rule's step on no path"],
+)
+def test_an_outcome_that_is_not_shown_on_the_steps_rung_in_the_course_language_is_accepted(
+    pack: Path, tmp_path: Path, changes: list[Callable[[Any], None]]
+) -> None:
+    # The hint rung has the question of a checker rule's step and not its outcomes.
+    for change in changes:
+        edit(pack, GRAMMAR, change)
     build(pack, tmp_path / "out")
 
 
