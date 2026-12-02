@@ -2,9 +2,12 @@
 // Content-Security-Policy and Trusted Types of infra/caddy/Caddyfile.
 //
 // The test server has no course with a lesson in it, so the lesson is answered with the example of getLesson in
-// contracts/openapi.yaml. The routes that start a run and mark activities done are built by story E06-001. Until then
-// the real server answers them with 501, and the first tests check the player in that state. The other tests answer
-// them with the contract's examples, which resume the run at the third activity.
+// contracts/openapi.yaml. The routes of lesson runs are built (story E06-001), but they need the lesson in an installed
+// pack. Loading the fixture pack into the test database would clash with the media tests, which put their own versions
+// of the fx pack in place (media.spec.ts). So the run routes are answered here as well: with 501, for the player while
+// saving is not available, and with the contract's examples, which resume the run at the third activity. One test
+// sends the start to the real server, which answers 404 for a lesson it does not have, and checks that the server
+// accepts the anti-forgery token.
 import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { parse } from "yaml";
@@ -27,6 +30,13 @@ async function answerLesson(page: Page) {
 async function answerRun(page: Page) {
   await page.route(/\/api\/v1\/courses\/fx\/lessons\/[^/]+\/runs$/, (route) => route.fulfill({ status: 200, json: RUN }));
   await page.route(/\/api\/v1\/lesson-runs\/[^/]+\/activities\/[^/]+\/done$/, (route) => route.fulfill({ status: 204 }));
+}
+
+/** Answers the routes of lesson runs with 501, as the server did before story E06-001. */
+async function answerRunsNotBuilt(page: Page) {
+  const notBuilt = { status: 501, json: { detail: "Not built yet: story E06-001" } };
+  await page.route(/\/api\/v1\/courses\/fx\/lessons\/[^/]+\/runs$/, (route) => route.fulfill(notBuilt));
+  await page.route(/\/api\/v1\/lesson-runs\//, (route) => route.fulfill(notBuilt));
 }
 
 async function openResumedLesson(page: Page) {
@@ -72,7 +82,7 @@ async function focusPass(page: Page, key: "Tab" | "Shift+Tab"): Promise<string[]
 
 const computed = (locator: Locator, property: string) => locator.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
 
-test.describe("while the server cannot save runs yet", () => {
+test.describe("while saving is not available", () => {
   test.beforeEach(async ({ context }) => {
     await signInAsOwner(context);
   });
@@ -81,6 +91,7 @@ test.describe("while the server cannot save runs yet", () => {
     test(`says that saving is not available, opens at the first activity, and passes the accessibility check in the ${colorScheme} theme`, async ({ page }) => {
       await page.emulateMedia({ colorScheme });
       await answerLesson(page);
+      await answerRunsNotBuilt(page);
       await page.goto(LESSON_PATH);
       await expect(page.getByRole("status")).toHaveText(/^Saving is not available yet in this version of Franca\./);
       await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 1 of 6");
@@ -90,6 +101,7 @@ test.describe("while the server cannot save runs yet", () => {
 
   test("goes on through the lesson, and asks before stopping because the place is not kept", async ({ page }) => {
     await answerLesson(page);
+    await answerRunsNotBuilt(page);
     await page.goto(LESSON_PATH);
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 2 of 6");
@@ -104,6 +116,7 @@ test.describe("while the server cannot save runs yet", () => {
 
   test("asks before stopping when Stop is pressed with the keyboard, keeps focus in the question, and gives it back to Stop", async ({ page }) => {
     await answerLesson(page);
+    await answerRunsNotBuilt(page);
     await page.goto(LESSON_PATH);
     await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 1 of 6");
     const stop = page.getByRole("button", { name: "Stop" });
@@ -131,7 +144,45 @@ test.describe("while the server cannot save runs yet", () => {
   });
 });
 
+test.describe("against the real server's run routes", () => {
+  test.beforeEach(async ({ context }) => {
+    await signInAsOwner(context);
+  });
+
+  test("sends the start with a token that the server accepts, and says that the place is not kept when the lesson is not in a pack", async ({ page }) => {
+    await answerLesson(page);
+    const start = page.waitForResponse((response) => response.request().method() === "POST" && /\/lessons\/[^/]+\/runs$/.test(response.url()));
+    await page.goto(LESSON_PATH);
+    expect((await start).status()).toBe(404);
+    await expect(page.getByRole("status")).toHaveText(/^Your place in the lesson could not be saved\. You can do the lesson/);
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 1 of 6");
+  });
+});
+
 test.describe("with a saved run", () => {
+  test("marks each activity done in the run once, and stops without asking", async ({ page }) => {
+    const done: string[] = [];
+    await answerLesson(page);
+    await page.route(/\/api\/v1\/courses\/fx\/lessons\/[^/]+\/runs$/, (route) => route.fulfill({ status: 200, json: RUN }));
+    await page.route(/\/api\/v1\/lesson-runs\/[^/]+\/activities\/[^/]+\/done$/, (route) => {
+      done.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto(LESSON_PATH);
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 3 of 6");
+    const next = page.getByRole("button", { name: "Continue" });
+    await next.click();
+    await page.getByRole("button", { name: "Previous activity" }).click();
+    await next.click();
+    await next.click();
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", "Activity 5 of 6");
+    const runUuid = (RUN as { runUuid: string }).runUuid;
+    await expect.poll(() => done).toEqual([`/api/v1/lesson-runs/${runUuid}/activities/fill-gap/done`, `/api/v1/lesson-runs/${runUuid}/activities/choose-sentence/done`]);
+    await expect(page.getByRole("status")).toHaveText("");
+    await page.getByRole("button", { name: "Stop" }).click();
+    await expect(page).toHaveURL("/");
+  });
+
   test("resumes at the saved activity, with the steps before it done", async ({ page }) => {
     await openResumedLesson(page);
     await expect(stepHeading(page)).toHaveText("Practise");
