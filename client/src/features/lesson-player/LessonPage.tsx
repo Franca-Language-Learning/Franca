@@ -22,6 +22,7 @@ import { lookUp, type MessageCatalogue, MessagesProvider, Text } from "../../com
 import { langTag } from "../../lang";
 import { ActivityView } from "./activities";
 import { deviceKind, flatten, type PlacedActivity, startIndex, stepElementKey, stepStates } from "./progress";
+import { retryLostConnections } from "./retry";
 import { lessonCatalogue, pageText } from "./text";
 import "./lesson-page.css";
 
@@ -32,11 +33,6 @@ export type LessonMode = LessonPlayerProps["mode"];
 type SaveProblem = "not_available" | "not_started" | "failed" | null;
 
 const LANGUAGE_CODE = /^[a-z]{2,3}$/;
-
-/** Tries a request again after a lost connection, and not after an answer from the server, such as a 501. */
-function retryLostConnections(failures: number, error: unknown): boolean {
-  return !(error instanceof ApiError) && failures < 2;
-}
 
 function startProblemOf(error: unknown): SaveProblem {
   return isNotBuiltYet(error) ? "not_available" : "not_started";
@@ -177,6 +173,8 @@ interface LessonRunViewProps {
   /** Why the run could not be started, when it could not. */
   startProblem: SaveProblem;
   mode: LessonMode;
+  /** The course language from the address, such as fx, for the API. */
+  language: string;
   lang: string;
 }
 
@@ -184,7 +182,7 @@ interface LessonRunViewProps {
  * The lesson in the player. The learner's place is kept in the page, so that it is not lost when a save fails or the
  * routes that save it answer 501. When there is a run, the activities the learner goes on from are marked done in it.
  */
-function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewProps) {
+function LessonRunView({ lesson, run, startProblem, mode, language, lang }: LessonRunViewProps) {
   const navigate = useNavigate();
   const activities: PlacedActivity[] = useMemo(() => flatten(lesson), [lesson]);
   const [index, setIndex] = useState(() => startIndex(activities, run));
@@ -248,7 +246,7 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
         canContinue
       >
         <SaveStatus problem={saveProblem} />
-        <ActivityView key={current.activity.id} activity={current.activity} lang={lang} />
+        <ActivityView key={current.activity.id} activity={current.activity} language={language} lang={lang} />
       </LessonPlayer>
       {/* The contract has no way back by one activity, so the button is after the player, and comes after Continue in
           the Tab order. A learner who has answered reaches Continue first. */}
@@ -352,7 +350,7 @@ export function LessonPage({ language, lessonKey, mode }: LessonPageProps) {
   const lang = langTag(language);
   return (
     <PageFrame catalogue={lessonCatalogue(lang, interfaceText.data)} enMarks={preferences.data?.enMarks ?? "everywhere"} englishSwitch={preferences.data?.englishSwitch ?? false}>
-      <LessonRunView lesson={lesson.data} run={run.data ?? null} startProblem={run.isError ? startProblemOf(run.error) : null} mode={mode} lang={lang} />
+      <LessonRunView lesson={lesson.data} run={run.data ?? null} startProblem={run.isError ? startProblemOf(run.error) : null} mode={mode} language={language} lang={lang} />
     </PageFrame>
   );
 }

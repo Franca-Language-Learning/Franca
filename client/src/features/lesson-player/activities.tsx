@@ -10,12 +10,15 @@ import type { LessonActivity } from "../../api/client";
 import { useControlLabel } from "../../components/controls";
 import { ContentText } from "../../components/en-marks";
 import { Text } from "../../components/messages";
+import { RuleCardActivity } from "./RuleCardActivity";
 import { pageText } from "./text";
 
 export type ActivityKind = LessonActivity["content"]["kind"];
 
 export interface ActivityViewProps {
   activity: LessonActivity;
+  /** The course language from the address, such as fx, for the API. */
+  language: string;
   /** The lang attribute of the course language. */
   lang: string;
 }
@@ -39,6 +42,16 @@ function Instruction({ prompt, lang }: { prompt: PromptText; lang: string }) {
   return <span lang="en">{prompt.en}</span>;
 }
 
+/** The activity's instruction in its paragraph, when the activity has one. */
+function ActivityInstruction({ prompt, lang }: { prompt: LessonActivity["prompt"]; lang: string }) {
+  if (!prompt || (prompt.tl === null && prompt.en === null)) return null;
+  return (
+    <p className="activity__instruction">
+      <Instruction prompt={prompt} lang={lang} />
+    </p>
+  );
+}
+
 /** The placeholder of an activity that is not built yet: its name, its instruction, and a line that says so. No item
  * of the activity is shown, so the opaque keys of recall cards and gaps stay out of the page. */
 function Placeholder({ activity, lang }: ActivityViewProps) {
@@ -46,11 +59,7 @@ function Placeholder({ activity, lang }: ActivityViewProps) {
   return (
     <div className="activity">
       <ActivityHeading kind={content.kind} />
-      {prompt && (prompt.tl !== null || prompt.en !== null) && (
-        <p className="activity__instruction">
-          <Instruction prompt={prompt} lang={lang} />
-        </p>
-      )}
+      <ActivityInstruction prompt={prompt} lang={lang} />
       <p className="activity__note">
         <Text {...pageText("lesson.activity_not_built")} kind="sentence" />
       </p>
@@ -58,10 +67,21 @@ function Placeholder({ activity, lang }: ActivityViewProps) {
   );
 }
 
+/** A rule card (story E15-004): the instruction, when there is one, and the card of the activity's grammar point. */
+function RuleCardView({ activity, language, lang }: ActivityViewProps) {
+  if (activity.content.kind !== "rule_card") return null;
+  return (
+    <div className="activity">
+      <ActivityInstruction prompt={activity.prompt} lang={lang} />
+      <RuleCardActivity language={language} grammarKey={activity.content.grammarKey} lang={lang} heading={<ActivityHeading kind="rule_card" />} />
+    </div>
+  );
+}
+
 /** The view of each kind of activity content. */
 export const ACTIVITY_VIEWS: Readonly<Record<ActivityKind, ComponentType<ActivityViewProps>>> = {
   media: Placeholder,
-  rule_card: Placeholder,
+  rule_card: RuleCardView,
   typed: Placeholder,
   choice: Placeholder,
   retrieval: Placeholder,
@@ -69,7 +89,7 @@ export const ACTIVITY_VIEWS: Readonly<Record<ActivityKind, ComponentType<Activit
 };
 
 /** The view of the activity, by the kind of its content. */
-export function ActivityView({ activity, lang }: ActivityViewProps) {
+export function ActivityView({ activity, language, lang }: ActivityViewProps) {
   const View = ACTIVITY_VIEWS[activity.content.kind];
-  return <View activity={activity} lang={lang} />;
+  return <View activity={activity} language={language} lang={lang} />;
 }

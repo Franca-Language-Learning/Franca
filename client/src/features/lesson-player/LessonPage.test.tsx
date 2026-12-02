@@ -135,12 +135,19 @@ describe("the lesson player", () => {
     expect(stepHeading()).toHaveFocus();
   });
 
-  it("shows a placeholder for each kind of activity, with its instruction and no hidden item keys", async () => {
+  it("shows a placeholder for each kind of activity that is not built, with its instruction and no hidden item keys", async () => {
     const user = userEvent.setup();
     await openLesson();
     await user.click(screen.getByRole("link", { name: "Input (done)" }));
     const names: string[] = [];
     for (let activity = 1; activity <= 6; activity += 1) {
+      // The second activity is the rule card, which is built (story E15-004). Its tests are in rule-card-activity.test.tsx.
+      if (activity === 2) {
+        expect(await screen.findByRole("region", { name: /^Fixture grammar point/ })).toBeInTheDocument();
+        names.push("Rule card");
+        await user.click(screen.getByRole("button", { name: "Continue" }));
+        continue;
+      }
       names.push(screen.getByRole("heading", { level: 3 }).textContent ?? "");
       expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(/fx:recall:/);

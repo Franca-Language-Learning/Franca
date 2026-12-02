@@ -30,3 +30,22 @@ rules:
       - pattern: <$ELEMENT dangerouslySetInnerHTML={...} />
       - pattern: "{dangerouslySetInnerHTML: ...}"
       - pattern: "React.createElement($ELEMENT, {..., dangerouslySetInnerHTML: $VALUE, ...}, ...)"
+  - id: franca.typescript.html-parser
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Text is parsed as HTML here, or a Trusted Types policy is made. The page has one policy, franca-rule-card, for
+      the HTML of rule cards from the API, and it is used in client/src/components/rule-card/rule-html.ts and nowhere
+      else (story E15-004, decision record 0009). Use textContent, or build the elements with React.
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+    paths:
+      exclude:
+        - /client/src/components/rule-card/rule-html.ts
+    pattern-either:
+      - pattern: $PARSER.parseFromString(...)
+      - pattern: $RANGE.createContextualFragment(...)
+      - pattern: $ELEMENT.setHTMLUnsafe(...)
+      - pattern: Document.parseHTMLUnsafe(...)
+      - pattern: $FACTORY.createPolicy(...)

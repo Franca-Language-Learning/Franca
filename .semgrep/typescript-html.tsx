@@ -20,6 +20,19 @@ export function examples(element: HTMLElement, text: string): React.ReactElement
   // ok: franca.typescript.inner-html
   element.replaceChildren();
 
+  // ruleid: franca.typescript.html-parser
+  new DOMParser().parseFromString(text, "text/html");
+  // ruleid: franca.typescript.html-parser
+  document.createRange().createContextualFragment(text);
+  // ruleid: franca.typescript.html-parser
+  element.setHTMLUnsafe(text);
+  // ruleid: franca.typescript.html-parser
+  Document.parseHTMLUnsafe(text);
+  // ruleid: franca.typescript.html-parser
+  window.trustedTypes.createPolicy("another", { createHTML: (input: string) => input });
+  // ok: franca.typescript.html-parser
+  JSON.parse(text);
+
   // ruleid: franca.typescript.dangerously-set-inner-html
   const props = { dangerouslySetInnerHTML: { __html: text } };
   // ruleid: franca.typescript.dangerously-set-inner-html

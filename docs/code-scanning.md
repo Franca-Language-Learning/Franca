@@ -22,6 +22,7 @@ Franca's own rules are for these cases:
 - SQL built from strings with f-strings, `%`, `.format()` or `+`
 - commands run through a shell (`shell=True`, `os.system` or `os.popen`)
 - HTML written into the page with `innerHTML` and similar properties, or with `dangerouslySetInnerHTML` in React
+- text parsed as HTML (`DOMParser`, `createContextualFragment`, `setHTMLUnsafe`, `parseHTMLUnsafe`) and Trusted Types policies made, outside `client/src/components/rule-card/rule-html.ts`, which has the one policy of the page (story E15-004)
 - workflows started by `pull_request_target` or `workflow_run`
 
 Before the scan, these rules are run against their test files with `semgrep --test`. The job fails if a rule misses a case or matches a line it should not.

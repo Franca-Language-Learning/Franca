@@ -33,6 +33,9 @@ export const LESSON_PAGE_ENGLISH = {
   "lesson.activity_not_built": "This activity is not in Franca yet. You can go on to the next one.",
   "activity.media": "Watch and listen",
   "activity.rule_card": "Rule card",
+  // The rule card (story E15-004), while it is loading and when it cannot be loaded.
+  "lesson.rule_card_loading": "Loading the rule card…",
+  "lesson.rule_card_not_loaded": "The rule card could not be loaded. You can go on to the next activity, or reload the page to try again.",
   "activity.typed": "Typed answer",
   "activity.choice": "Choose the answer",
   "activity.retrieval": "Recall the word",

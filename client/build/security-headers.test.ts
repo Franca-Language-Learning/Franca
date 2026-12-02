@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { RULE_CARD_POLICY } from "../src/components/rule-card/rule-html";
 import { CADDYFILE, readMediaHeaders, readSecurityHeaders, securityHeaders } from "./security-headers";
 
 const SNIPPET = [
@@ -58,6 +59,16 @@ describe("readSecurityHeaders", () => {
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).not.toContain("unsafe-eval");
     expect(headers["X-Content-Type-Options"]).toBe("nosniff");
+  });
+
+  it("allows the Trusted Types policy of the rule card and no other in Franca's Caddyfile", () => {
+    const csp = readSecurityHeaders(readFileSync(CADDYFILE, "utf-8"))["Content-Security-Policy"] ?? "";
+    const trustedTypes = csp
+      .split(";")
+      .map((directive) => directive.trim().split(/\s+/))
+      .find(([name]) => name === "trusted-types");
+
+    expect(trustedTypes).toEqual(["trusted-types", RULE_CARD_POLICY]);
   });
 });
 

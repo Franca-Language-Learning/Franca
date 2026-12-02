@@ -20,6 +20,23 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   "element.end_of_lesson": "End of the lesson",
   "element.english_switch": "English for everything",
 
+  // The rule card (story E15-004). The names of the depths are interface elements, which a pack names in its ui.yaml.
+  "element.depth_short": "Short",
+  "element.depth_full": "Full",
+  "element.depth_technical": "Technical",
+  "rule_card.depth": "Explanation",
+  "rule_card.section.concept": "The idea",
+  "rule_card.section.elements": "The parts",
+  "rule_card.section.how_it_works": "How it works",
+  "rule_card.section.variations": "Variations",
+  "rule_card.section.exceptions": "Exceptions",
+  "rule_card.section.common_errors": "Common mistakes",
+  "rule_card.section.contrast_and_varieties": "Contrasts and varieties",
+  "rule_card.no_explanation": "There is no explanation at this depth. Choose another depth.",
+  "rule_card.examples": "Examples",
+  "rule_card.focus_note": "The part of an example that the rule is about is underlined.",
+  "rule_card.worked_example": "Worked example",
+
   // The lesson player and its step navigation (story E15-001).
   "lesson.steps": "Steps of the lesson",
   // Added to the name of a step in the step navigation when all its activities are done.

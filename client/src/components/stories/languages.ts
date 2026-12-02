@@ -51,6 +51,16 @@ export const ENGLISH = {
   "lesson.step_done": "done",
   "lesson.progress": "Lesson progress",
   "lesson.activity_of": "Activity {index} of {count}",
+  // The rule card (story E15-004).
+  "element.depth_short": "Short",
+  "element.depth_full": "Full",
+  "element.depth_technical": "Technical",
+  "rule_card.depth": "Explanation",
+  "rule_card.section.concept": "The idea",
+  "rule_card.section.how_it_works": "How it works",
+  "rule_card.examples": "Examples",
+  "rule_card.focus_note": "The part of an example that the rule is about is underlined.",
+  "rule_card.worked_example": "Worked example",
 } as const;
 
 export type StoryKey = keyof typeof ENGLISH;
@@ -99,6 +109,15 @@ const DUTCH: Record<StoryKey, string> = {
   "lesson.step_done": "klaar",
   "lesson.progress": "Voortgang in de les",
   "lesson.activity_of": "Opdracht {index} van {count}",
+  "element.depth_short": "Kort",
+  "element.depth_full": "Volledig",
+  "element.depth_technical": "Taalkundig",
+  "rule_card.depth": "Uitleg",
+  "rule_card.section.concept": "Het idee",
+  "rule_card.section.how_it_works": "Zo werkt het",
+  "rule_card.examples": "Voorbeelden",
+  "rule_card.focus_note": "Het deel van een voorbeeld waar de regel over gaat, is onderstreept.",
+  "rule_card.worked_example": "Uitgewerkt voorbeeld",
 };
 
 const PERSIAN: Record<StoryKey, string> = {
@@ -145,6 +164,15 @@ const PERSIAN: Record<StoryKey, string> = {
   "lesson.step_done": "انجام شد",
   "lesson.progress": "پیشرفت درس",
   "lesson.activity_of": "فعالیت {index} از {count}",
+  "element.depth_short": "کوتاه",
+  "element.depth_full": "کامل",
+  "element.depth_technical": "فنی",
+  "rule_card.depth": "توضیح",
+  "rule_card.section.concept": "ایده",
+  "rule_card.section.how_it_works": "چگونه کار می‌کند",
+  "rule_card.examples": "مثال‌ها",
+  "rule_card.focus_note": "بخشی از مثال که قاعده دربارهٔ آن است، زیرش خط کشیده شده است.",
+  "rule_card.worked_example": "مثال حل‌شده",
 };
 
 const ACCENTED: Readonly<Record<string, string>> = {
