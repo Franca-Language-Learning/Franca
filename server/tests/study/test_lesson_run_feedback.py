@@ -8,6 +8,8 @@ contracts/openapi.yaml), and writes them as rows of checking_feedback:
 
 - a wrong answer has its error type, span and message, and a pack rule its rule and step:
   test_a_wrong_answer_has_feedback_with_its_error_type and test_a_pack_rule_gives_its_rule_and_step;
+- a wrong answer whose error cannot be named has no feedback and no rows:
+  test_a_wrong_answer_whose_error_has_no_class_has_no_feedback;
 - an almost answer is spelling, with the word of the accepted answer as the suggestion, because the answer is shown:
   test_an_almost_answer_is_spelling_with_a_suggestion;
 - the suggestion of a wrong answer is not given before the answer rung: test_a_wrong_answer_gives_no_suggestion;
@@ -110,15 +112,15 @@ def feedback_rows(engine: Engine) -> list[dict[str, Any]]:
 
 
 def test_a_wrong_answer_has_feedback_with_its_error_type(make_learner: Callable[..., Learner], engine: Engine) -> None:
-    result = make_learner().answer("fixture reply")
+    result = make_learner().answer("fixture")
     assert result["verdict"] == "wrong"
     assert result["feedback"] == [
         {
             "slot": 0,
             "layer": "pack_rule",
-            "errorType": "word_choice",
-            "message": {"en": "Another word is needed here.", "tl": None},
-            "span": [8, 13],
+            "errorType": "missing_word",
+            "message": {"en": "A word is missing here.", "tl": None},
+            "span": [7, 7],
             "suggestion": None,
             "ruleKey": None,
             "stepKey": None,
@@ -129,17 +131,24 @@ def test_a_wrong_answer_has_feedback_with_its_error_type(make_learner: Callable[
             "position": 1,
             "slot": 0,
             "layer": "pack_rule",
-            "error_type": "word_choice",
-            "code": "franca.word_choice",
+            "error_type": "missing_word",
+            "code": "franca.missing_word",
             "rule_key": None,
             "step_key": None,
-            "span_start": 8,
-            "span_end": 13,
-            "message_en": "Another word is needed here.",
+            "span_start": 7,
+            "span_end": 7,
+            "message_en": "A word is missing here.",
             "message_tl": None,
             "suggestion": None,
         }
     ]
+
+
+def test_a_wrong_answer_whose_error_has_no_class_has_no_feedback(make_learner: Callable[..., Learner], engine: Engine) -> None:
+    # The fixture language has no parser, so a word typed in place of another cannot be named (franca.checking).
+    result = make_learner().answer("fixture reply")
+    assert (result["verdict"], result["feedback"]) == ("wrong", [])
+    assert feedback_rows(engine) == []
 
 
 def test_a_pack_rule_gives_its_rule_and_step(make_learner: Callable[..., Learner], engine: Engine) -> None:

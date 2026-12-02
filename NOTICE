@@ -50,11 +50,15 @@ and in docs/decisions/0005-speech-runtime-sherpa-onnx.md.
   converted to ONNX int8 by the sherpa-onnx project
   (licence: https://creativecommons.org/licenses/by/4.0/)
 
-The app container uses the Dutch spaCy pipeline nl_core_news_sm 3.8.0 to
-read learners' answers (story E07-002). It is downloaded from Explosion's
+Model in the app image
+
+The Dutch spaCy pipeline nl_core_news_sm 3.8.0 is used in the app container
+to read learners' answers (story E07-002). It is downloaded from Explosion's
 release page when the app image is built, from the address and SHA-256 in
-uv.lock, and it is in the app image unchanged, with its licence files in the
-image's licence folder. It is not in this repository.
+uv.lock, and it is in the app image unchanged. Its licence files, LICENSE
+and LICENSES_SOURCES, are in the image's licence folder, in
+python/nl_core_news_sm-3.8.0/. It is not in this repository. It is provided
+as-is, with no warranties, as section 5 of its licence says.
 
   nl_core_news_sm 3.8.0 by Explosion, CC BY-SA 4.0,
   https://github.com/explosion/spacy-models/releases/tag/nl_core_news_sm-3.8.0

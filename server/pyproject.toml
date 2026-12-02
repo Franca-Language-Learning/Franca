@@ -55,9 +55,10 @@ nl-core-news-sm = { url = "https://github.com/explosion/spacy-models/releases/do
 testpaths = ["tests", "../contracts/db/tests", "../contracts/pack/tests", "../tools/tests", "../infra/updater/tests", "../infra/backup/tests", "../infra/tests", "../installer/linux/tests"]
 addopts = "-q --strict-markers"
 markers = ["language_model: the test loads a spaCy pipeline, which takes a few seconds (story E07-002)"]
-# tests/catalogue is on the path for its fixture loader (catalogue_fixture_pack). The folder cannot be imported as the
-# package catalogue, because that is the name of a package that spaCy needs (story E07-002).
-pythonpath = ["src", "tests/catalogue"]
+# tests/catalogue and tests/checking are on the path for their helpers (catalogue_fixture_pack and fx_parse), which are
+# imported by their module names. The folders cannot be imported as the packages catalogue and checking, because
+# catalogue is the name of a package that spaCy needs (story E07-002), and another package could take either name.
+pythonpath = ["src", "tests/catalogue", "tests/checking"]
 
 [tool.ruff]
 line-length = 140

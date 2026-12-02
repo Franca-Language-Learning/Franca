@@ -73,6 +73,22 @@ def test_licence_files_next_to_metadata_are_copied(site: Path, tmp_path: Path) -
     assert sorted(p.name for p in (out / "pyyaml-6.0.3").iterdir()) == ["AUTHORS", "LICENSE"]
 
 
+def test_a_licenses_sources_file_next_to_metadata_is_copied(site: Path, tmp_path: Path) -> None:
+    # spaCy's pipelines, such as nl_core_news_sm, have the licences of their training data in LICENSES_SOURCES.
+    write_distribution(
+        site,
+        "fx-pipeline",
+        "1.0.0",
+        ["License: CC BY-SA 4.0", "License-File: LICENSE", "License-File: LICENSES_SOURCES"],
+        {"LICENSE": "Fixture licence.\n", "LICENSES_SOURCES": "Fixture corpus, fixture licence.\n"},
+    )
+    out = tmp_path / "out"
+
+    collect_python_licenses.collect([str(site)], out)
+
+    assert sorted(p.name for p in (out / "fx-pipeline-1.0.0").iterdir()) == ["LICENSE", "LICENSES_SOURCES"]
+
+
 def test_files_in_subfolders_of_licenses_keep_their_paths(site: Path, tmp_path: Path) -> None:
     write_distribution(
         site,

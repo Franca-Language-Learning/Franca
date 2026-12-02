@@ -8,23 +8,32 @@ capitals, spaces or punctuation around a word is not an error.
 When the answer has the words of the accepted answer in another order, that is one error of the type word_order, from
 the first word that is out of place to the last one. Otherwise the two lists of words are lined up (difflib), and each
 difference is a word typed in place of another, a word left out or a word too many. For each difference, the checker
-rules of the pack are tried first, in their order (franca.checking.pack_rules), and the first that matches names the
-error. When none matches, these rules are tried in this order:
+rules of the pack are tried first, in their order (franca.checking.pack_rules), and the error is named by the first
+rule that matches. When none matches, these rules are tried in this order:
 
 - a word left out is missing_word, and a word too many is extra_word;
+- a word that differs from the word it replaces by accents alone is spelling. When the learner's tolerance allows
+  accent slips (lenient), it is not an error and has no finding. This comes before the rules that need a parse,
+  because a parser can give the word with the slip the lemma and features of the right word;
 - a word typed in place of another with the same lemma and part of speech is another form of the word. It is verb_form
   when the verb forms differ (VerbForm, such as a participle for a finite verb), tense when the tenses differ, and
   agreement otherwise, as for a verb of another person or number or an adjective with another ending;
-- a determiner typed in place of a determiner with the same features apart from Gender, such as the definite article
-  of the other gender, is gender;
-- a word that is near the word it replaces, within the typo threshold of franca.checking.distance, is spelling, unless
-  it is another form of the gap's item. A word of three letters or fewer has no room for a typo, so a short word typed
-  in place of another, such as another article, is not spelling;
-- any other word typed in place of another is word_choice.
+- a determiner typed in place of a determiner of another Gender, with the same features apart from Gender, such as the
+  definite article of the other gender, is gender;
+- a word that is another form of the gap's item, and was not named by the rules above, has no class;
+- a word that is near the word it replaces, within the typo threshold of franca.checking.distance, is spelling. Under
+  the lenient tolerance the accents are left out before the distance is counted, as in the checker. A word
+  of three letters or fewer has no room for a typo, so a short word typed in place of another, such as another
+  article, is not spelling;
+- a word typed in place of another is word_choice when the parser gave both a part of speech, unless both are
+  determiners with the same features apart from Gender. nl_core_news_sm gives no Gender to determiners, so de typed
+  for het, or dit for dat, cannot be told apart from gender, and has no class;
+- any other word typed in place of another has no class.
 
-Several words typed in place of others are taken one by one, unless together they are near the words they replace,
-as when a space is left out. Then they are one spelling error. The classes that need the lemma, part of speech or
-features name nothing without a parser for the language, so without one a wrong form is word_choice.
+A difference that has no class has no finding, so that a class that cannot be decided is not guessed. Several words
+typed in place of others are taken one by one, unless together they are near the words they replace, as when a space
+is left out. Then they are one spelling error. Without a parser for the language there is no lemma, part of speech or
+features, so a word typed in place of another is spelling or has no class.
 
 Each error is a Finding with its place in the answer as typed (span), an English message, and the word of the accepted
 answer as a suggestion. The caller decides whether the suggestion may be shown, because it can give the answer away.
@@ -38,14 +47,14 @@ from difflib import SequenceMatcher
 from typing import Any, Literal
 
 from franca.checking.distance import damerau_levenshtein, typos_allowed
-from franca.checking.normalising import normalise
+from franca.checking.normalising import normalise, without_accents
 from franca.checking.pack_rules import CheckerRule
 from franca.checking.parsing import Parser, Token, split_words
 
 type Layer = Literal["accepted_answer", "pack_rule"]
 
-# The English messages of the built-in classes, by error type. They name what kind of error it is and do not give the
-# answer.
+# The English messages of the built-in classes, by error type. Each says what kind of error it is, and the answer is not
+# in it.
 MESSAGES: Mapping[str, str] = {
     "word_order": "These words are in the wrong order.",
     "spelling": "This word is not spelt right.",
@@ -103,10 +112,13 @@ class Difference:
     joined: bool = False
 
 
-def find_errors(answer: str, accepted: str, context: GapContext, *, other_forms: Collection[str] = ()) -> tuple[Finding, ...]:
+def find_errors(
+    answer: str, accepted: str, context: GapContext, *, other_forms: Collection[str] = (), accent_slips_allowed: bool = False
+) -> tuple[Finding, ...]:
     """The errors of the answer when it is compared with an accepted answer, by the rules in the module docstring.
 
-    other_forms are the forms of the gap's item that are not right in the gap, as for check_answer.
+    other_forms are the forms of the gap's item that are not right in the gap, as for check_answer. accent_slips_allowed
+    is true when the learner's tolerance is lenient.
     """
     given = context.parse(answer, context.before, context.after)
     expected = context.parse(accepted, context.before, context.after)
@@ -116,7 +128,8 @@ def find_errors(answer: str, accepted: str, context: GapContext, *, other_forms:
     if sorted(given_keys) == sorted(expected_keys):
         return (word_order(given, given_keys, expected_keys),)
     forms = {normalise(text) for text in other_forms}
-    return tuple(classify(difference, context.rules, forms) for difference in differences(given, expected, answer))
+    found = (classify(difference, context.rules, forms, accent_slips_allowed) for difference in differences(given, expected, answer))
+    return tuple(finding for finding in found if finding is not None)
 
 
 def word_order(given: list[Token], given_keys: list[str], expected_keys: list[str]) -> Finding:
@@ -157,7 +170,7 @@ def place(word: Token | None, given: list[Token], next_index: int, answer: str) 
     return (end, end)
 
 
-def classify(difference: Difference, rules: Sequence[CheckerRule], forms: Collection[str]) -> Finding:
+def classify(difference: Difference, rules: Sequence[CheckerRule], forms: Collection[str], accent_slips_allowed: bool) -> Finding | None:
     expected, given = difference.expected, difference.given
     if difference.joined:
         return built_in("spelling", difference.at, expected)
@@ -177,22 +190,32 @@ def classify(difference: Difference, rules: Sequence[CheckerRule], forms: Collec
         return built_in("missing_word", difference.at, expected)
     if expected is None:
         return built_in("extra_word", difference.at)
-    return built_in(word_class(expected, given, forms), difference.at, expected)
+    error_type = word_class(expected, given, forms, accent_slips_allowed)
+    return built_in(error_type, difference.at, expected) if error_type is not None else None
 
 
-def word_class(expected: Token, given: Token, forms: Collection[str]) -> str:
-    """The class of a word typed in place of another, by the rules in the module docstring."""
+def word_class(expected: Token, given: Token, forms: Collection[str], accent_slips_allowed: bool) -> str | None:
+    """The class of a word typed in place of another, by the rules in the module docstring, or None when it has none."""
+    if without_accents(given.key) == without_accents(expected.key):
+        return None if accent_slips_allowed else "spelling"
     if expected.pos and expected.pos == given.pos and expected.lemma == given.lemma:
         if expected.morph.get("VerbForm") != given.morph.get("VerbForm"):
             return "verb_form"
         if expected.morph.get("Tense") != given.morph.get("Tense"):
             return "tense"
         return "agreement"
-    if expected.pos == given.pos == "DET" and without_gender(expected.morph) == without_gender(given.morph):
+    same_determiner = expected.pos == given.pos == "DET" and without_gender(expected.morph) == without_gender(given.morph)
+    genders = (expected.morph.get("Gender"), given.morph.get("Gender"))
+    if same_determiner and None not in genders and genders[0] != genders[1]:
         return "gender"
-    if given.key not in forms and is_near(given.key, expected.key):
+    if given.key in forms:
+        return None
+    typed, word = (without_accents(given.key), without_accents(expected.key)) if accent_slips_allowed else (given.key, expected.key)
+    if is_near(typed, word):
         return "spelling"
-    return "word_choice"
+    if expected.pos and given.pos and not same_determiner:
+        return "word_choice"
+    return None
 
 
 def without_gender(morph: Mapping[str, str]) -> dict[str, str]:

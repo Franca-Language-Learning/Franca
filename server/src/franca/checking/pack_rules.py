@@ -161,6 +161,6 @@ type RulesFor = Callable[[str, str], Mapping[str, Sequence[CheckerRule]]]
 def no_pack_rules(language: str, version: str) -> Mapping[str, Sequence[CheckerRule]]:
     """The checker rules of a pack version on the server, which are none for now. The rules are kept in the pack file
     and not in the database (contracts/pack/README.md), and the server will read them from the pack file once the
-    importer (story E03-004) keeps it. Until then the built-in classes of franca.checking.error_classes name the errors
-    of lesson-run answers."""
+    importer (story E03-004) keeps it. Until then the errors of lesson-run answers are named by the built-in classes of
+    franca.checking.error_classes."""
     return {}

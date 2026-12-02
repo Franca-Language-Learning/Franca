@@ -26,8 +26,8 @@ E05-002), which writes the row of memory_review_log when the schedule is changed
 result is worked out again from what was saved, so that it is the same result, even when the learner has changed their
 typo and accent setting since. The verdict of the answer is study_attempt.is_correct, the gaps are marked again from
 the saved response (Marker.mark_again), the feedback is read from checking_feedback, and each card's grade and due time
-come from the review log as it was when the answer was given. In the state of a run, the verdict of the last answer to an activity is study_attempt.is_correct
-(saved_verdict).
+come from the review log as it was when the answer was given. In the state of a run, the verdict of the last answer to
+an activity is study_attempt.is_correct (saved_verdict).
 """
 
 from collections.abc import Iterable, Mapping, Sequence

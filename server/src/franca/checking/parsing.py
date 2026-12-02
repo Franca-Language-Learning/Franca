@@ -5,7 +5,7 @@ with. A word is a Token: its place in the text, its normalised form (franca.chec
 of speech and morphological features that a parser gives it. The parts of speech and features are those of Universal
 Dependencies (https://universaldependencies.org/u/pos/ and /u/feat/), which spaCy's pipelines use.
 
-There are two parsers:
+The parsers are these:
 
 - split_words, which finds the words and knows nothing else about them. Its lemma is the normalised word, and the part
   of speech and features are empty. It is used for a language with no pipeline, and in the tests that need no parse.

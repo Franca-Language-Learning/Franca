@@ -15,6 +15,10 @@ Acceptance criteria and the tests that show them:
 - Tests from the pack: the answer tests of the fixture lesson give the error type they name
   (test_the_answer_tests_of_the_fixture_pack_give_their_error_types), and no accepted answer of the fixture pack gets an
   error class (test_no_accepted_answer_of_the_fixture_pack_gets_an_error_class).
+- A difference whose class cannot be decided gets no class rather than a guessed one
+  (test_without_a_parse_the_classes_that_need_one_are_not_guessed, test_a_typo_that_makes_another_form_has_no_class,
+  test_two_determiners_that_differ_in_no_feature_are_not_named), and an accent slip that the learner's tolerance allows
+  is not spelling (test_an_accent_slip_that_the_tolerance_allows_is_not_spelling).
 
 The answers are made-up fx text. fx_parse.py lists the made-up words that have a parse.
 """
@@ -22,13 +26,14 @@ The answers are made-up fx text. fx_parse.py lists the made-up words that have a
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from fx_parse import FX_WORDS, fx_parse
 
-from checking.fx_parse import fx_parse
 from franca.checking import (
     Accepted,
     CheckerRule,
@@ -36,6 +41,8 @@ from franca.checking import (
     Finding,
     GapContext,
     Parser,
+    SpacyParser,
+    Token,
     Verdict,
     check_answer,
     checker_rules,
@@ -48,8 +55,11 @@ FIXTURE = Path(__file__).resolve().parents[3] / "packs" / "fixture"
 FX = GapContext(parse=fx_parse)
 
 
-def classes(answer: str, accepted: str, context: GapContext = FX, other_forms: tuple[str, ...] = ()) -> list[str | None]:
-    return [finding.error_type for finding in find_errors(answer, accepted, context, other_forms=other_forms)]
+def classes(
+    answer: str, accepted: str, context: GapContext = FX, other_forms: tuple[str, ...] = (), *, accent_slips_allowed: bool = False
+) -> list[str | None]:
+    found = find_errors(answer, accepted, context, other_forms=other_forms, accent_slips_allowed=accent_slips_allowed)
+    return [finding.error_type for finding in found]
 
 
 def only(answer: str, accepted: str, context: GapContext = FX) -> Finding:
@@ -88,13 +98,28 @@ def test_an_accent_slip_is_spelling() -> None:
     assert classes("fixture ánswer", "fixture answer") == ["spelling"]
 
 
+def test_an_accent_slip_that_the_tolerance_allows_is_not_spelling() -> None:
+    assert classes("fixture ánswer", "fixture answer", accent_slips_allowed=True) == []
+    assert classes("fixture ánswr", "fixture answer", accent_slips_allowed=True) == ["spelling"]
+
+
+def test_an_accent_slip_is_spelling_and_not_another_form_when_the_parser_gives_both_words_the_same_lemma() -> None:
+    def same_lemma(answer: str, before: str = "", after: str = "") -> list[Token]:
+        return [replace(token, lemma="answer", pos="NOUN") for token in split_words(answer)]
+
+    assert classes("ánswer", "answer", GapContext(parse=same_lemma)) == ["spelling"]
+    assert classes("ánswer", "answer", GapContext(parse=same_lemma), accent_slips_allowed=True) == []
+
+
 def test_a_space_left_out_is_spelling() -> None:
     found = only("fixtureanswer", "fixture answer")
     assert (found.error_type, found.span) == ("spelling", (0, 13))
 
 
-def test_a_typo_that_makes_another_form_is_not_spelling() -> None:
-    assert classes("fixture answers", "fixture answer", other_forms=("answers",)) == ["word_choice"]
+def test_a_typo_that_makes_another_form_has_no_class() -> None:
+    # The word is another form of the gap's item, so it is not spelling and not another word, and with no parse its
+    # class cannot be told.
+    assert classes("fixture answers", "fixture answer", other_forms=("answers",)) == []
 
 
 def test_gender_is_named() -> None:
@@ -104,6 +129,16 @@ def test_gender_is_named() -> None:
 
 def test_an_article_of_another_definiteness_is_not_gender() -> None:
     assert classes("fi zorp", "fo zorp") == ["word_choice"]
+
+
+def test_two_determiners_that_differ_in_no_feature_are_not_named() -> None:
+    # A parser that gives determiners no Gender, as nl_core_news_sm does for de and het, cannot tell gender from another
+    # determiner.
+    def no_gender(answer: str, before: str = "", after: str = "") -> list[Token]:
+        return [replace(token, morph={k: v for k, v in token.morph.items() if k != "Gender"}) for token in fx_parse(answer)]
+
+    assert classes("fa zorp", "fo zorp", GapContext(parse=no_gender)) == []
+    assert FX_WORDS["fa"][2]["Gender"] != FX_WORDS["fo"][2]["Gender"]
 
 
 def test_agreement_is_named() -> None:
@@ -120,8 +155,8 @@ def test_another_form_of_the_verb_is_verb_form() -> None:
 
 
 def test_word_choice_is_named() -> None:
-    found = only("fixture reply", "fixture answer")
-    assert (found.error_type, found.span, found.suggestion) == ("word_choice", (8, 13), "answer")
+    found = only("fa blim", "fa zorp")
+    assert (found.error_type, found.span, found.suggestion) == ("word_choice", (3, 7), "zorp")
 
 
 def test_a_word_left_out_is_named_where_it_is_missing() -> None:
@@ -134,32 +169,61 @@ def test_a_word_too_many_is_named() -> None:
     assert (found.error_type, found.span, found.suggestion) == ("extra_word", (8, 13), None)
 
 
-def test_each_error_in_an_answer_is_named_in_order() -> None:
+def test_the_errors_of_an_answer_are_named_in_order() -> None:
     assert classes("fa zorp traalde", "fo zorp traalt") == ["gender", "tense"]
 
 
 def test_two_words_typed_for_one_that_are_not_near_it_are_named_one_by_one() -> None:
-    assert classes("fixture blim zorp", "fixture answer") == ["word_choice", "extra_word"]
+    assert classes("fa blim zorp", "fa vlink") == ["word_choice", "extra_word"]
 
 
 def test_the_spans_are_in_the_answer_as_typed() -> None:
     assert only("  Fixture   ANSWR!", "fixture answer").span == (12, 17)
 
 
-def test_without_a_parse_the_classes_that_need_one_are_not_named() -> None:
+def test_without_a_parse_the_classes_that_need_one_are_not_guessed() -> None:
     plain = GapContext()
-    assert classes("fa zorp", "fo zorp", plain) == ["word_choice"]
-    assert classes("fa blim traalde", "fa blim traalt", plain) == ["word_choice"]
+    assert classes("fa zorp", "fo zorp", plain) == []
+    assert classes("fa blim traalde", "fa blim traalt", plain) == []
+    assert classes("fixture reply", "fixture answer", plain) == []
     assert classes("fixture answr", "fixture answer", plain) == ["spelling"]
+    assert classes("fixture wrong answer", "fixture answer", plain) == ["extra_word"]
 
 
-def test_each_finding_has_an_english_message_that_does_not_give_the_answer() -> None:
+def test_the_findings_have_english_messages_that_do_not_give_the_answer() -> None:
     answers = [("Traalt fa blim", "fa blim traalt"), ("fa zorp traalde", "fo zorp traalt"), ("fixture", "fixture answer")]
     for answer, accepted in answers:
         for finding in find_errors(answer, accepted, FX):
             assert finding.message_en.endswith(".")
             assert accepted not in finding.message_en.casefold()
             assert finding.code == f"franca.{finding.error_type}"
+
+
+# --- the classes with the Dutch pipeline
+#
+# nl_core_news_sm gives no Gender to determiners, and gives an accent slip the lemma of the word. The Dutch sentences
+# here were written for these tests.
+
+DUTCH = SpacyParser("nl_core_news_sm")
+
+
+@pytest.mark.language_model
+def test_with_the_dutch_pipeline_determiners_with_the_same_features_are_not_named() -> None:
+    sentence = GapContext(parse=DUTCH, before="Ik zie ", after=" huis.")
+    assert classes("dat", "dit", sentence) == []
+    assert classes("de", "het", sentence) == []
+
+
+@pytest.mark.language_model
+def test_with_the_dutch_pipeline_an_accent_slip_is_spelling() -> None:
+    sentence = GapContext(parse=DUTCH, before="Ik drink ", after=" noir.")
+    assert classes("cafe", "café", sentence) == ["spelling"]
+    assert classes("cafe", "café", sentence, accent_slips_allowed=True) == []
+
+
+@pytest.mark.language_model
+def test_with_the_dutch_pipeline_another_person_of_the_verb_is_agreement() -> None:
+    assert classes("loop", "loopt", GapContext(parse=DUTCH, before="Hij ", after=" naar huis.")) == ["agreement"]
 
 
 # --- rules that the pack names
@@ -266,6 +330,13 @@ def test_check_answer_names_spelling_for_an_almost_answer() -> None:
     assert (verdict.verdict, verdict.error_type, [f.span for f in verdict.findings]) == ("almost", "spelling", [(8, 13)])
 
 
+def test_an_almost_answer_with_an_accent_slip_that_the_tolerance_allows_has_no_error() -> None:
+    lenient = check_answer("fixture ánswer", [Accepted("fixture answer")], None, context=FX, tolerance="lenient")
+    assert (lenient.verdict, lenient.error_type, lenient.findings) == ("almost", None, ())
+    strict = check_answer("fixture ánswer", [Accepted("fixture answer")], None, context=FX)
+    assert (strict.verdict, strict.error_type) == ("wrong", "spelling")
+
+
 def test_an_almost_answer_with_a_difference_between_the_words_is_spelling_with_no_span() -> None:
     verdict = check_answer("fixture, answer", [Accepted("fixture answer")], None, context=FX, tolerance="lenient")
     assert (verdict.verdict, verdict.error_type, verdict.findings[0].span) == ("almost", "spelling", None)
@@ -313,7 +384,11 @@ def fixture_rules() -> tuple[CheckerRule, ...]:
     return tuple(rule for path in sorted((FIXTURE / "grammar").glob("*.yaml")) for rule in checker_rules(grammar_file(path.name)))
 
 
-@pytest.mark.parametrize("parse", [split_words, fx_parse], ids=["no parse", "fx parse"])
+@pytest.mark.parametrize(
+    "parse",
+    [split_words, fx_parse, pytest.param(SpacyParser("nl_core_news_sm"), marks=pytest.mark.language_model)],
+    ids=["no parse", "fx parse", "spacy parse"],
+)
 def test_no_accepted_answer_of_the_fixture_pack_gets_an_error_class(parse: Parser) -> None:
     rules = fixture_rules()
     assert any(rule.given is not None or rule.expected is not None for rule in rules)

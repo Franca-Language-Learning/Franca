@@ -34,7 +34,8 @@ Given a GapContext, the checker names the errors of a wrong or almost answer (st
 classes), by comparing it with an accepted answer in franca.checking.error_classes. An almost answer is compared with the
 accepted answer it is near. A wrong answer is compared with the accepted answer that has the most words in common with
 it, and then the most characters, with the learner's variety first when two are as near. An almost answer whose words
-are the same as those of the accepted answer, as when a comma is left out, is spelling with no span. The verdict
+are the same as those of the accepted answer, as when a comma is left out, is spelling with no span. Under the lenient
+tolerance an accent slip is not an error, so an almost answer whose only slips are accent slips has no errors. The verdict
 includes the errors (findings) and the error type of the first one. A correct answer, an empty answer and an answer in
 a gap with no accepted answers have no errors. Without a GapContext no errors are named, as before story E07-002.
 
@@ -53,6 +54,7 @@ from typing import Literal, NamedTuple, Protocol
 from franca.checking.distance import damerau_levenshtein, typos_allowed
 from franca.checking.error_classes import Finding, GapContext, built_in, find_errors
 from franca.checking.normalising import normalise, without_accents
+from franca.checking.parsing import split_words
 
 type VerdictName = Literal["correct", "almost", "wrong"]
 # The values of identity_preferences.typo_tolerance in contracts/db/tables.sql.
@@ -130,8 +132,8 @@ def check_answer(
     verdict, compared_with = judge(answer, accepted, variety, other_forms, tolerance, case_sensitive)
     if context is None or compared_with is None:
         return verdict
-    findings = find_errors(answer, compared_with, context, other_forms=other_forms)
-    if not findings and verdict.verdict == "almost":
+    findings = find_errors(answer, compared_with, context, other_forms=other_forms, accent_slips_allowed=tolerance == "lenient")
+    if not findings and verdict.verdict == "almost" and same_words(answer, compared_with):
         findings = (built_in("spelling", None),)
     error_type = next((finding.error_type for finding in findings if finding.error_type is not None), None)
     return verdict._replace(error_type=error_type, findings=findings)
@@ -172,6 +174,11 @@ def judge(
                 return Verdict("almost", variety=its_variety), written
     candidates = [*own.items(), *((text, written) for text, (_variety, written) in of_another_variety.items())]
     return WRONG, nearest(given, candidates)
+
+
+def same_words(answer: str, accepted: str) -> bool:
+    """Whether the two texts have the same words, in their normalised forms, so that they differ only between words."""
+    return [token.key for token in split_words(answer)] == [token.key for token in split_words(accepted)]
 
 
 def nearest(given: str, candidates: Sequence[tuple[str, str]]) -> str | None:

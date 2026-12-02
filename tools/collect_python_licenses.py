@@ -5,7 +5,8 @@
 Run it with the Python of the environment whose packages are collected (in app.Dockerfile, /app/.venv/bin/python).
 With --path, the given site-packages folders are read instead. The licence files are taken from each package's
 .dist-info folder: the files under licenses/ (core metadata 2.4) and the licence, copying, notice and authors files
-next to METADATA (older metadata). Each package's files go to OUT/<name>-<version>/, and OUT/packages.txt lists the
+next to METADATA (older metadata). A licenses file next to METADATA is copied too, such as LICENSES_SOURCES in a spaCy
+pipeline, which has the licences of the pipeline's training data. Each package's files go to OUT/<name>-<version>/, and OUT/packages.txt lists the
 packages with the licence named in their metadata.
 
 Some wheels contain compiled code from other projects, such as OpenSSL and Rust libraries in cryptography, which is
@@ -33,7 +34,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from importlib.metadata import Distribution, distributions
 from pathlib import Path, PurePosixPath
 
-LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice|authors|copyright)([.\-_].*)?$", re.IGNORECASE)
+LICENCE_FILE = re.compile(r"^(licen[cs]es?|copying|notice|authors|copyright)([.\-_].*)?$", re.IGNORECASE)
 LICENCE_CLASSIFIER_PREFIX = "License :: "
 SBOM_FOLDER = "sboms"
 NO_LICENCE_NAME = "see the licence files"
