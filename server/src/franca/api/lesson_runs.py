@@ -10,13 +10,14 @@ Answers are marked by the AnswerChecker in app.state, which is check_answer from
 one the pack builder uses for its answer tests. It gives a verdict for each gap. The checker is given the learner's
 typo and accent setting (identity_preferences.typo_tolerance, read with franca.identity) and the other forms of the
 words and chunks that the activity uses (Course.other_forms in franca.catalogue), so that a typo that makes another
-form is wrong (story E06-012).
+form is wrong (story E06-012). For a noun the other forms include the other article (story E03-009).
 
 The checker is also given a GapContext, so that it names the errors of a wrong or almost answer (story E07-002): the
 parser of the pack's language (app.state.answer_parsers, franca.checking.parser_for), the checker rules of the grammar
-points that the activity practises (app.state.checker_rules, by pack version), and the text before and after the gap,
-with the other gaps filled in with their preferred answers. The errors are the feedback of the result, and they are
-saved as rows of checking_feedback. The word of the accepted answer is given as a suggestion only when the gap's
+points that the activity practises (app.state.checker_rules, by pack version), the text before and after the gap,
+with the other gaps filled in with their preferred answers, and the definite articles of a gender in the pack
+(Course.gender_articles, story E03-009), so that the article of another gender is named gender. The errors are the
+feedback of the result, and they are saved as rows of checking_feedback. The word of the accepted answer is given as a suggestion only when the gap's
 answer is shown (SlotResult.expected), so that the feedback does not give the answer away before the answer rung. An
 answer that matched an accepted answer of another variety than the learner's has a note in the feedback that names the
 variety (layer accepted_answer, no error type), after the errors of the gap.
@@ -322,8 +323,10 @@ class Marker:
 
     @cached_property
     def context(self) -> checking.GapContext:
-        """The context of each gap, with the parser of the pack's language."""
-        return checking.GapContext(parse=self.tools.parser_for(self.lesson.course.pack.language))
+        """The context of each gap, with the parser of the pack's language and the definite articles of a gender in
+        the run's pack version (story E03-009)."""
+        course = self.lesson.course
+        return checking.GapContext(parse=self.tools.parser_for(course.pack.language), gender_articles=course.gender_articles())
 
     @cached_property
     def pack_rules(self) -> Mapping[str, Sequence[checking.CheckerRule]]:

@@ -53,6 +53,8 @@ from franca.catalogue import (
     CourseNode,
     Deck,
     DeckItem,
+    DefiniteArticle,
+    DefiniteArticles,
     ElementName,
     Exam,
     Explanation,
@@ -416,6 +418,12 @@ def _load_manifest(loader: _Loader, manifest: dict[str, Any]) -> None:
                 position=position,
             )
         )
+    articles = DefiniteArticles.from_pack(manifest)
+    if articles is not None:
+        for gender, article in articles.by_gender.items():
+            loader.add(DefiniteArticle(pack_version_id=pv, feature="Gender", value=gender, article=article))
+        if articles.plural is not None:
+            loader.add(DefiniteArticle(pack_version_id=pv, feature="Number", value="Plur", article=articles.plural))
     for entry in manifest.get("verb_classes", []):
         loader.add(VerbClass(pack_version_id=pv, class_key=entry["key"], label_tl=entry["label"]["tl"], label_en=entry["label"]["en"]))
     for position, entry in enumerate(manifest.get("goals", []), start=1):
@@ -1134,6 +1142,7 @@ def _read_manifest(reader: _Reader, pack: Pack, version: PackVersion) -> dict[st
                 for c in reader.rows(ParadigmCell, ParadigmCell.position)
             ],
             "verb_classes": [{"key": c.class_key, "label": {"tl": c.label_tl, "en": c.label_en}} for c in reader.rows(VerbClass)],
+            "definite_articles": _read_definite_articles(reader),
             "decks": [
                 {
                     "key": d.deck_key,
@@ -1166,6 +1175,14 @@ def _read_manifest(reader: _Reader, pack: Pack, version: PackVersion) -> dict[st
             "confusable_pairs": [sorted([reader.keys[p.item_a_id], reader.keys[p.item_b_id]]) for p in reader.rows(ConfusablePair)],
         }
     )
+
+
+def _read_definite_articles(reader: _Reader) -> dict[str, Any] | None:
+    rows = reader.rows(DefiniteArticle, DefiniteArticle.feature, DefiniteArticle.value)
+    articles = DefiniteArticles.from_rows((row.feature, row.value, row.article) for row in rows)
+    if articles is None:
+        return None
+    return without_none({"by_gender": dict(articles.by_gender), "plural": articles.plural})
 
 
 def _read_course_config(reader: _Reader, language: str) -> dict[str, Any]:

@@ -467,6 +467,20 @@ def test_forms_that_do_not_exist_have_no_text(db):
     db.execute(sql, (pv, regenen, 1, None, 1))
 
 
+def test_a_definite_article_is_for_a_gender_or_for_the_plural(db):
+    # Story E03-009: definite_articles in pack.yaml, with the made-up articles of the fx pack.
+    pv = make_version(db, make_pack(db, "fx"))
+    sql = "INSERT INTO catalogue_definite_article_v (pack_version_id, feature, value, article) VALUES (?, ?, ?, ?)"
+    db.execute(sql, (pv, "Gender", "Com", "fa"))
+    db.execute(sql, (pv, "Gender", "Neut", "fo"))
+    db.execute(sql, (pv, "Number", "Plur", "fa"))
+    for feature, value, article in [("Number", "Sing", "fa"), ("Case", "Nom", "fa"), ("Gender", "neut", "fo"), ("Gender", "Masc", "")]:
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            db.execute(sql, (pv, feature, value, article))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        db.execute(sql, (pv, "Gender", "Com", "fo"))
+
+
 def test_verb_variants_and_two_auxiliaries(db):
     pack_id = make_pack(db)
     pv = make_version(db, pack_id)

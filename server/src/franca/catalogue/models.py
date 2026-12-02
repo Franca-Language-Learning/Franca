@@ -478,6 +478,19 @@ class LexemeFeature(CatalogueBase):
     value: Mapped[str] = mapped_column(primary_key=True)
 
 
+class DefiniteArticle(CatalogueBase):
+    """The definite article of a noun by its gender (feature Gender), or of a plural noun (feature Number, value Plur),
+    from definite_articles in pack.yaml (story E03-009)."""
+
+    __tablename__ = "catalogue_definite_article_v"
+    __table_args__ = (ForeignKeyConstraint(["pack_version_id"], ["catalogue_pack_version.pack_version_id"], ondelete="CASCADE"),)
+
+    pack_version_id: Mapped[int] = mapped_column(primary_key=True)
+    feature: Mapped[str] = mapped_column(primary_key=True)
+    value: Mapped[str] = mapped_column(primary_key=True)
+    article: Mapped[str]
+
+
 class Sense(CatalogueBase):
     """One meaning of a lexeme. A sense is an item of its own, with the key <lexeme key>#<sense number>."""
 

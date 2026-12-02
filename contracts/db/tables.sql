@@ -564,6 +564,19 @@ CREATE TABLE catalogue_lexeme_feature_v (
     FOREIGN KEY (pack_version_id, lexeme_item_id) REFERENCES catalogue_lexeme_v (pack_version_id, item_id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 
+-- The definite article of a noun by its gender, and of a plural noun (definite_articles in pack.yaml, story E03-009).
+-- A row with feature Gender has the article of a singular noun of that gender, for example Gender=Com. The row with
+-- Number=Plur has the article of a plural noun of each gender. The other article of a noun is worked out from these
+-- rows and catalogue_lexeme_feature_v (contracts/pack/README.md).
+CREATE TABLE catalogue_definite_article_v (
+    pack_version_id   INTEGER NOT NULL REFERENCES catalogue_pack_version ON DELETE CASCADE,
+    feature           TEXT    NOT NULL CHECK (feature IN ('Gender', 'Number')),
+    value             TEXT    NOT NULL CHECK (value GLOB '[A-Z0-9]*' AND value NOT GLOB '*[^A-Za-z0-9]*'),
+    article           TEXT    NOT NULL CHECK (length(article) BETWEEN 1 AND 20),
+    PRIMARY KEY (pack_version_id, feature, value),
+    CHECK (feature = 'Gender' OR value = 'Plur')
+) STRICT, WITHOUT ROWID;
+
 CREATE TABLE catalogue_sense_v (
     pack_version_id   INTEGER NOT NULL,
     item_id           INTEGER NOT NULL REFERENCES catalogue_item,

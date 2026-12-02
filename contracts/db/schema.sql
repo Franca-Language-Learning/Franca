@@ -567,6 +567,19 @@ CREATE TABLE catalogue_lexeme_feature_v (
     FOREIGN KEY (pack_version_id, lexeme_item_id) REFERENCES catalogue_lexeme_v (pack_version_id, item_id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 
+-- The definite article of a noun by its gender, and of a plural noun (definite_articles in pack.yaml, story E03-009).
+-- A row with feature Gender has the article of a singular noun of that gender, for example Gender=Com. The row with
+-- Number=Plur has the article of a plural noun of each gender. The other article of a noun is worked out from these
+-- rows and catalogue_lexeme_feature_v (contracts/pack/README.md).
+CREATE TABLE catalogue_definite_article_v (
+    pack_version_id   INTEGER NOT NULL REFERENCES catalogue_pack_version ON DELETE CASCADE,
+    feature           TEXT    NOT NULL CHECK (feature IN ('Gender', 'Number')),
+    value             TEXT    NOT NULL CHECK (value GLOB '[A-Z0-9]*' AND value NOT GLOB '*[^A-Za-z0-9]*'),
+    article           TEXT    NOT NULL CHECK (length(article) BETWEEN 1 AND 20),
+    PRIMARY KEY (pack_version_id, feature, value),
+    CHECK (feature = 'Gender' OR value = 'Plur')
+) STRICT, WITHOUT ROWID;
+
 CREATE TABLE catalogue_sense_v (
     pack_version_id   INTEGER NOT NULL,
     item_id           INTEGER NOT NULL REFERENCES catalogue_item,
@@ -2155,6 +2168,15 @@ BEGIN SELECT RAISE(ABORT, 'catalogue_deck_v: content can be changed only while i
 CREATE TRIGGER catalogue_deck_v_delete_guard BEFORE DELETE ON catalogue_deck_v
 WHEN (SELECT status FROM catalogue_pack_version WHERE pack_version_id = OLD.pack_version_id) = 'active'
 BEGIN SELECT RAISE(ABORT, 'catalogue_deck_v: content of the active pack version cannot be deleted'); END;
+CREATE TRIGGER catalogue_definite_article_v_insert_guard BEFORE INSERT ON catalogue_definite_article_v
+WHEN (SELECT status FROM catalogue_pack_version WHERE pack_version_id = NEW.pack_version_id) IS NOT 'importing'
+BEGIN SELECT RAISE(ABORT, 'catalogue_definite_article_v: content can be added only while its pack version is importing'); END;
+CREATE TRIGGER catalogue_definite_article_v_update_guard BEFORE UPDATE ON catalogue_definite_article_v
+WHEN (SELECT status FROM catalogue_pack_version WHERE pack_version_id = OLD.pack_version_id) IS NOT 'importing'
+BEGIN SELECT RAISE(ABORT, 'catalogue_definite_article_v: content can be changed only while its pack version is importing'); END;
+CREATE TRIGGER catalogue_definite_article_v_delete_guard BEFORE DELETE ON catalogue_definite_article_v
+WHEN (SELECT status FROM catalogue_pack_version WHERE pack_version_id = OLD.pack_version_id) = 'active'
+BEGIN SELECT RAISE(ABORT, 'catalogue_definite_article_v: content of the active pack version cannot be deleted'); END;
 CREATE TRIGGER catalogue_element_name_v_insert_guard BEFORE INSERT ON catalogue_element_name_v
 WHEN (SELECT status FROM catalogue_pack_version WHERE pack_version_id = NEW.pack_version_id) IS NOT 'importing'
 BEGIN SELECT RAISE(ABORT, 'catalogue_element_name_v: content can be added only while its pack version is importing'); END;

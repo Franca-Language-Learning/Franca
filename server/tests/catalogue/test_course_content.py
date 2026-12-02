@@ -1,10 +1,15 @@
 """Reading the active version of a pack for the course routes (story E04-002): the course of a language and the labels
-of items of each kind."""
+of items of each kind, and the other forms of an activity, with the other article of a noun (stories E06-012 and
+E03-009)."""
 
-from collections.abc import Iterator
+import shutil
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
 
 import pytest
-from catalogue_fixture_pack import load_pack
+import yaml
+from catalogue_fixture_pack import FIXTURE, load_pack
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -81,9 +86,68 @@ def test_the_other_forms_of_an_activity_are_the_lemmas_texts_and_forms_of_its_wo
     course = open_course(session, "fx")
     assert course is not None
 
-    assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes"}
+    assert {"zakje", "zakjes"} <= course.other_forms(activity_id(session, "fill-gap"))
     assert course.other_forms(activity_id(session, "market-role-play")) == {"iets nodig hebben"}
     assert course.other_forms(activity_id(session, "rule-card")) == set()
+
+
+def test_the_other_forms_of_a_noun_have_the_article_of_the_other_gender(session: Session) -> None:
+    """Story E03-009: zakje is neuter (fo zakje) and its plural takes the plural article (fa zakjes), in the articles of
+    the fx pack. The other article is a form on its own, for a gap with the article alone, and with the noun, for a gap
+    with the article and the noun. fo is not a form on its own, because it is the article of zakje."""
+    course = open_course(session, "fx")
+    assert course is not None
+
+    assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes", "fa", "fa zakje", "fo zakjes"}
+    assert course.gender_articles() == {"fa", "fo"}
+
+
+def load_copy(engine: Engine, tmp_path: Path, change: Callable[[Path], None]) -> Session:
+    """A session on a copy of the fixture pack with one change, loaded as the active version."""
+    folder = tmp_path / "pack"
+    shutil.copytree(FIXTURE, folder)
+    change(folder)
+    with Session(engine) as loading, loading.begin():
+        load_pack(loading, folder)
+    return Session(engine)
+
+
+def edit_yaml(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    change(document)
+    path.write_text(yaml.safe_dump(document, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def test_a_noun_of_both_genders_has_no_other_article_in_the_singular(engine: Engine, tmp_path: Path) -> None:
+    def both(folder: Path) -> None:
+        edit_yaml(folder / "lexicon" / "zakje.yaml", lambda lexeme: lexeme["features"].update(Gender=["Com", "Neut"]))
+
+    with load_copy(engine, tmp_path, both) as session:
+        course = open_course(session, "fx")
+        assert course is not None
+        # Neither article is a wrong form on its own or with the lemma. fo zakjes is wrong, because the plural takes fa.
+        assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes", "fo zakjes"}
+
+
+def test_a_noun_with_no_gender_has_no_article_forms(engine: Engine, tmp_path: Path) -> None:
+    def no_gender(folder: Path) -> None:
+        edit_yaml(folder / "lexicon" / "zakje.yaml", lambda lexeme: lexeme.pop("features"))
+
+    with load_copy(engine, tmp_path, no_gender) as session:
+        course = open_course(session, "fx")
+        assert course is not None
+        assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes"}
+
+
+def test_a_pack_with_no_articles_has_no_article_forms(engine: Engine, tmp_path: Path) -> None:
+    def no_articles(folder: Path) -> None:
+        edit_yaml(folder / "pack.yaml", lambda manifest: manifest.pop("definite_articles"))
+
+    with load_copy(engine, tmp_path, no_articles) as session:
+        course = open_course(session, "fx")
+        assert course is not None
+        assert course.other_forms(activity_id(session, "fill-gap")) == {"zakje", "zakjes"}
+        assert course.gender_articles() == frozenset()
 
 
 def test_the_other_forms_of_a_verb_include_each_variant_and_each_variety(session: Session) -> None:

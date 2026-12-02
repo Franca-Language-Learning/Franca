@@ -19,6 +19,11 @@ erDiagram
         INTEGER item_a_id PK,FK
         INTEGER item_b_id PK,FK
     }
+    catalogue_definite_article_v {
+        INTEGER pack_version_id PK,FK
+        TEXT feature PK
+        TEXT value PK
+    }
     catalogue_exam_v {
         INTEGER pack_version_id PK,FK
         TEXT exam_key PK
@@ -153,6 +158,7 @@ erDiagram
     catalogue_item ||--o{ catalogue_confusable_pair_v : "item_b_id"
     catalogue_item ||--o{ catalogue_confusable_pair_v : "item_a_id"
     catalogue_pack_version ||--o{ catalogue_confusable_pair_v : "pack_version_id"
+    catalogue_pack_version ||--o{ catalogue_definite_article_v : "pack_version_id"
     catalogue_course_node_v |o--o{ catalogue_exam_v : "pack_version_id, level_exam_item_id"
     catalogue_pack_version ||--o{ catalogue_exam_v : "pack_version_id"
     catalogue_grammar_point_v ||--o{ catalogue_explanation_v : "pack_version_id, grammar_item_id"

@@ -30,11 +30,15 @@ listed.
      franca.checking (story E07-001), and build_pack takes another one as an argument for the tests. The answer tests
      are run with the lenient tolerance, because almost in an answer test means a typo or an accent slip
      (contracts/pack/lesson.schema.json). The item's other forms, which make a typo wrong, are the lemmas, texts and
-     forms of the words and chunks in the activity's items and production targets. The checker is given a GapContext
-     (story E07-002), so that it names the error type of a wrong answer: the parser of the pack's language, the checker
-     rules of the grammar points in the activity's grammar and items, and the text around the gap, with the other gaps
-     filled in with their preferred answers. When the checker names no error type, the expected one cannot be
-     compared. The build goes on, and the test is listed as error-type-not-checked.
+     forms of the words and chunks in the activity's items and production targets, and the other article of the
+     nouns among them (story E03-009, franca/catalogue/articles.py). The checker is given a GapContext (story E07-002),
+     so that it names the error type of a wrong answer: the parser of the pack's language, the checker rules of the
+     grammar points in the activity's grammar and items, the text around the gap, with the other gaps filled in with
+     their preferred answers, and the definite articles of a gender in pack.yaml. When the checker names no error
+     type, the expected one cannot be compared. The build goes on, and the test is listed as error-type-not-checked.
+   - gender-without-article: a gender of a noun (a Gender value in a lexicon file with upos NOUN) that has no article
+     under definite_articles in pack.yaml (story E03-009). A pack with no definite_articles is not checked, because a
+     language can have gender and no articles. The place is the value in the lexicon file.
    - unreadable-checker-rule: a checker rule in a grammar file whose match cannot be read, or whose step is not a step of
      a rule of the grammar point (franca.checking.pack_rules). The place is the field.
    - not-a-number: a number written as .nan, or as .inf where a schema has no limit. NaN passes the schemas, because no
@@ -130,6 +134,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, cast
 
+from franca.catalogue.articles import GENDER, DefiniteArticles, is_plural_cell
 from franca.catalogue.rule_cards import render_markdown
 from franca.checking import (
     Accepted,
@@ -449,12 +454,13 @@ def shown(value: str | None) -> str:
 @dataclass(frozen=True)
 class AnswerTestTools:
     """What the answer tests are run with: the checker, the parser of the pack's language, the checker rules of each
-    grammar point, and the forms of each word and chunk."""
+    grammar point, the forms of each word and chunk, and the definite articles of a gender."""
 
     checker: AnswerChecker
     parse: Parser
     rules: dict[str, tuple[CheckerRule, ...]]
     forms: dict[str, list[str]]
+    gender_articles: frozenset[str] = frozenset()
 
 
 def run_answer_tests(path: str, document: dict[str, Any], varieties: set[str], tools: AnswerTestTools, results: AnswerTestResults) -> None:
@@ -481,7 +487,7 @@ def run_answer_tests(path: str, document: dict[str, Any], varieties: set[str], t
                 continue
             accepted = [Accepted(entry["text"], entry.get("variety")) for entry in answer["accepted"]]
             before, after = text_around(activity.get("segments", []), test.get("slot", 0), preferred)
-            context = GapContext(parse=tools.parse, rules=rules, before=before, after=after)
+            context = GapContext(parse=tools.parse, rules=rules, before=before, after=after, gender_articles=tools.gender_articles)
             verdict = tools.checker(
                 test["text"], accepted, variety, other_forms=other_forms, tolerance=ANSWER_TEST_TOLERANCE, context=context
             )
@@ -527,14 +533,31 @@ def closed_class_words(documents: dict[str, Any]) -> set[str]:
 
 
 def item_forms(documents: dict[str, Any]) -> dict[str, list[str]]:
-    """The lemma or the text and the forms of each word and chunk of the pack, by item key, for the answer checker."""
+    """The lemma or the text and the forms of each word and chunk of the pack, by item key, for the answer checker, and
+    for a noun the other article (story E03-009), as Course.other_forms gives them."""
+    articles = DefiniteArticles.from_pack(documents["pack.yaml"])
+    plural_cells = {cell["key"] for cell in documents["pack.yaml"].get("paradigm_cells", []) if is_plural_cell(cell.get("ud_feats"))}
     found: dict[str, list[str]] = {}
     for path, document in documents.items():
         if path.startswith(("lexicon/", "chunks/")):
             # A cell that has no form is written with nonexistent: true and no form.
-            texts = [document.get("lemma"), document.get("text_tl"), *(form.get("form") for form in document.get("forms", []))]
+            forms = document.get("forms", [])
+            texts = [document.get("lemma"), document.get("text_tl"), *(form.get("form") for form in forms)]
+            if articles is not None and document.get("upos") == "NOUN":
+                genders = document.get("features", {}).get(GENDER, [])
+                plurals = [form["form"] for form in forms if form.get("form") and form["cell"] in plural_cells]
+                texts += sorted(articles.other_forms(genders, document["lemma"], plurals))
             found[document["key"]] = [text for text in texts if text]
     return found
+
+
+def gender_problems(path: str, document: dict[str, Any], articles: DefiniteArticles | None) -> Iterator[Problem]:
+    """A gender of a noun that has no article in a pack that names its definite articles (story E03-009)."""
+    if articles is None or not path.startswith("lexicon/") or document.get("upos") != "NOUN":
+        return
+    for index, gender in enumerate(document.get("features", {}).get(GENDER, [])):
+        if gender not in articles.by_gender:
+            yield Problem(path, "gender-without-article", item_of(document), pointer(("features", GENDER, index)))
 
 
 def answer_words(documents: dict[str, Any]) -> dict[str, list[tuple[str, ...]]]:
@@ -692,12 +715,15 @@ def cross_file_problems(documents: dict[str, Any], checker: AnswerChecker) -> An
                 rules[document["key"]] = checker_rules(document)
             except CheckerRuleError as error:
                 results.problems.append(Problem(path, "unreadable-checker-rule", item_of(document), error.place))
-    tools = AnswerTestTools(checker, parser_for(documents["pack.yaml"]["language"]), rules, item_forms(documents))
+    articles = DefiniteArticles.from_pack(documents["pack.yaml"])
+    gender_articles = frozenset() if articles is None else articles.gender_articles
+    tools = AnswerTestTools(checker, parser_for(documents["pack.yaml"]["language"]), rules, item_forms(documents), gender_articles)
     for path, document in documents.items():
         results.problems.extend(
             Problem(path, "not-a-number", item_at(document, path, segments), pointer(segments)) for segments in non_finite_numbers(document)
         )
         results.problems.extend(translation_problems(path, document))
+        results.problems.extend(gender_problems(path, document, articles))
         if is_grammar(path):
             results.problems.extend(focus_problems(path, document))
         if is_lesson(path):

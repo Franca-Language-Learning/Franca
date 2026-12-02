@@ -16,7 +16,9 @@ contracts/openapi.yaml), and writes them as rows of checking_feedback:
 - a correct answer has no feedback: test_a_correct_answer_has_no_feedback;
 - an answer of the other variety has a note with no error type (from the review of E07-001):
   test_an_answer_of_the_other_variety_has_a_note_with_its_variety;
-- an answer sent again gets the saved feedback, and no new rows: test_an_answer_sent_again_gets_the_saved_feedback.
+- an answer sent again gets the saved feedback, and no new rows: test_an_answer_sent_again_gets_the_saved_feedback;
+- the article of the other gender is wrong and named gender, from the definite articles of the pack (story E03-009):
+  test_the_article_of_the_other_gender_is_wrong_and_named_gender.
 
 The gap of fill-gap in the fixture lesson has the accepted answers "fixture answer" and "fixture northern answer"
 (fx-north). The fixture grammar point niet-geen has the checker rule geen-before-noun, which matches the word "wrong".
@@ -24,6 +26,7 @@ The server has no checker rules of its own until the pack importer keeps the pac
 rules of the fixture's grammar files.
 """
 
+import shutil
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -76,9 +79,9 @@ class Learner:
 
 @pytest.fixture
 def make_learner(database_path: Path, engine: Engine) -> Callable[..., Learner]:
-    def make(variety: str = "fx-north", *, pack_rules: bool = True) -> Learner:
+    def make(variety: str = "fx-north", *, pack_rules: bool = True, folder: Path = FIXTURE) -> Learner:
         with Session(engine) as session, session.begin():
-            load_pack(session, FIXTURE)
+            load_pack(session, folder)
         client = client_for(database_path)
         if pack_rules:
             client.app.state.checker_rules = fixture_rules  # type: ignore[attr-defined]
@@ -211,3 +214,20 @@ def test_an_answer_sent_again_gets_the_saved_feedback(make_learner: Callable[...
     learner.client.app.state.checker_rules = lambda language, version: {}  # type: ignore[attr-defined]
     assert learner.answer("fixture wrong answer", attempt_uuid=attempt) == first
     assert len(feedback_rows(engine)) == 1
+
+
+def test_the_article_of_the_other_gender_is_wrong_and_named_gender(make_learner: Callable[..., Learner], tmp_path: Path) -> None:
+    # A copy of the fixture pack in which the gap of fill-gap has the article and the noun zakje, which is neuter. The
+    # fx pack has fa for a noun of common gender and fo for a neuter noun (definite_articles in pack.yaml).
+    folder = tmp_path / "pack"
+    shutil.copytree(FIXTURE, folder)
+    lesson_path = folder / "course" / "u05-l03.lesson.yaml"
+    lesson = yaml.safe_load(lesson_path.read_text(encoding="utf-8"))
+    cloze = next(entry for entry in lesson["activities"] if entry["id"] == "fill-gap")
+    cloze["answers"][0]["accepted"] = [{"text": "fo zakje", "preferred": True}]
+    cloze["answer_tests"] = [{"text": "fo zakje", "expect": "correct"}]
+    lesson_path.write_text(yaml.safe_dump(lesson, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    result = make_learner(folder=folder).answer("fa zakje")
+    assert result["verdict"] == "wrong"
+    assert [(f["errorType"], f["span"], f["suggestion"]) for f in result["feedback"]] == [("gender", [0, 2], None)]

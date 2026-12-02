@@ -421,6 +421,74 @@ def test_the_other_forms_of_an_activity_come_from_its_words_and_chunks(pack: Pat
     assert build(pack, tmp_path / "out").pack_file.is_file()
 
 
+# --- the definite articles (story E03-009)
+#
+# The fx pack has fa for a noun of common gender and for a plural noun, and fo for a neuter noun (pack.yaml). The
+# fixture noun zakje is neuter.
+
+
+def make_the_article_and_noun_the_answer(document: Any) -> None:
+    """The fixture cloze with the article and the noun fx:lexeme:zakje as the answer."""
+    cloze = activity(document, "fill-gap")
+    cloze["answers"][0]["accepted"] = [{"text": "fo zakje", "preferred": True}]
+    cloze["answer_tests"] = [
+        {"text": "fo zakje", "expect": "correct"},
+        {"text": "fa zakje", "expect": "wrong", "error_type": "gender"},
+        {"text": "fo zakej", "expect": "almost"},
+    ]
+
+
+def test_a_wrong_article_is_wrong_and_named_gender_in_the_answer_tests(pack: Path, tmp_path: Path) -> None:
+    edit(pack, LESSON, make_the_article_and_noun_the_answer)
+    assert build(pack, tmp_path / "out").error_types_not_checked == []
+
+
+def test_a_wrong_article_before_the_plural_is_wrong_and_named_gender_in_the_answer_tests(pack: Path, tmp_path: Path) -> None:
+    def plural(document: Any) -> None:
+        cloze = activity(document, "fill-gap")
+        cloze["answers"][0]["accepted"] = [{"text": "fa zakjes", "preferred": True}]
+        cloze["answer_tests"] = [
+            {"text": "fa zakjes", "expect": "correct"},
+            {"text": "fo zakjes", "expect": "wrong", "error_type": "gender"},
+        ]
+
+    edit(pack, LESSON, plural)
+    assert build(pack, tmp_path / "out").error_types_not_checked == []
+
+
+def test_a_wrong_article_alone_is_wrong_and_named_gender_in_the_answer_tests(pack: Path, tmp_path: Path) -> None:
+    def article_alone(document: Any) -> None:
+        cloze = activity(document, "fill-gap")
+        cloze["answers"][0]["accepted"] = [{"text": "fo", "preferred": True}]
+        cloze["answer_tests"] = [{"text": "fo", "expect": "correct"}, {"text": "fa", "expect": "wrong", "error_type": "gender"}]
+
+    edit(pack, LESSON, article_alone)
+    assert build(pack, tmp_path / "out").error_types_not_checked == []
+
+
+def test_without_the_articles_a_wrong_article_is_not_named(pack: Path, tmp_path: Path) -> None:
+    # The fixture language has no parser, so without the pack's articles the error type cannot be told.
+    edit(pack, LESSON, make_the_article_and_noun_the_answer)
+    edit(pack, "pack.yaml", lambda manifest: manifest.pop("definite_articles"))
+    assert [problem.place for problem in build(pack, tmp_path / "out").error_types_not_checked] == ["/activities/2/answer_tests/1"]
+
+
+def test_a_noun_whose_gender_has_no_article_is_a_problem(pack: Path, tmp_path: Path) -> None:
+    edit(pack, "lexicon/zakje.yaml", lambda lexeme: lexeme["features"].update(Gender=["Neut", "Masc"]))
+    assert lines_of(pack, tmp_path) == ["lexicon/zakje.yaml [fx:lexeme:zakje]: gender-without-article at /features/Gender/1"]
+
+
+def test_the_gender_of_a_word_that_is_not_a_noun_needs_no_article(pack: Path, tmp_path: Path) -> None:
+    edit(pack, "lexicon/hallo.yaml", lambda lexeme: lexeme.update(features={"Gender": ["Masc"]}))
+    assert build(pack, tmp_path / "out").pack_file.is_file()
+
+
+def test_a_pack_with_no_articles_has_no_genders_to_check(pack: Path, tmp_path: Path) -> None:
+    edit(pack, "pack.yaml", lambda manifest: manifest.pop("definite_articles"))
+    edit(pack, "lexicon/zakje.yaml", lambda lexeme: lexeme["features"].update(Gender=["Masc"]))
+    assert build(pack, tmp_path / "out").pack_file.is_file()
+
+
 def test_an_answer_test_for_a_gap_with_no_answers_is_a_problem(pack: Path, tmp_path: Path) -> None:
     edit(pack, LESSON, lambda document: activity(document, "fill-gap")["answer_tests"].append({"slot": 3, "text": "x", "expect": "wrong"}))
     assert lines_of(pack, tmp_path) == [f"{LESSON} [{LESSON_KEY}#fill-gap]: answer-test-without-gap at /activities/2/answer_tests/3"]

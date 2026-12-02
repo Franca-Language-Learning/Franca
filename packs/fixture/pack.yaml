@@ -65,5 +65,10 @@ exams:
     checked_on: "2026-11-21"
     level_exam: fx:level:a2
     available: false
+# The made-up definite articles of the fixture language: fa for a noun of common gender and for a plural noun, fo for a
+# neuter noun (story E03-009).
+definite_articles:
+  by_gender: {Com: fa, Neut: fo}
+  plural: fa
 confusable_pairs:
   - [fx:grammar:niet-geen, fx:grammar:word-order-v2]

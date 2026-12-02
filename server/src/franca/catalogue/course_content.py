@@ -6,6 +6,10 @@ grow with the number of its lessons. For a lesson it grows with the number of it
 the picture and the recording of a card are read for that card alone (a few queries each). The rows are the models in
 models.py.
 
+The other forms of an activity, which the answer checker is given, are read with up to eight queries (other_forms),
+however many words the activity uses. Four of them are for the other article of each noun (story E03-009,
+franca/catalogue/articles.py).
+
 The rule card of a grammar point (story E15-004) is read with eight queries, however large the card is
 (RuleCardRows).
 
@@ -23,6 +27,7 @@ from dataclasses import dataclass
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from franca.catalogue.articles import GENDER, DefiniteArticles, is_plural_cell
 from franca.catalogue.models import (
     Activity,
     ActivityUse,
@@ -30,6 +35,7 @@ from franca.catalogue.models import (
     CanDo,
     Chunk,
     CourseNode,
+    DefiniteArticle,
     Explanation,
     Form,
     GrammarPoint,
@@ -38,10 +44,12 @@ from franca.catalogue.models import (
     LessonItem,
     LessonReturn,
     Lexeme,
+    LexemeFeature,
     MediaAsset,
     NodeCanDo,
     Pack,
     PackVersion,
+    ParadigmCell,
     Picture,
     Pronunciation,
     Rule,
@@ -426,10 +434,12 @@ class Course:
         )
 
     def other_forms(self, activity_id: int) -> set[str]:
-        """The forms of the words and chunks that the activity uses, for the answer checker (story E06-012). The answer
-        checker treats a typed answer that is one of these forms, and is not accepted, as wrong, even when it is a typo
-        away from an accepted answer. The pack builder gives the checker the same forms in a pack's answer tests."""
-        return self.forms_of(use.item_id for use in self.activity_uses([activity_id]))
+        """The forms of the words and chunks that the activity uses, for the answer checker (story E06-012), and the
+        other article of each noun among them (story E03-009). The answer checker treats a typed answer that is one of
+        these forms, and is not accepted, as wrong, even when it is a typo away from an accepted answer. The pack
+        builder gives the checker the same forms in a pack's answer tests."""
+        item_ids = {use.item_id for use in self.activity_uses([activity_id])}
+        return self.forms_of(item_ids) | self.article_forms(item_ids)
 
     def forms_of(self, item_ids: Iterable[int]) -> set[str]:
         """The lemma and the inflected forms of each word, of each variety, and the text of each chunk. A form that the
@@ -442,6 +452,49 @@ class Course:
         forms = select(Form.form).where(Form.pack_version_id == pv, Form.lexeme_item_id.in_(wanted), Form.form.is_not(None))
         chunks = select(Chunk.text_tl).where(Chunk.pack_version_id == pv, Chunk.item_id.in_(wanted))
         return {text for query in (lemmas, forms, chunks) for text in self.session.scalars(query) if text}
+
+    def definite_articles(self) -> DefiniteArticles | None:
+        """The definite articles of the version (definite_articles in pack.yaml), or None when it has none."""
+        rows = self.session.execute(
+            select(DefiniteArticle.feature, DefiniteArticle.value, DefiniteArticle.article).where(
+                DefiniteArticle.pack_version_id == self.pack_version_id
+            )
+        )
+        return DefiniteArticles.from_rows((feature, value, article) for feature, value, article in rows)
+
+    def gender_articles(self) -> frozenset[str]:
+        """The definite articles of a gender in the version, for the error classes of franca.checking
+        (GapContext.gender_articles). A version with no articles has none."""
+        articles = self.definite_articles()
+        return frozenset() if articles is None else articles.gender_articles
+
+    def article_forms(self, item_ids: Iterable[int]) -> set[str]:
+        """The other article of each noun among the items, on its own and with the noun's lemma and plural forms, by the
+        rules in franca/catalogue/articles.py. Other items, and the nouns of a version with no articles, have none."""
+        wanted = set(item_ids)
+        articles = self.definite_articles() if wanted else None
+        if articles is None:
+            return set()
+        pv = self.pack_version_id
+        lemmas = self._pairs(
+            select(Lexeme.item_id, Lexeme.lemma).where(Lexeme.pack_version_id == pv, Lexeme.item_id.in_(wanted), Lexeme.upos == "NOUN")
+        )
+        genders: dict[int, set[str]] = defaultdict(set)
+        for lexeme_id, gender in self.session.execute(
+            select(LexemeFeature.lexeme_item_id, LexemeFeature.value).where(
+                LexemeFeature.pack_version_id == pv, LexemeFeature.lexeme_item_id.in_(lemmas.keys()), LexemeFeature.feature == GENDER
+            )
+        ):
+            genders[lexeme_id].add(gender)
+        plurals: dict[int, set[str]] = defaultdict(set)
+        for lexeme_id, form, ud_feats in self.session.execute(
+            select(Form.lexeme_item_id, Form.form, ParadigmCell.ud_feats)
+            .join(ParadigmCell, (ParadigmCell.pack_version_id == Form.pack_version_id) & (ParadigmCell.cell_key == Form.cell_key))
+            .where(Form.pack_version_id == pv, Form.lexeme_item_id.in_(genders.keys()), Form.form.is_not(None))
+        ):
+            if form and is_plural_cell(ud_feats):
+                plurals[lexeme_id].add(form)
+        return {form for lexeme_id, lemma in lemmas.items() for form in articles.other_forms(genders[lexeme_id], lemma, plurals[lexeme_id])}
 
     # --- media
 

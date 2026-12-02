@@ -303,3 +303,33 @@ def test_undoing_the_attempt_tolerance_migration_keeps_the_answers(tmp_path: Pat
         ("trigger", "study_attempt_same_pack"),
     ]
     connection.close()
+
+
+def test_the_definite_article_migration_adds_an_empty_table_with_its_guards(tmp_path: Path) -> None:
+    # Revision 0009 (story E03-009) adds catalogue_definite_article_v. A pack version imported before it has no
+    # articles, and the rows of a version can be added only while it is importing.
+    path = tmp_path / "franca.db"
+    db.upgrade(path, "0008")
+    connection = sqlite3.connect(path)
+    with connection:
+        add_grammar_point(connection)
+    connection.close()
+    db.upgrade(path, "0009")
+    connection = sqlite3.connect(path)
+    assert connection.execute("SELECT count(*) FROM catalogue_definite_article_v").fetchone() == (0,)
+    with connection:
+        connection.execute("INSERT INTO catalogue_definite_article_v VALUES (1, 'Gender', 'Com', 'fa')")
+        connection.execute("UPDATE catalogue_pack_version SET status = 'active', activated_at = '2026-12-01T09:00:00.000Z'")
+    with pytest.raises(sqlite3.IntegrityError, match="only while its pack version is importing"), connection:
+        connection.execute("INSERT INTO catalogue_definite_article_v VALUES (1, 'Gender', 'Neut', 'fo')")
+    connection.close()
+
+
+def test_undoing_the_definite_article_migration_drops_the_table_and_its_guards(tmp_path: Path) -> None:
+    path = tmp_path / "franca.db"
+    db.upgrade(path, "0009")
+    db.downgrade(path, "0008")
+    connection = sqlite3.connect(path)
+    found = connection.execute("SELECT name FROM sqlite_master WHERE name LIKE 'catalogue_definite_article_v%'")
+    assert found.fetchall() == []
+    connection.close()
