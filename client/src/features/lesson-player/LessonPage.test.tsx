@@ -111,7 +111,7 @@ describe("the lesson player", () => {
     expect(screen.getByText("Fixture instruction in English.")).toBeInTheDocument();
   });
 
-  it("shows the end of the lesson after the last activity, with a link home", async () => {
+  it("shows the end of the lesson after the last activity, with a link home and the steps to go back to", async () => {
     const user = userEvent.setup();
     await openLesson();
     await user.click(screen.getByRole("link", { name: "Your turn" }));
@@ -120,6 +120,10 @@ describe("the lesson player", () => {
     expect(end).toHaveFocus();
     expect(screen.getByRole("link", { name: "Back to the home page" })).toHaveAttribute("href", "/");
     await expectNoAxeViolations(document.body);
+
+    await user.click(screen.getByRole("link", { name: "Notice (done)" }));
+    expect(progress()).toHaveAttribute("aria-valuetext", "Activity 2 of 6");
+    expect(stepHeading()).toHaveFocus();
   });
 
   it("stops and goes to the home page when the place in the lesson is saved", async () => {

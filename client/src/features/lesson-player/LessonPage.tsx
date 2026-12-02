@@ -141,6 +141,16 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
   const [saveProblem, setSaveProblem] = useState<SaveProblem>(startProblem);
   const [arrivedAtEnd, setArrivedAtEnd] = useState(false);
   const [askingToStop, setAskingToStop] = useState(false);
+  const [leftTheEnd, setLeftTheEnd] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A step chosen at the end of the lesson opens the player anew, and the step link that had focus is gone. The
+    // player moves focus to the step heading on a change of activity, and not when it is first shown, so it is moved
+    // here.
+    if (!leftTheEnd) return;
+    setLeftTheEnd(false);
+    frame.current?.querySelector<HTMLElement>(".lesson-player__step")?.focus();
+  }, [leftTheEnd]);
   const markDone = useMutation({
     mutationFn: ({ runUuid, activityId }: { runUuid: string; activityId: string }) => completeActivity(runUuid, activityId, now()),
     onError: (error) => setSaveProblem(saveProblemOf(error)),
@@ -153,14 +163,20 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
   }));
   const goToStep = (step: LessonStep) => {
     const first = activities.findIndex((placed) => placed.step === step);
-    if (first >= 0) setIndex(first);
+    if (first < 0) return;
+    if (index === activities.length) setLeftTheEnd(true);
+    setIndex(first);
   };
   const goHome = () => void navigate({ to: "/" });
   const stop = () => (run && saveProblem === null ? goHome() : setAskingToStop(true));
 
   const current = activities[index];
   if (!current) {
-    return <LessonEnd title={lesson.title} lang={lang} steps={steps} onSelectStep={goToStep} focusOnArrival={arrivedAtEnd} />;
+    return (
+      <div ref={frame}>
+        <LessonEnd title={lesson.title} lang={lang} steps={steps} onSelectStep={goToStep} focusOnArrival={arrivedAtEnd} />
+      </div>
+    );
   }
 
   const goOn = () => {
@@ -172,7 +188,7 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
   };
 
   return (
-    <>
+    <div ref={frame}>
       <LessonPlayer
         title={lesson.title}
         steps={steps}
@@ -189,7 +205,7 @@ function LessonRunView({ lesson, run, startProblem, mode, lang }: LessonRunViewP
         {index > 0 && <Button label={pageText("lesson.previous_activity")} variant="quiet" onPress={() => setIndex(index - 1)} />}
       </LessonPlayer>
       <StopUnsavedDialog isOpen={askingToStop} onClose={() => setAskingToStop(false)} onStop={goHome} />
-    </>
+    </div>
   );
 }
 
