@@ -607,7 +607,7 @@ def test_card_rules(world, db):
         )  # a new card has no due date
 
 
-def test_an_attempt_takes_the_typo_tolerances_of_the_preferences(world, db):
+def test_an_attempt_has_the_typo_tolerances_of_the_preferences(world, db):
     # Story E06-013: study_attempt.typo_tolerance has the values of identity_preferences.typo_tolerance, and an attempt
     # saved before the column was added has none.
     def values(table):

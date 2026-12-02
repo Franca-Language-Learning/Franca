@@ -27,5 +27,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # The answers keep their rows. The setting each was marked with is lost.
+    # SQLite drops the column in place, so no table rebuild is needed. The answers, the rows that refer to them, and the
+    # indexes and the trigger of study_attempt are kept. The setting the answers were marked with is lost.
     op.get_bind().exec_driver_sql("ALTER TABLE study_attempt DROP COLUMN typo_tolerance")

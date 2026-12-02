@@ -21,9 +21,11 @@ Story E06-013: the tolerance used is saved with each answer (study_attempt.typo_
 
 - submitAttempt saves the tolerance it used: test_the_answer_is_saved_with_the_tolerance_it_was_marked_with.
 - A second send marks the gaps with the saved tolerance:
-  test_a_wrong_answer_with_several_gaps_sent_again_after_a_setting_change_gives_the_same_result.
+  test_a_wrong_answer_with_several_gaps_sent_again_after_a_setting_change_gets_the_same_result.
 - An answer saved before the column was added has no tolerance, and a second send gives it its saved verdict:
   test_an_older_answer_with_no_saved_tolerance_keeps_its_saved_verdict.
+- An answer whose saved tolerance gives another verdict now, as it can after a change to the checker, gets its saved
+  verdict: test_an_answer_whose_saved_tolerance_gives_another_verdict_now_keeps_its_saved_verdict.
 
 The gap of fill-gap in the fixture lesson has the accepted answer "fixture answer". "fixture answr" has a typo and
 "fixture ánswer" has an accent slip. The activity uses the noun zakje, and a form "answers" is added to zakje in the
@@ -255,7 +257,7 @@ def test_the_answer_is_saved_with_the_tolerance_it_was_marked_with(
     ("first", "then", "typo"),
     [("accents_strict", "strict", "almost"), ("strict", "lenient", "wrong"), ("lenient", "strict", "almost")],
 )
-def test_a_wrong_answer_with_several_gaps_sent_again_after_a_setting_change_gives_the_same_result(
+def test_a_wrong_answer_with_several_gaps_sent_again_after_a_setting_change_gets_the_same_result(
     make_learner: Callable[..., Learner], engine: Engine, first: str, then: str, typo: str
 ) -> None:
     # The first gap has a typo and the second gap is wrong, so the answer is wrong with either setting, and the
@@ -289,6 +291,23 @@ def test_an_older_answer_with_no_saved_tolerance_keeps_its_saved_verdict(
     again = learner.answer(TYPO, attempt_uuid=attempt)
 
     assert result["verdict"] == verdict
+    assert again == result
+
+
+def test_an_answer_whose_saved_tolerance_gives_another_verdict_now_keeps_its_saved_verdict(
+    make_learner: Callable[..., Learner], engine: Engine
+) -> None:
+    # This can happen when the checker is changed between two versions of the server. Here the saved tolerance is
+    # changed in the database: the answer was wrong with strict, and lenient accepts the typo.
+    learner = make_learner("strict")
+    attempt = str(uuid.uuid4())
+    result = learner.answer(TYPO, attempt_uuid=attempt)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE study_attempt SET typo_tolerance = 'lenient'"))
+
+    again = learner.answer(TYPO, attempt_uuid=attempt)
+
+    assert result["verdict"] == "wrong"
     assert again == result
 
 
