@@ -489,9 +489,6 @@ def lesson_router() -> APIRouter:
                 marks = study.AttemptMarks(row.activity_type, item_id, direction, marked.is_correct, marked.help_steps)
                 try:
                     attempt_id = study.save_attempt(db, given, marks)
-                    rule_keys = {key for finding in marked.feedback for key in (finding.rule_key, finding.step_key) if key is not None}
-                    item_ids = {key: found for key in rule_keys if (found := lesson.course.item_id(key)) is not None}
-                    checking.save_feedback(db, attempt_id, marked.feedback, item_ids)
                 except study.AttemptUuidTaken:
                     # Another request with the same UUID saved the answer after this request looked for it, so the
                     # answer is treated as sent again.
@@ -500,6 +497,9 @@ def lesson_router() -> APIRouter:
                         return no_content_conflict()
                     marked = marker.mark_again(body.activityId, saved, targets)
                 else:
+                    rule_keys = {key for finding in marked.feedback for key in (finding.rule_key, finding.step_key) if key is not None}
+                    item_ids = {key: found for key in rule_keys if (found := lesson.course.item_id(key)) is not None}
+                    checking.save_feedback(db, attempt_id, marked.feedback, item_ids)
                     if marked.is_correct is not None:
                         graded = Graded(marked.is_correct, body.helpRung, body.inputMode, latency_ms, given.answered_at)
                         scheduled = schedule_cards(db, run, targets, attempt_id, graded, now)
