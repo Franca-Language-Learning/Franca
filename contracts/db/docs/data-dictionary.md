@@ -2,7 +2,7 @@
 
 Generated from `schema.sql` by `gen_docs.py`. Do not edit by hand.
 
-130 tables. Tables ending in `_v` hold pack content for one pack version.
+131 tables. Tables ending in `_v` hold pack content for one pack version.
 
 ## Packs, versions, stable items, media and settings
 
@@ -582,6 +582,17 @@ Grammar points that learners often confuse, for interleaved practice in the mixe
 | `pack_version_id` | INTEGER | yes | PK FK | `catalogue_pack_version` (on delete cascade) |
 | `item_a_id` | INTEGER | yes | PK FK | `catalogue_item` |
 | `item_b_id` | INTEGER | yes | PK FK | `catalogue_item` |
+
+### `catalogue_definite_article_v`
+
+The definite article of a noun by its gender, and of a plural noun (definite_articles in pack.yaml, story E03-009). A row with feature Gender has the article of a singular noun of that gender, for example Gender=Com. The row with Number=Plur has the article of a plural noun of each gender. The other article of a noun is worked out from these rows and catalogue_lexeme_feature_v (contracts/pack/README.md).
+
+| Column | Type | Required | Key | Refers to |
+| --- | --- | --- | --- | --- |
+| `pack_version_id` | INTEGER | yes | PK FK | `catalogue_pack_version` (on delete cascade) |
+| `feature` | TEXT | yes | PK |  |
+| `value` | TEXT | yes | PK |  |
+| `article` | TEXT | yes |  |  |
 
 ### `catalogue_exam_v`
 

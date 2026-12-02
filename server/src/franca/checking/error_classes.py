@@ -20,14 +20,20 @@ rule that matches. When none matches, these rules are tried in this order:
   agreement otherwise, as for a verb of another person or number or an adjective with another ending;
 - a determiner typed in place of a determiner of another Gender, with the same features apart from Gender, such as the
   definite article of the other gender, is gender;
+- an article typed in place of another article, when both are definite articles of a gender in the pack
+  (definite_articles in pack.yaml, given as GapContext.gender_articles) and the parser gave neither of them another
+  part of speech than DET, is gender (story E03-009). This rule names de typed for het, which the rule above cannot
+  name with nl_core_news_sm, and it names a wrong article in a language with no parser. A word written like an article
+  that the parser gives another part of speech, such as het as a pronoun, is left to the rules below;
 - a word that is another form of the gap's item, and was not named by the rules above, has no class;
 - a word that is near the word it replaces, within the typo threshold of franca.checking.distance, is spelling. Under
   the lenient tolerance the accents are left out before the distance is counted, as in the checker. A word
   of three letters or fewer has no room for a typo, so a short word typed in place of another, such as another
   article, is not spelling;
 - a word typed in place of another is word_choice when the parser gave both a part of speech, unless both are
-  determiners with the same features apart from Gender. nl_core_news_sm gives no Gender to determiners, so de typed
-  for het, or dit for dat, cannot be told apart from gender, and has no class;
+  determiners with the same features apart from Gender. nl_core_news_sm gives no Gender to determiners, so dit typed
+  for dat cannot be told apart from gender, and has no class. de typed for het has the same features, and is named
+  gender by the rule of the pack's articles when the pack has them;
 - any other word typed in place of another has no class.
 
 A difference that has no class has no finding, so that a class that cannot be decided is not guessed. Several words
@@ -92,12 +98,14 @@ class Finding:
 @dataclass(frozen=True, slots=True)
 class GapContext:
     """What the error classes need besides the answers: the parser of the pack's language, the checker rules of the
-    grammar points that the activity practises, and the text before and after the gap."""
+    grammar points that the activity practises, the text before and after the gap, and the definite articles of a
+    gender in the pack's language (the values of definite_articles.by_gender in pack.yaml)."""
 
     parse: Parser = split_words
     rules: Sequence[CheckerRule] = ()
     before: str = ""
     after: str = ""
+    gender_articles: Collection[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +136,10 @@ def find_errors(
     if sorted(given_keys) == sorted(expected_keys):
         return (word_order(given, given_keys, expected_keys),)
     forms = {normalise(text) for text in other_forms}
-    found = (classify(difference, context.rules, forms, accent_slips_allowed) for difference in differences(given, expected, answer))
+    articles = {normalise(text) for text in context.gender_articles}
+    found = (
+        classify(difference, context.rules, forms, articles, accent_slips_allowed) for difference in differences(given, expected, answer)
+    )
     return tuple(finding for finding in found if finding is not None)
 
 
@@ -170,7 +181,9 @@ def place(word: Token | None, given: list[Token], next_index: int, answer: str) 
     return (end, end)
 
 
-def classify(difference: Difference, rules: Sequence[CheckerRule], forms: Collection[str], accent_slips_allowed: bool) -> Finding | None:
+def classify(
+    difference: Difference, rules: Sequence[CheckerRule], forms: Collection[str], articles: Collection[str], accent_slips_allowed: bool
+) -> Finding | None:
     expected, given = difference.expected, difference.given
     if difference.joined:
         return built_in("spelling", difference.at, expected)
@@ -190,12 +203,13 @@ def classify(difference: Difference, rules: Sequence[CheckerRule], forms: Collec
         return built_in("missing_word", difference.at, expected)
     if expected is None:
         return built_in("extra_word", difference.at)
-    error_type = word_class(expected, given, forms, accent_slips_allowed)
+    error_type = word_class(expected, given, forms, articles, accent_slips_allowed)
     return built_in(error_type, difference.at, expected) if error_type is not None else None
 
 
-def word_class(expected: Token, given: Token, forms: Collection[str], accent_slips_allowed: bool) -> str | None:
-    """The class of a word typed in place of another, by the rules in the module docstring, or None when it has none."""
+def word_class(expected: Token, given: Token, forms: Collection[str], articles: Collection[str], accent_slips_allowed: bool) -> str | None:
+    """The class of a word typed in place of another, by the rules in the module docstring, or None when it has none.
+    forms are the normalised other forms of the gap's item, and articles the normalised definite articles of a gender."""
     if without_accents(given.key) == without_accents(expected.key):
         return None if accent_slips_allowed else "spelling"
     if expected.pos and expected.pos == given.pos and expected.lemma == given.lemma:
@@ -208,6 +222,8 @@ def word_class(expected: Token, given: Token, forms: Collection[str], accent_sli
     genders = (expected.morph.get("Gender"), given.morph.get("Gender"))
     if same_determiner and None not in genders and genders[0] != genders[1]:
         return "gender"
+    if is_article_of_another_gender(expected, given, articles):
+        return "gender"
     if given.key in forms:
         return None
     typed, word = (without_accents(given.key), without_accents(expected.key)) if accent_slips_allowed else (given.key, expected.key)
@@ -216,6 +232,18 @@ def word_class(expected: Token, given: Token, forms: Collection[str], accent_sli
     if expected.pos and given.pos and not same_determiner:
         return "word_choice"
     return None
+
+
+def is_article_of_another_gender(expected: Token, given: Token, articles: Collection[str]) -> bool:
+    """Whether the two words are different definite articles of a gender in the pack, and the parser gave neither of
+    them another part of speech than DET. Without a parse the part of speech is empty."""
+    return (
+        expected.key != given.key
+        and expected.key in articles
+        and given.key in articles
+        and expected.pos in ("", "DET")
+        and given.pos in ("", "DET")
+    )
 
 
 def without_gender(morph: Mapping[str, str]) -> dict[str, str]:

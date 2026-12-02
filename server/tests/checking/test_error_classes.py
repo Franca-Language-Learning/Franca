@@ -20,6 +20,10 @@ Acceptance criteria and the tests that show them:
   test_two_determiners_that_differ_in_no_feature_are_not_named), and an accent slip that the learner's tolerance allows
   is not spelling (test_an_accent_slip_that_the_tolerance_allows_is_not_spelling).
 
+Story E03-009 (articles from noun gender in the pack): the article of another gender is gender when the pack names its
+definite articles, with or without a parse (test_an_article_of_another_gender_is_gender_when_the_pack_names_its_articles
+and the tests after it).
+
 The answers are made-up fx text. fx_parse.py lists the made-up words that have a parse.
 """
 
@@ -141,6 +145,52 @@ def test_two_determiners_that_differ_in_no_feature_are_not_named() -> None:
     assert FX_WORDS["fa"][2]["Gender"] != FX_WORDS["fo"][2]["Gender"]
 
 
+# The definite articles of the fx pack (definite_articles in packs/fixture/pack.yaml): fa for a noun of common gender
+# and fo for a neuter noun (story E03-009).
+FX_ARTICLES = GapContext(gender_articles=("fa", "fo"))
+
+
+def test_an_article_of_another_gender_is_gender_when_the_pack_names_its_articles() -> None:
+    # Without a parse, or with a parser that gives determiners no Gender, the articles of the pack tell gender apart.
+    found = find_errors("Fa zakje", "fo zakje", FX_ARTICLES)
+    assert [(f.error_type, f.span, f.suggestion, f.code) for f in found] == [("gender", (0, 2), "fo", "franca.gender")]
+    assert classes("fa", "fo", FX_ARTICLES) == ["gender"]
+    assert classes("fa zorp", "fo zorp", GapContext(parse=without_gender, gender_articles=("fa", "fo"))) == ["gender"]
+
+
+def test_an_article_of_another_gender_is_gender_when_it_is_one_of_the_other_forms() -> None:
+    # The other article of a noun is one of the other forms of the activity (Course.other_forms), and a word that is
+    # another form has no class. The rule of the pack's articles comes before that one.
+    assert classes("fa zakje", "fo zakje", FX_ARTICLES, other_forms=("fa", "fa zakje")) == ["gender"]
+    assert classes("fa zakje", "fo zakje", GapContext(), other_forms=("fa", "fa zakje")) == []
+
+
+def test_a_word_that_is_not_an_article_of_a_gender_is_not_gender() -> None:
+    # fi is the indefinite article, which is not in the pack's definite articles.
+    assert classes("fi zorp", "fo zorp", GapContext(parse=fx_parse, gender_articles=("fa", "fo"))) == ["word_choice"]
+    assert classes("fi zorp", "fo zorp", FX_ARTICLES) == []
+
+
+def test_an_article_word_that_the_parser_gives_another_part_of_speech_is_not_gender() -> None:
+    # A word written like an article can be a pronoun, as Dutch het is in "het regent".
+    def pronoun(answer: str, before: str = "", after: str = "") -> list[Token]:
+        return [replace(token, pos="PRON") if token.key == "fo" else token for token in fx_parse(answer)]
+
+    assert classes("fa traalt", "fo traalt", GapContext(parse=pronoun, gender_articles=("fa", "fo"))) == ["word_choice"]
+
+
+def test_check_answer_marks_the_other_article_wrong_and_names_gender() -> None:
+    verdict = check_answer(
+        "fa zakje", [Accepted("fo zakje")], None, other_forms={"fa", "fa zakje"}, tolerance="lenient", context=FX_ARTICLES
+    )
+    assert (verdict.verdict, verdict.error_type) == ("wrong", "gender")
+
+
+def without_gender(answer: str, before: str = "", after: str = "") -> list[Token]:
+    """The fx parse with no Gender on any word, as nl_core_news_sm gives determiners."""
+    return [replace(token, morph={k: v for k, v in token.morph.items() if k != "Gender"}) for token in fx_parse(answer)]
+
+
 def test_agreement_is_named() -> None:
     assert classes("fa blim traal", "fa blim traalt") == ["agreement"]
     assert classes("fi vlink blim", "fi vlinke blim") == ["agreement"]
@@ -212,6 +262,14 @@ def test_with_the_dutch_pipeline_determiners_with_the_same_features_are_not_name
     sentence = GapContext(parse=DUTCH, before="Ik zie ", after=" huis.")
     assert classes("dat", "dit", sentence) == []
     assert classes("de", "het", sentence) == []
+
+
+@pytest.mark.language_model
+def test_with_the_dutch_pipeline_the_other_article_is_gender_when_the_pack_names_its_articles() -> None:
+    # The mapping of the Dutch pack: de for a noun of common gender and for a plural noun, het for a neuter noun.
+    sentence = GapContext(parse=DUTCH, before="Ik zie ", after=" huis.", gender_articles=("de", "het"))
+    assert classes("de", "het", sentence) == ["gender"]
+    assert classes("dat", "dit", sentence) == []
 
 
 @pytest.mark.language_model

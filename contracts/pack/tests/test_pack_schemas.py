@@ -192,6 +192,24 @@ def test_an_exam_address_that_is_not_a_web_address_is_refused() -> None:
     assert ("exams/0/url", "pattern") in errors("pack.schema.json", pack)
 
 
+def test_the_definite_articles_are_one_word_for_each_gender_of_the_lexicon() -> None:
+    # Story E03-009. The genders are written as the Gender values of lexicon files.
+    pack = fixture("pack.yaml")
+    assert pack["definite_articles"] == {"by_gender": {"Com": "fa", "Neut": "fo"}, "plural": "fa"}
+    assert errors("pack.schema.json", pack | {"definite_articles": {"by_gender": {"Com": "fa"}}}) == set()
+    assert ("definite_articles/by_gender/Com", "pattern") in errors(
+        "pack.schema.json", pack | {"definite_articles": {"by_gender": {"Com": "f a"}}}
+    )
+    assert ("definite_articles/plural", "minLength") in errors(
+        "pack.schema.json", pack | {"definite_articles": {"by_gender": {"Com": "fa"}, "plural": ""}}
+    )
+    assert ("definite_articles/by_gender", "pattern") in errors(
+        "pack.schema.json", pack | {"definite_articles": {"by_gender": {"com": "fa"}}}
+    )
+    assert ("definite_articles", "required") in errors("pack.schema.json", pack | {"definite_articles": {"plural": "fa"}})
+    assert ("definite_articles/by_gender", "minProperties") in errors("pack.schema.json", pack | {"definite_articles": {"by_gender": {}}})
+
+
 def test_the_same_confusable_pair_twice_is_refused() -> None:
     pack = fixture("pack.yaml")
     pack["confusable_pairs"].append(pack["confusable_pairs"][0])
