@@ -73,3 +73,11 @@ def test_removing_a_passkey_signs_out_the_devices_that_used_it(client: TestClien
 
     assert phone.get("/api/v1/me").status_code == 401
     assert client.get("/api/v1/me").status_code == 200
+
+
+@pytest.mark.parametrize("session_id", [2**63, -(2**63) - 1, 10**30])
+def test_a_session_id_outside_the_range_of_the_database_is_not_found(client: TestClient, database_path: Path, session_id: int) -> None:
+    # Found by the API fuzzing (story E18-007): such an id was answered with 500, because SQLite integers have 64 bits.
+    signed_in(client, database_path, agent=LAPTOP)
+
+    assert client.delete(f"/api/v1/sessions/{session_id}").status_code == 404

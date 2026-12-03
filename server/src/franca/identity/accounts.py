@@ -410,6 +410,9 @@ def list_sessions(connection: Connection, learner: Learner, *, current_token: st
 
 def end_learner_session(connection: Connection, learner: Learner, session_id: int, now: datetime) -> None:
     """Signs out one of the learner's devices. Raises LookupError when the learner has no open session with this id."""
+    # An id that does not fit in a SQLite integer (64 bits) cannot be a session's id, and SQLite would refuse it.
+    if not -(2**63) <= session_id < 2**63:
+        raise LookupError("No such session")
     ended = connection.execute(
         text(
             "UPDATE identity_auth_session SET revoked_at = :now "
