@@ -37,6 +37,7 @@ const LIBRARY: readonly (keyof Components)[] = [
   "RuleCard",
   "TypedAnswer",
   "ChoiceActivity",
+  "RetrievalCard",
   "HelpLadder",
 ];
 

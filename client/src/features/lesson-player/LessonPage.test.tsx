@@ -69,6 +69,14 @@ async function answerChoiceActivity(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled());
 }
 
+/** Gives a right answer to the recall card, the fifth activity, which turns Continue on (story E15-007). */
+async function answerRetrievalActivity(user: ReturnType<typeof userEvent.setup>) {
+  const right = (contract.components?.schemas?.AttemptResult?.examples ?? [])[1] as AttemptResult;
+  server.use(http.post("*/api/v1/lesson-runs/:runUuid/attempts", () => HttpResponse.json(right)));
+  await user.type(screen.getByRole("textbox", { name: "The word" }), "fixture answer{Enter}");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled());
+}
+
 const progress = () => screen.getByRole("progressbar", { name: "Lesson progress" });
 const stepHeading = () => screen.getByRole("heading", { level: 2 });
 
@@ -183,8 +191,8 @@ describe("the lesson player", () => {
     const names: string[] = [];
     for (let activity = 1; activity <= 6; activity += 1) {
       // The rule card (story E15-004, rule-card-activity.test.tsx), the typed answer (story E15-005,
-      // TypedActivity.test.tsx) and the choice (story E15-006, ChoiceView.test.tsx) are built. Continue is off until
-      // the typed answer and the choice are answered.
+      // TypedActivity.test.tsx), the choice (story E15-006, ChoiceView.test.tsx) and the retrieval card (story E15-007,
+      // RetrievalActivity.test.tsx) are built. Continue is off until the activities that take an answer are answered.
       if (activity === 2) {
         expect(await screen.findByRole("region", { name: /^Fixture grammar point/ })).toBeInTheDocument();
         names.push("Rule card");
@@ -193,6 +201,7 @@ describe("the lesson player", () => {
         names.push(name);
         if (name === "Typed answer") await answerTypedActivity(user);
         else if (name === "Choose the answer") await answerChoiceActivity(user);
+        else if (name === "Recall the word") await answerRetrievalActivity(user);
         else expect(screen.getByText("This activity is not in Franca yet. You can go on to the next one.")).toBeInTheDocument();
       }
       expect(document.body.textContent).not.toMatch(/fx:recall:/);

@@ -2,23 +2,24 @@
 // not say which options are right, so the answer is sent to the server (submitAttempt), and the verdict and the
 // result of each option come back from it. The help ladder comes from getHelp, where a choice has its help as gap 0.
 // Nothing is saved when a rung opens, so the highest rung open and the step by step answers are sent with the next
-// answer, as in TypedActivity.tsx. When the answer on the last rung links to a grammar point, the learner can open its
-// rule card in a dialog (story E15-004).
+// answer (help-ladders.ts). When the answer on the last rung links to a grammar point, the learner can open its rule
+// card in a dialog (story E15-004).
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { ChoiceActivityOption, EnglishFirstText, HelpLadderProps, HelpRung } from "../../../../contracts/ui/components";
-import { type AttemptIn, type AttemptResult, getHelp, type Help, type LessonActivity, submitAttempt } from "../../api/client";
+import type { ChoiceActivityOption } from "../../../../contracts/ui/components";
+import { type AttemptIn, type AttemptResult, type LessonActivity, submitAttempt } from "../../api/client";
 import { ChoiceActivity } from "../../components/answers";
-import { Button, Dialog } from "../../components/controls";
 import { Text } from "../../components/messages";
 import { ActivityHeading } from "./ActivityHeading";
+import { englishFirst, useHelpLadders } from "./help-ladders";
 import { retryLostConnections } from "./retry";
-import { RuleCardActivity } from "./RuleCardActivity";
+import { RuleCardDialog } from "./RuleCardDialog";
 import { pageText } from "./text";
 
 type ChoiceContent = Extract<LessonActivity["content"], { kind: "choice" }>;
-type HelpContent = Help["content"];
-type StepAnswer = NonNullable<AttemptIn["steps"]>[number];
+
+/** The gap that the help of a choice is asked for as. */
+const GAP = 0;
 
 export interface ChoiceViewProps {
   activity: LessonActivity;
@@ -42,60 +43,8 @@ const PROBLEM_TEXT = {
   not_checked: "lesson.answer_not_checked",
 } as const;
 
-/** What the ladder has: the highest rung open, the content of each open rung, and the outcome chosen for each step. */
-interface LadderState {
-  rung: 0 | HelpRung;
-  hint?: Extract<HelpContent, { kind: "hint" }>;
-  steps?: Extract<HelpContent, { kind: "steps" }>;
-  answer?: Extract<HelpContent, { kind: "answer" }>;
-  chosen: Readonly<Record<string, number>>;
-}
-
-const CLOSED: LadderState = { rung: 0, chosen: {} };
-
 function now(): string {
   return new Date().toISOString();
-}
-
-function englishFirst(text: { en: string; tl: string | null }): EnglishFirstText {
-  return text.tl === null ? { en: text.en } : { en: text.en, tl: text.tl };
-}
-
-/** The props of the ladder for the component. Without a run there is no help, and when the activity is done, no rung above the open ones is offered. */
-function ladderProps(
-  ladder: LadderState,
-  rungs: readonly HelpRung[],
-  offered: "all" | "open" | "none",
-  onOpen: (rung: HelpRung) => void,
-  onChooseOutcome: (stepKey: string, outcomeNo: number) => void,
-  onOpenRuleCard: (grammarKey: string) => void,
-): HelpLadderProps {
-  const grammarKey = ladder.answer?.grammarKey;
-  const available = offered === "all" ? rungs : offered === "open" ? rungs.filter((rung) => rung <= ladder.rung) : [];
-  return {
-    rung: ladder.rung,
-    available,
-    onOpen,
-    ...(ladder.hint && { hint: englishFirst(ladder.hint.text) }),
-    ...(ladder.steps && {
-      steps: ladder.steps.steps.map((step) => ({
-        key: step.key,
-        question: englishFirst(step.question),
-        outcomes: step.outcomes.map((outcome) => ({ no: outcome.no, answer: englishFirst(outcome.answer) })),
-        expectedOutcomeNo: step.expectedOutcomeNo,
-        ...(ladder.chosen[step.key] !== undefined && { chosenOutcomeNo: ladder.chosen[step.key] }),
-      })),
-    }),
-    onChooseOutcome,
-    ...(ladder.answer && {
-      answer: {
-        text: ladder.answer.answer,
-        alsoAccepted: ladder.answer.alsoAccepted,
-        ...(ladder.answer.note && { note: englishFirst(ladder.answer.note) }),
-      },
-    }),
-    ...(grammarKey && { onOpenRuleCard: () => onOpenRuleCard(grammarKey) }),
-  };
 }
 
 /** The options with the results that the server gave. While the answer is wrong and there is more help, the server
@@ -116,7 +65,6 @@ export function ChoiceView({ activity, language, lang, runUuid, onDone }: Choice
   const content = activity.content as ChoiceContent;
   const [selected, setSelected] = useState<number[]>([]);
   const [result, setResult] = useState<AttemptResult | null>(null);
-  const [ladder, setLadder] = useState<LadderState>(CLOSED);
   const [problem, setProblem] = useState<Problem | null>(null);
   // The grammar point whose rule card is open in the dialog, or null.
   const [ruleCard, setRuleCard] = useState<string | null>(null);
@@ -124,12 +72,18 @@ export function ChoiceView({ activity, language, lang, runUuid, onDone }: Choice
   const [isDone, setDone] = useState(false);
   // The selection now, so that a result that comes back after the learner has changed the answer is not shown.
   const current = useRef<number[]>([]);
-  // The step by step answers given since the last answer was sent, in order, and when the learner started on the answer.
-  const stepAnswers = useRef<StepAnswer[]>([]);
+  // When the learner started on the answer.
   const startedAt = useRef(now());
 
   const check = useMutation({ mutationFn: (attempt: AttemptIn) => submitAttempt(runUuid ?? "", attempt), retry: retryLostConnections });
-  const help = useMutation({ mutationFn: (rung: HelpRung) => getHelp(runUuid ?? "", activity.id, rung, 0), retry: retryLostConnections });
+  const ladders = useHelpLadders(runUuid, activity.id, {
+    onOpened: () => {
+      // The next answer is checked with the new rung, so the verdict of the last wrong answer is taken away.
+      setResult((before) => (before?.verdict === "wrong" ? null : before));
+      setProblem((before) => (before === "help_failed" ? null : before));
+    },
+    onFailed: () => setProblem("help_failed"),
+  });
 
   const change = (chosen: number[]) => {
     current.current = chosen;
@@ -148,12 +102,12 @@ export function ChoiceView({ activity, language, lang, runUuid, onDone }: Choice
     setResult(null);
     setProblem(null);
     const sent = [...selected];
-    const steps = [...stepAnswers.current];
+    const steps = ladders.pendingSteps();
     check.mutate(
-      { activityId: activity.id, attemptUuid: crypto.randomUUID(), inputMode: "tapped", helpRung: ladder.rung, choices: sent, steps, startedAt: startedAt.current, answeredAt: now() },
+      { activityId: activity.id, attemptUuid: crypto.randomUUID(), inputMode: "tapped", helpRung: ladders.highestRung([GAP]), choices: sent, steps, startedAt: startedAt.current, answeredAt: now() },
       {
         onSuccess: (answered) => {
-          stepAnswers.current = stepAnswers.current.slice(steps.length);
+          ladders.stepsSent(steps.length);
           startedAt.current = now();
           if (answered.ladder.next === null) {
             setDone(true);
@@ -166,25 +120,6 @@ export function ChoiceView({ activity, language, lang, runUuid, onDone }: Choice
         onError: () => setProblem("check_failed"),
       },
     );
-  };
-
-  const openRung = (rung: HelpRung) => {
-    if (runUuid === null || help.isPending) return;
-    help.mutate(rung, {
-      onSuccess: ({ content: rungContent }) => {
-        setLadder((before) => ({ ...before, rung: Math.max(before.rung, rung) as HelpRung, [rungContent.kind]: rungContent }));
-        // The next answer is checked with the new rung, so the verdict of the last wrong answer is taken away.
-        setResult((before) => (before?.verdict === "wrong" ? null : before));
-        setProblem((before) => (before === "help_failed" ? null : before));
-      },
-      onError: () => setProblem("help_failed"),
-    });
-  };
-
-  const chooseOutcome = (stepKey: string, outcomeNo: number) => {
-    if (ladder.chosen[stepKey] !== undefined) return;
-    stepAnswers.current.push({ stepKey, outcomeNo });
-    setLadder((before) => ({ ...before, chosen: { ...before.chosen, [stepKey]: outcomeNo } }));
   };
 
   const verdict = result?.verdict === "correct" || result?.verdict === "wrong" ? result.verdict : null;
@@ -202,15 +137,12 @@ export function ChoiceView({ activity, language, lang, runUuid, onDone }: Choice
         onChange={change}
         onCheck={sendAnswer}
         verdict={verdict}
-        ladder={ladderProps(ladder, content.rungs, offered, openRung, chooseOutcome, setRuleCard)}
+        ladder={ladders.propsFor(GAP, content.rungs, offered, setRuleCard)}
       />
       <p role="status" className="activity__note">
         {problem && <Text {...pageText(PROBLEM_TEXT[problem])} kind="sentence" />}
       </p>
-      <Dialog title={pageText("activity.rule_card")} isOpen={ruleCard !== null} onClose={() => setRuleCard(null)}>
-        {ruleCard !== null && <RuleCardActivity language={language} grammarKey={ruleCard} lang={lang} heading={null} inDialog />}
-        <Button label={pageText("lesson.close_rule_card")} variant="secondary" onPress={() => setRuleCard(null)} />
-      </Dialog>
+      <RuleCardDialog language={language} lang={lang} grammarKey={ruleCard} onClose={() => setRuleCard(null)} />
     </div>
   );
 }

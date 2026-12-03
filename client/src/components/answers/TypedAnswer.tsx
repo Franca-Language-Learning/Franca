@@ -3,15 +3,17 @@ import { Form, Input, TextField as AriaTextField } from "react-aria-components";
 import type { AnswerRemark, AnswerSegment, Components, ControlText, MessageKey, TypedAnswerProps } from "../../../../contracts/ui/components";
 import { Button } from "../controls";
 import { answerAttributes } from "../controls/TextField";
-import { ContentText, EnMark, enMarkLabel, hasEnMark, useEnglishLayer } from "../en-marks";
+import { EnMark, enMarkLabel, hasEnMark, useEnglishLayer } from "../en-marks";
 import { SentenceEnglish } from "../en-marks/EnMark";
 import { shownText, Text, useCatalogue, useMessage } from "../messages";
 import { EnglishFirst } from "./EnglishFirst";
 import { HelpLadder } from "./HelpLadder";
+import { PromptLine } from "./PromptLine";
 import "./answers.css";
 
 const CHECK: ControlText = { messageKey: "element.check" as MessageKey };
-const VERDICT_WORDS = { correct: "typed.correct", almost: "typed.almost", wrong: "typed.wrong" } as const;
+/** The message keys of the verdict words, which the retrieval card uses as well. */
+export const VERDICT_WORDS = { correct: "typed.correct", almost: "typed.almost", wrong: "typed.wrong" } as const;
 /** The gap is shown as an ellipsis in the sentence that a screen reader reads with each field and in its EN mark. */
 const GAP = "…";
 
@@ -24,14 +26,6 @@ function gapsOf(segments: readonly AnswerSegment[]): number[] {
 /** The sentence with an ellipsis for each gap. */
 function sentenceWithGaps(segments: readonly AnswerSegment[]): string {
   return segments.map((segment) => ("slot" in segment ? GAP : segment.text)).join("");
-}
-
-/** The prompt of the exercise: in the course language with its EN mark, or in English when the pack has no other. */
-function Prompt({ prompt, lang }: { prompt: NonNullable<TypedAnswerProps["prompt"]>; lang: string }) {
-  if (prompt.tl !== null) {
-    return <ContentText text={{ tl: prompt.tl, ...(prompt.en !== null && { en: prompt.en }) }} kind="sentence" lang={lang} role="content" />;
-  }
-  return <span lang="en">{prompt.en}</span>;
 }
 
 /** The EN mark of the whole sentence, after it. The sentence holds fields, so it cannot be a ContentText. */
@@ -201,7 +195,7 @@ export function TypedAnswer(props: Components["TypedAnswer"]) {
     <Form className="typed-answer" onSubmit={check} validationBehavior="aria">
       {prompt && (prompt.tl !== null || prompt.en !== null) && (
         <p className="typed-answer__prompt">
-          <Prompt prompt={prompt} lang={lang} />
+          <PromptLine prompt={prompt} lang={lang} />
         </p>
       )}
       <div id={sentenceId} lang={lang} hidden>
