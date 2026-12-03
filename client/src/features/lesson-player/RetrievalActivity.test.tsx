@@ -66,6 +66,14 @@ function lessonWithCard(change: (activity: LessonActivity) => LessonActivity): L
   };
 }
 
+/** The contract's lesson with another description of the recall card's picture. */
+function lessonWithPictureDescription(alt: { tl: string | null; en: string | null }): Lesson {
+  return lessonWithCard((activity) => {
+    const content = activity.content as Extract<LessonActivity["content"], { kind: "retrieval" }>;
+    return { ...activity, content: { ...content, picture: { ...content.picture!, alt } } };
+  });
+}
+
 /** The bodies of the answers sent, and the rungs and gaps of the help asked for. */
 function recordRequests() {
   const requests: { attempts: Record<string, unknown>[]; help: { rung: string; slot: string | null }[]; done: string[] } = { attempts: [], help: [], done: [] };
@@ -102,6 +110,19 @@ describe("the retrieval card in the lesson player", () => {
     expect(field).toHaveAccessibleDescription("Fixture gloss");
     expect(document.body.innerHTML).not.toMatch(/fx:recall:/);
     await expectNoAxeViolations(document.body);
+  });
+
+  it("passes the picture's description from the API unchanged, with the course-language text as its name", async () => {
+    server.use(http.get(LESSON_ROUTE, () => HttpResponse.json(lessonWithPictureDescription({ tl: "Fixture beschrijving", en: "Fixture picture description" }))));
+    await openCard();
+    expect(screen.getByRole("img", { name: "Fixture beschrijving" })).toHaveAttribute("lang", FIXTURE_LANG);
+    await expectNoAxeViolations(document.body);
+  });
+
+  it("describes the picture in the course language when the API has no English description", async () => {
+    server.use(http.get(LESSON_ROUTE, () => HttpResponse.json(lessonWithPictureDescription({ tl: "Fixture beschrijving", en: null }))));
+    await openCard();
+    expect(screen.getByRole("img", { name: "Fixture beschrijving" })).toHaveAttribute("lang", FIXTURE_LANG);
   });
 
   it("shows the card's instruction under the heading when it has one", async () => {

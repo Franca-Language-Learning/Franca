@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { HelpLadderProps, RetrievalCardProps } from "../../../../contracts/ui/components";
+import type { EnMarkSetting, HelpLadderProps, RetrievalCardProps } from "../../../../contracts/ui/components";
 import { expectNoAxeViolations } from "../../testing/axe";
 import { FIXTURE_LANG } from "../../testing/fixture-language";
 import { EnglishLayerProvider } from "../en-marks";
@@ -14,25 +14,25 @@ import { RetrievalCard } from "./index";
 const NO_HELP: HelpLadderProps = { rung: 0, available: [], onOpen: () => {} };
 const RECALL_CUE = { tl: null, en: "Fixture gloss" };
 const RECOGNISE_CUE = { tl: "fixturewoord", en: null };
-const PICTURE = { url: "/api/v1/media/abc?expires=1&signature=fixture", mime: "image/webp", alt: { tl: "", en: "Fixture picture description" } };
+const PICTURE = { url: "/api/v1/media/abc?expires=1&signature=fixture", mime: "image/webp", alt: { tl: null, en: "Fixture picture description" } };
 const AUDIO = { url: "/api/v1/media/def?expires=1&signature=fixture", mime: "audio/ogg" };
 
 /** The card inside a catalogue for the fixture language, which has no course-language messages. */
-function InFixtureLanguage({ children, showAllEnglish = false }: { children: ReactNode; showAllEnglish?: boolean }) {
+function InFixtureLanguage({ children, showAllEnglish = false, enMarkSetting = "everywhere" }: { children: ReactNode; showAllEnglish?: boolean; enMarkSetting?: EnMarkSetting }) {
   return (
     <MessagesProvider catalogue={{ lang: FIXTURE_LANG, courseLanguage: {}, english: {} }}>
-      <EnglishLayerProvider enMarkSetting="everywhere" showAllEnglish={showAllEnglish} onShowAllEnglishChange={() => {}}>
+      <EnglishLayerProvider enMarkSetting={enMarkSetting} showAllEnglish={showAllEnglish} onShowAllEnglishChange={() => {}}>
         {children}
       </EnglishLayerProvider>
     </MessagesProvider>
   );
 }
 
-function Card(props: Partial<RetrievalCardProps> & { showAllEnglish?: boolean }) {
-  const { showAllEnglish, ...cardProps } = props;
+function Card(props: Partial<RetrievalCardProps> & { showAllEnglish?: boolean; enMarkSetting?: EnMarkSetting }) {
+  const { showAllEnglish, enMarkSetting, ...cardProps } = props;
   const [value, setValue] = useState(props.value ?? "");
   return (
-    <InFixtureLanguage showAllEnglish={showAllEnglish ?? false}>
+    <InFixtureLanguage showAllEnglish={showAllEnglish ?? false} enMarkSetting={enMarkSetting ?? "everywhere"}>
       <RetrievalCard
         direction="recall"
         cue={RECALL_CUE}
@@ -79,16 +79,61 @@ describe("RetrievalCard", () => {
     const picture = screen.getByRole("img", { name: "Fixture picture description" });
     expect(picture).toHaveAttribute("src", PICTURE.url);
     expect(picture).toHaveAttribute("lang", "en");
+    expect(screen.queryByRole("button", { name: /^EN, English for/ })).not.toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
 
-  it("describes the picture in the course language, or in English while the header switch is on", () => {
-    const picture = { ...PICTURE, alt: { tl: "Fixture beschrijving", en: "Fixture picture description" } };
-    const { unmount } = render(<Card direction="recognise" cue={RECOGNISE_CUE} picture={picture} />);
+  it("describes the picture in the course language when the description has no English, also while the header switch is on", async () => {
+    const picture = { ...PICTURE, alt: { tl: "Fixture beschrijving", en: null } };
+    const { container, unmount } = render(<Card direction="recognise" cue={RECOGNISE_CUE} picture={picture} />);
     expect(screen.getByRole("img", { name: "Fixture beschrijving" })).toHaveAttribute("lang", FIXTURE_LANG);
+    expect(screen.queryByRole("button", { name: /^EN, English for/ })).not.toBeInTheDocument();
+    await expectNoAxeViolations(container);
     unmount();
     render(<Card direction="recognise" cue={RECOGNISE_CUE} picture={picture} showAllEnglish />);
-    expect(screen.getByRole("img", { name: "Fixture picture description" })).toHaveAttribute("lang", "en");
+    expect(screen.getByRole("img", { name: "Fixture beschrijving" })).toHaveAttribute("lang", FIXTURE_LANG);
+  });
+
+  it("describes the picture in the course language when the description has both, with an EN mark that shows the English under the picture", async () => {
+    const user = userEvent.setup();
+    const picture = { ...PICTURE, alt: { tl: "Fixture beschrijving", en: "Fixture picture description" } };
+    const { container } = render(<Card direction="recognise" cue={RECOGNISE_CUE} picture={picture} />);
+    const image = screen.getByRole("img", { name: "Fixture beschrijving" });
+    expect(image).toHaveAttribute("lang", FIXTURE_LANG);
+    expect(screen.queryByText("Fixture picture description")).not.toBeInTheDocument();
+    await expectNoAxeViolations(container);
+
+    await user.click(screen.getByRole("button", { name: "EN, English for: Fixture beschrijving" }));
+    expect(screen.getByText("Fixture picture description")).toHaveAttribute("lang", "en");
+    expect(image).toHaveAccessibleName("Fixture beschrijving");
+    expect(image).toHaveAttribute("lang", FIXTURE_LANG);
+    await expectNoAxeViolations(container);
+  });
+
+  it("shows the English description under the picture while the header switch is on, and keeps the course-language alt text", async () => {
+    const picture = { ...PICTURE, alt: { tl: "Fixture beschrijving", en: "Fixture picture description" } };
+    const { container } = render(<Card direction="recognise" cue={RECOGNISE_CUE} picture={picture} showAllEnglish />);
+    expect(screen.getByRole("img", { name: "Fixture beschrijving" })).toHaveAttribute("lang", FIXTURE_LANG);
+    expect(screen.getByText("Fixture picture description")).toHaveAttribute("lang", "en");
+    await expectNoAxeViolations(container);
+  });
+
+  it("has no EN mark on the picture when the learner's setting is nowhere, and shows the English while the header switch is on", () => {
+    const picture = { ...PICTURE, alt: { tl: "Fixture beschrijving", en: "Fixture picture description" } };
+    const { unmount } = render(<Card direction="recognise" cue={RECOGNISE_CUE} picture={picture} enMarkSetting="nowhere" />);
+    expect(screen.queryByRole("button", { name: /^EN, English for/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Fixture picture description")).not.toBeInTheDocument();
+    unmount();
+    render(<Card direction="recognise" cue={RECOGNISE_CUE} picture={picture} enMarkSetting="nowhere" showAllEnglish />);
+    expect(screen.getByText("Fixture picture description")).toHaveAttribute("lang", "en");
+  });
+
+  it("gives a picture with no description an empty alt text and no lang", async () => {
+    const { container } = render(<Card picture={{ ...PICTURE, alt: { tl: null, en: null } }} />);
+    const picture = container.querySelector("img");
+    expect(picture).toHaveAttribute("alt", "");
+    expect(picture).not.toHaveAttribute("lang");
+    await expectNoAxeViolations(container);
   });
 
   it("checks the answer when the learner presses Enter in the field, or the Check button", async () => {

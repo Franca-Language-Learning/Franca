@@ -62,14 +62,9 @@ function mediaSource(media: MediaRef): MediaSource {
   return { url: media.url, mime: media.mime };
 }
 
-/**
- * The picture as the component takes it. The description of a recall card's picture is in English alone (alt.tl is
- * null), and the component's description has an empty course-language text then, so that it shows the English.
- */
+/** The picture as the component takes it, with its description from the API unchanged. */
 function pictureOf(picture: MediaRef): MediaSource {
-  const alt = picture.alt;
-  if (alt === null || (alt.tl === null && alt.en === null)) return mediaSource(picture);
-  return { ...mediaSource(picture), alt: { tl: alt.tl ?? "", ...(alt.en !== null && { en: alt.en }) } };
+  return { ...mediaSource(picture), ...(picture.alt !== null && { alt: picture.alt }) };
 }
 
 /** The verdict word for the component. The server gives correct for an answer accepted with a slip, which the gap has as almost. */

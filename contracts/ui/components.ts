@@ -283,8 +283,11 @@ export interface EnglishFirstText {
 export interface MediaSource {
   url: string;
   mime: string;
-  /** For pictures: the description for screen readers. */
-  alt?: ContentText;
+  /**
+   * For pictures: the description for screen readers, as in the API's MediaRef.alt (story E13-014). Either of its
+   * texts may be null. Left out for a file that is not a picture or has no description.
+   */
+  alt?: PromptText;
 }
 
 /**

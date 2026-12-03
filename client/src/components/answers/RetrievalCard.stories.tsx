@@ -4,12 +4,16 @@ import { fn } from "storybook/test";
 import type { HelpRung, RetrievalCardProps } from "../../../../contracts/ui/components";
 import { useCatalogue } from "../messages";
 import { ENGLISH, inLanguage, type StoryKey } from "../stories/languages";
+// With ?no-inline the picture is built as a file. Inlined, it would be a data: URI, and those are blocked by the
+// Content-Security-Policy.
+import housePicture from "../stories/story-house.svg?no-inline";
 import { RetrievalCard } from "./RetrievalCard";
 
 /**
  * The cue, the word and the hint in the story's language. In the app they come from the lesson and the result of the
- * check. The repository has no media files, so the story has no picture, and the recording has a link to a file that
- * is not there. The file is fetched when Listen is pressed.
+ * check. The picture is an SVG drawn for the stories, with its description in English, as on a recall card (decision
+ * record 0010). The repository has no sound files, so the recording has a link to a file that is not there. The file
+ * is fetched when Listen is pressed.
  */
 function StoryCard(props: RetrievalCardProps) {
   const { lang, courseLanguage } = useCatalogue();
@@ -20,6 +24,7 @@ function StoryCard(props: RetrievalCardProps) {
     <RetrievalCard
       {...props}
       cue={{ tl: null, en: ENGLISH["story.word"] }}
+      picture={{ url: housePicture, mime: "image/svg+xml", alt: { tl: null, en: "A drawing of a small house with a red roof." } }}
       lang={lang}
       value={value}
       onChange={setValue}
@@ -29,7 +34,7 @@ function StoryCard(props: RetrievalCardProps) {
   );
 }
 
-/** A recall card after a right answer, with the word revealed, its recording, and the hint open. */
+/** A recall card with a picture, after a right answer, with the word revealed, its recording and the hint open. */
 const meta = {
   title: "Lesson/RetrievalCard",
   component: RetrievalCard,

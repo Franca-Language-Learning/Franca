@@ -3,7 +3,7 @@ import { Form, Input, Label, TextField as AriaTextField } from "react-aria-compo
 import type { Components, ControlText, MessageKey, RetrievalCardProps } from "../../../../contracts/ui/components";
 import { Button, useControlLabel } from "../controls";
 import { answerAttributes } from "../controls/TextField";
-import { useEnglishLayer } from "../en-marks";
+import { EnMark, enMarkLabel, hasEnMark, SentenceEnglish, useEnglishLayer } from "../en-marks";
 import { shownText, Text, useMessage } from "../messages";
 import { HelpLadder } from "./HelpLadder";
 import { PromptLine } from "./PromptLine";
@@ -26,16 +26,37 @@ function answerLang(direction: RetrievalCardProps["direction"], lang: string): s
 }
 
 /**
- * The picture of the word. Its description is in the course language when the pack has one, and in English while the
- * header switch is on or when the course-language text is empty. A recall card has the English description alone,
- * because the course-language one could name the word (decision record 0010).
+ * The picture of the word, with its description as the alt text. A description in one language is the alt text in
+ * that language, and the img has its lang. A recall card has the English description alone, because the
+ * course-language one could name the word (decision record 0010). A picture with no description has an empty alt
+ * text and no lang.
+ *
+ * A description in both languages is handled as a sentence of ContentText whose course-language text is the alt text.
+ * The alt text stays in the course language, and the English is shown under the picture when its EN mark is pressed
+ * or the header switch is on. A learner with a screen reader can then reach the English with the marks, as with other
+ * course-language text.
  */
 function Picture({ picture, lang }: { picture: NonNullable<RetrievalCardProps["picture"]>; lang: string }) {
-  const { showAllEnglish } = useEnglishLayer();
-  const alt = picture.alt;
-  const inCourseLanguage = alt !== undefined && alt.tl !== "" && !(showAllEnglish && alt.en);
-  const description = alt === undefined ? { text: "", lang: undefined } : inCourseLanguage ? { text: alt.tl, lang } : { text: alt.en ?? "", lang: "en" };
-  return <img className="retrieval-card__picture" src={picture.url} alt={description.text} {...(description.lang && { lang: description.lang })} />;
+  const { enMarkSetting, showAllEnglish } = useEnglishLayer();
+  const [isPressed, setPressed] = useState(false);
+  const courseText = picture.alt?.tl ? picture.alt.tl : null;
+  const english = picture.alt?.en ? picture.alt.en : null;
+  if (courseText === null) {
+    return <img className="retrieval-card__picture" src={picture.url} alt={english ?? ""} {...(english !== null && { lang: "en" })} />;
+  }
+  const image = <img className="retrieval-card__picture" src={picture.url} alt={courseText} lang={lang} />;
+  if (english === null) return image;
+  const withMark = hasEnMark(enMarkSetting, "content");
+  return (
+    <div className="retrieval-card__picture-block">
+      {image}
+      {withMark ? (
+        <EnMark english={english} kind="sentence" isPressed={isPressed} onPressedChange={setPressed} label={enMarkLabel(courseText)} />
+      ) : (
+        showAllEnglish && <SentenceEnglish english={english} />
+      )}
+    </div>
+  );
 }
 
 /** The recording of the revealed word, played with a button. The file is fetched when the learner presses it. */
