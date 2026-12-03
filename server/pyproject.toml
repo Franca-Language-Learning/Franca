@@ -38,6 +38,7 @@ dev = [
     "shellcheck-py>=0.10",
     "zizmor>=1.0",
     "pytest-alembic>=0.13.2",
+    "schemathesis>=4.34.2",
 ]
 
 [tool.uv]
