@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Form, Input, Label, TextField as AriaTextField } from "react-aria-components";
-import type { Components, ControlText, MessageKey, RetrievalCardProps } from "../../../../contracts/ui/components";
+import type { Components, ControlText, MessageKey, PromptText, RetrievalCardProps } from "../../../../contracts/ui/components";
 import { Button, useControlLabel } from "../controls";
 import { answerAttributes } from "../controls/TextField";
 import { useEnglishLayer } from "../en-marks";
@@ -26,15 +26,22 @@ function answerLang(direction: RetrievalCardProps["direction"], lang: string): s
 }
 
 /**
- * The picture of the word. Its description is in the course language when the pack has one, and in English while the
- * header switch is on or when the course-language text is empty. A recall card has the English description alone,
- * because the course-language one could name the word (decision record 0010).
+ * The description of the picture as its alt text, with its lang attribute. As with the label of a choice option, the
+ * course-language text is used when the pack has it, and the English while the header switch is on or when the pack
+ * has the English alone. A recall card has the English description alone, because the course-language one could name
+ * the word (decision record 0010). A picture with no description has an empty alt text.
  */
+function pictureDescription(alt: PromptText | undefined, lang: string, showAllEnglish: boolean): { text: string; lang?: string } {
+  if (alt === undefined) return { text: "" };
+  if (alt.tl !== null && !(showAllEnglish && alt.en)) return { text: alt.tl, lang };
+  if (alt.en) return { text: alt.en, lang: "en" };
+  return { text: "" };
+}
+
+/** The picture of the word. */
 function Picture({ picture, lang }: { picture: NonNullable<RetrievalCardProps["picture"]>; lang: string }) {
   const { showAllEnglish } = useEnglishLayer();
-  const alt = picture.alt;
-  const inCourseLanguage = alt !== undefined && alt.tl !== "" && !(showAllEnglish && alt.en);
-  const description = alt === undefined ? { text: "", lang: undefined } : inCourseLanguage ? { text: alt.tl, lang } : { text: alt.en ?? "", lang: "en" };
+  const description = pictureDescription(picture.alt, lang, showAllEnglish);
   return <img className="retrieval-card__picture" src={picture.url} alt={description.text} {...(description.lang && { lang: description.lang })} />;
 }
 
