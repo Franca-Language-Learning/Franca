@@ -3,8 +3,9 @@
 The owner and an invited learner are signed in on two clients. Each test shows that one of them cannot read or change
 the other's data through a route. The routes that hold learner data, and the tests with two learners that cover them:
 
-- getMe, listSessions, signOutDevice, signOutOtherDevices, listPasskeys, removePasskey, getRecoveryCodeStatus,
-  makeRecoveryCodes, listInvitations and createInvitation: this file.
+- getMe, signOut, listSessions, signOutDevice, signOutOtherDevices, getPasskeyRegistrationOptions, addPasskey,
+  listPasskeys, removePasskey, getRecoveryCodeStatus, makeRecoveryCodes, listInvitations and createInvitation: this
+  file.
 - getLesson (each learner's opaque keys): catalogue/test_course_routes.py,
   test_another_learner_gets_another_opaque_key.
 - getCourseTree and getUnitOverview (progress): catalogue/test_course_routes.py,
@@ -66,6 +67,13 @@ def test_each_learner_gets_their_own_account(owner: TestClient, learner: TestCli
     assert learner.get("/api/v1/me").json()["role"] == "learner"
 
 
+def test_signing_out_leaves_another_learner_signed_in(owner: TestClient, learner: TestClient) -> None:
+    assert learner.post("/api/v1/auth/sign-out").status_code == 204
+
+    assert learner.get("/api/v1/me").status_code == 401
+    assert owner.get("/api/v1/me").status_code == 200
+
+
 def test_a_learner_sees_their_own_devices_and_not_another_learners(owner: TestClient, learner: TestClient) -> None:
     owners = owner.get("/api/v1/sessions").json()["sessions"]
     learners = learner.get("/api/v1/sessions").json()["sessions"]
@@ -96,11 +104,33 @@ def test_a_learner_sees_their_own_passkeys_and_not_another_learners(owner: TestC
     assert [p["id"] for p in owner.get("/api/v1/passkeys").json()["passkeys"]] == [owners_passkey]
 
 
-def test_a_learner_cannot_remove_another_learners_passkey(owner: TestClient, learner: TestClient) -> None:
+def test_a_learners_passkey_options_leave_out_another_learners_passkeys(owner: TestClient, learner: TestClient) -> None:
+    # The options list the learner's own passkeys, so that the browser does not make a second one on the same device.
     owners_passkey = add_passkey(owner)
+
+    assert [c["id"] for c in owner.post("/api/v1/passkeys/options").json()["publicKey"]["excludeCredentials"]] == [owners_passkey]
+    assert learner.post("/api/v1/passkeys/options").json()["publicKey"]["excludeCredentials"] == []
+
+
+def test_a_passkey_is_added_to_the_learner_who_adds_it(owner: TestClient, learner: TestClient) -> None:
+    learners_passkey = add_passkey(learner)
+
+    assert owner.get("/api/v1/passkeys").json() == {"passkeys": []}
+    assert [p["id"] for p in learner.get("/api/v1/passkeys").json()["passkeys"]] == [learners_passkey]
+
+
+def test_a_learner_cannot_remove_another_learners_passkey(owner: TestClient, learner: TestClient, database_path: Path) -> None:
+    device = PasskeyDevice(ORIGIN)
+    options = owner.post("/api/v1/passkeys/options").json()["publicKey"]
+    owners_passkey = owner.post("/api/v1/passkeys", json={"credential": device.register(options), "label": "Laptop"}).json()["id"]
+    # The owner is signed in with the passkey on a second device, whose session would end if the passkey were removed.
+    tablet = api_client(database_path, user_agent=LAPTOP)
+    sign_in_options = tablet.post("/api/v1/auth/passkey/options").json()["publicKey"]
+    assert tablet.post("/api/v1/auth/passkey", json={"credential": device.sign_in(sign_in_options)}).status_code == 200
 
     assert learner.delete(f"/api/v1/passkeys/{owners_passkey}").status_code == 404
     assert [p["id"] for p in owner.get("/api/v1/passkeys").json()["passkeys"]] == [owners_passkey]
+    assert tablet.get("/api/v1/me").status_code == 200
 
 
 def test_a_learner_sees_and_replaces_their_own_recovery_codes_and_not_another_learners(owner: TestClient, learner: TestClient) -> None:

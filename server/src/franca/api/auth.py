@@ -160,7 +160,10 @@ def auth_router(settings: Settings, oauth: OAuth | None) -> APIRouter:
         summary="Where Google sends the browser back after sign-in",
         status_code=status.HTTP_303_SEE_OTHER,
         response_class=RedirectResponse,
-        responses={303: {"description": "To the home page, or to the sign-in page with the reason it failed"}},
+        responses={
+            303: {"description": "To the home page, or to the sign-in page with the reason it failed"},
+            503: {"description": "Sign-in with Google is not configured"},
+        },
     )
     async def callback(request: Request, db: Db) -> Any:
         if oauth is None or settings.google is None:

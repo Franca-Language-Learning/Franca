@@ -4286,6 +4286,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Sign-in with Google is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     startGoogleSignIn: {
