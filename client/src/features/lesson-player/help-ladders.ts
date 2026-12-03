@@ -1,7 +1,7 @@
 // The help ladders of an activity that takes an answer (story E07-008), as the lesson player keeps them. A rung is
 // asked for with getHelp when the learner opens it. Nothing is saved when a rung opens, so the highest rung open and
 // the step by step answers are sent with the next answer. The typed answer (TypedActivity.tsx) has a ladder for each
-// gap, and the retrieval card (RetrievalActivity.tsx) has one for its gap 0.
+// gap. The choice (ChoiceView.tsx) and the retrieval card (RetrievalActivity.tsx) have one ladder, asked for as gap 0.
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { EnglishFirstText, HelpLadderProps, HelpRung } from "../../../../contracts/ui/components";
@@ -120,7 +120,7 @@ export function useHelpLadders(runUuid: string | null, activityId: string, { onO
     highestRung: (slots: readonly number[]) => Math.max(0, ...slots.map((slot) => ladderOf(slot).rung)) as 0 | HelpRung,
     /** The step by step answers to send with the next answer. */
     pendingSteps: (): StepAnswer[] => [...stepAnswers.current],
-    /** Takes the step by step answers that were sent, after the server has the answer. */
+    /** Removes the first count step by step answers, which went with an answer that the server has. */
     stepsSent: (count: number) => {
       stepAnswers.current = stepAnswers.current.slice(count);
     },

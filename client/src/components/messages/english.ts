@@ -80,8 +80,8 @@ export const LIBRARY_ENGLISH: Readonly<Record<string, string>> = {
   "choice.answer_shown": "Not right. The right answer is marked.",
   "choice.option_right": "Right answer",
   "choice.option_not_right": "Not right",
-  // The retrieval card (story E15-007). The name of the field and of the word shown after the check, on a recall card
-  // and on a recognition card, and the button that plays the recording of the word.
+  // The retrieval card (story E15-007): the name of the field and of the word shown after the check, on a recall card
+  // (retrieval.word) and on a recognition card (retrieval.meaning), and the name of the button for the recording.
   "retrieval.word": "The word",
   "retrieval.meaning": "The meaning in English",
   "retrieval.listen": "Listen to the word",

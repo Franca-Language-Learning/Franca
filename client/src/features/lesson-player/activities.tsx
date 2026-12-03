@@ -97,8 +97,8 @@ export const ACTIVITY_VIEWS: Readonly<Record<ActivityKind, ComponentType<Activit
 
 /**
  * The kinds of activity that need an answer before the learner goes on, as LessonPlayerProps.canContinue has it. Their
- * views call onDone. The placeholders and the rule card need no answer. A retrieval card is done when the word is
- * recalled or was shown on the answer rung.
+ * views call onDone. The placeholders and the rule card need no answer. A retrieval card is done after a right answer,
+ * or after an answer sent with the answer rung open.
  */
 export const NEEDS_ANSWER: ReadonlySet<ActivityKind> = new Set<ActivityKind>(["typed", "choice", "retrieval"]);
 

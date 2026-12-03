@@ -192,8 +192,7 @@ describe("the lesson player", () => {
     for (let activity = 1; activity <= 6; activity += 1) {
       // The rule card (story E15-004, rule-card-activity.test.tsx), the typed answer (story E15-005,
       // TypedActivity.test.tsx), the choice (story E15-006, ChoiceView.test.tsx) and the retrieval card (story E15-007,
-      // RetrievalActivity.test.tsx) are built. Continue is off until the typed answer, the choice and the retrieval card
-      // are answered.
+      // RetrievalActivity.test.tsx) are built. Continue is off until the activities that take an answer are answered.
       if (activity === 2) {
         expect(await screen.findByRole("region", { name: /^Fixture grammar point/ })).toBeInTheDocument();
         names.push("Rule card");

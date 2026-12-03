@@ -2,8 +2,8 @@
 // not say which options are right, so the answer is sent to the server (submitAttempt), and the verdict and the
 // result of each option come back from it. The help ladder comes from getHelp, where a choice has its help as gap 0.
 // Nothing is saved when a rung opens, so the highest rung open and the step by step answers are sent with the next
-// answer, as in TypedActivity.tsx (help-ladders.ts). When the answer on the last rung links to a grammar point, the learner can open its
-// rule card in a dialog (story E15-004).
+// answer (help-ladders.ts). When the answer on the last rung links to a grammar point, the learner can open its rule
+// card in a dialog (story E15-004).
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ChoiceActivityOption } from "../../../../contracts/ui/components";

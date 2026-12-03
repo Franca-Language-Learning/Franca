@@ -1,5 +1,5 @@
-// The retrieval card in the lesson player (story E15-007). The learner recalls the word from the cue, types it and
-// checks it. The word is not in the lesson: on a recall card its key is opaque, and the card has no recording
+// The retrieval card in the lesson player (story E15-007). The learner recalls the word from the cue and types it.
+// The word is not in the lesson: on a recall card its key is opaque, and the card has no recording
 // (decision record 0010). So the answer is checked on the server (submitAttempt), and the word is revealed from the
 // slot's result, in expected, with the recording in expectedAudio. On a recognition card the cue is the word, the
 // learner types its meaning, and the recording is the card's own audio.
@@ -27,8 +27,8 @@ const GAP = 0;
 
 /**
  * A message under the activity: there is no run to check answers in, a request failed, or the answer was saved and not
- * checked (verdict not_checked). A retrieval card is checked automatically (auto_graded in contracts/db/seed.sql), so
- * not_checked is not expected, and it is handled as in ChoiceView.tsx.
+ * checked (verdict not_checked). A retrieval card is graded without the learner rating it (auto_graded in
+ * contracts/db/seed.sql), so not_checked is not expected. It is handled as in ChoiceView.tsx.
  */
 type Problem = "no_run" | "check_failed" | "help_failed" | "not_checked";
 

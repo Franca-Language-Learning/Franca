@@ -91,13 +91,13 @@ function Announcement({ verdict, answer, answerName, answerLangTag, emptyNote }:
 }
 
 /**
- * A retrieval card for a new word (story E15-007). The learner recalls the word from the cue, and the picture when
- * there is one, types it and checks it with Enter or the Check button. An empty answer is not sent: focus goes back to
- * the field, with a note.
+ * A retrieval card for a new word (story E15-007). The learner recalls the word from the cue, and from the picture
+ * when there is one, and types it. The answer is checked when the learner presses Enter or the Check button. An empty
+ * answer is not sent: focus goes back to the field, with a note.
  *
  * The answer is not in the lesson (decision record 0010), so the word is revealed when it comes back with the result
- * of the check, after a right answer or after the answer rung. Then the field is read-only, the word is shown with a
- * button that plays its recording when there is one, and the verdict and the word are announced. When the learner
+ * of the check, after a right answer or after the answer rung. Then the field is read-only and the word is shown,
+ * with a button for its recording when there is one. The verdict and the word are announced. When the learner
  * pressed Check, the button is gone after the reveal, so focus moves to the revealed word. There are no grade buttons,
  * because the grade is inferred by the server. The help ladder is under the card.
  */

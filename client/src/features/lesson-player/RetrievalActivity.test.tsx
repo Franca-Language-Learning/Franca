@@ -93,7 +93,10 @@ describe("the retrieval card in the lesson player", () => {
   it("shows the heading, the picture, the English cue and a field for the word, with no opaque key in the page", async () => {
     const field = await openCard();
     expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("Recall the word");
-    expect(screen.getByRole("img", { name: "Fixture picture description" })).toHaveAttribute("src", expect.stringMatching(/^\/api\/v1\/media\//));
+    const picture = screen.getByRole("img", { name: "Fixture picture description" });
+    expect(picture).toHaveAttribute("src", expect.stringMatching(/^\/api\/v1\/media\//));
+    // The description of a recall card's picture is in English alone, so it is read as English.
+    expect(picture).toHaveAttribute("lang", "en");
     expect(screen.getByText("Fixture gloss")).toHaveAttribute("lang", "en");
     expect(field).toHaveAttribute("lang", FIXTURE_LANG);
     expect(field).toHaveAccessibleDescription("Fixture gloss");
