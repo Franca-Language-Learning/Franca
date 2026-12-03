@@ -18,6 +18,11 @@
   block-size: auto;
 }
 
+/* The EN mark of a description in both languages is under the picture, and its English under the mark. */
+.retrieval-card__picture-block > .en-mark {
+  margin-block-start: var(--space-3xs);
+}
+
 .retrieval-card__cue {
   margin: 0;
   font-size: var(--text-l);

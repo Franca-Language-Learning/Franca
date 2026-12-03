@@ -143,7 +143,7 @@ describe("component contract", () => {
   it("takes the API's text, words and spans unchanged", () => {
     type Schemas = api["schemas"];
     expectTypeOf<PromptText>().toEqualTypeOf<Schemas["Prompt"]>();
-    // A picture's description may be in the course language, in English, or both, as in the API (story E13-014).
+    // A picture's description has a course-language text and an English text, either of which may be null, as in the API (story E13-014).
     expectTypeOf<NonNullable<MediaSource["alt"]>>().toEqualTypeOf<NonNullable<Schemas["MediaRef"]["alt"]>>();
     expectTypeOf<TranscriptWord>().toEqualTypeOf<Omit<Schemas["Token"], "no" | "surface">>();
     expectTypeOf<Pick<NonNullable<ContentTextProps["tappableWords"]>[number], "start" | "end">>().toEqualTypeOf<Pick<Schemas["Token"], "start" | "end">>();
