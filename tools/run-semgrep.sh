@@ -24,7 +24,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root="$(pwd)"
 
-rules_commit=a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2  # renovate: datasource=git-refs depName=https://github.com/semgrep/semgrep-rules branch=develop
+rules_commit=58d30412abfcfc47500ad2c6ffd5915741b18916  # renovate: datasource=git-refs depName=https://github.com/semgrep/semgrep-rules branch=develop
 rules_repository=https://github.com/semgrep/semgrep-rules
 # The folders of the registry's repository whose security rules are used.
 rules_languages=(python javascript typescript dockerfile yaml/github-actions)
